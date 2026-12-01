@@ -7,4 +7,4 @@
 
 | 文件 | 来源 | 许可证 | 说明 |
 | --- | --- | --- | --- |
-| `templates/fcitx-rime.svg` | [Simple Icons (`simple-icons:rime`)](https://simpleicons.org/) | CC0 1.0 Universal | 用于 Rime 输入法托盘图标（指示性使用）；保留原版 `0 0 24 24` 视口，仅将填充色改为由 Noctalia 动态渲染的 `on_surface` 占位符 |
+| `templates/fcitx-rime.svg` | [Simple Icons (`simple-icons:rime`)](https://simpleicons.org/) | CC0 1.0 Universal | 用于 Rime 输入法托盘图标（指示性使用）；保留原版内部字形与 `0 0 24 24` 视口，将外框圆角半径由 `2.27` 调整为 `5`（约 20.8%）并将填充色改为由 Noctalia 动态渲染的 `on_surface` 占位符 |

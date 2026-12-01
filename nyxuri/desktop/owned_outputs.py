@@ -681,10 +681,22 @@ def _declared_output_paths() -> set[Path]:
     rime = env.home / ".local/share/fcitx5/rime"
     # user.yaml归librime维护，会追加构建时间等运行态；不能把它当可恢复的模板目标。
     paths.add(rime / "default.custom.yaml")
-    # laxpud-icons 会话级图标开关写入的 Niri 插槽、dconf 产物与 Rime 别名软链，一并纳入快照边界。
+    # laxpud-icons 会话级图标开关写入的 Niri 插槽、dconf/systemd 产物与 Rime 别名软链，一并纳入快照边界。
     paths.add(env.config_dir / "niri/icons.kdl")
+    systemd_user = env.config_dir / "systemd/user"
+    paths.update((
+        systemd_user / "nyxuri-laxpud-icons-env.service",
+        systemd_user / "nyxuri-laxpud-icons-xsettings.service",
+        systemd_user / "niri.service.d/60-nyxuri-laxpud-icons.conf",
+    ))
     icons_state = env.state_dir / "icons/laxpud-icons"
-    paths.update(icons_state / name for name in ("settings", "profile"))
+    paths.update(icons_state / name for name in (
+        "settings",
+        "profile",
+        "default-profile",
+        "session-env.py",
+        "xsettingsd.conf",
+    ))
     icons_apps = env.home / ".local/share/icons/Laxpud-Icons/apps"
     paths.update(icons_apps / name for name in (
         "org.fcitx.Fcitx5.fcitx-rime.svg",
