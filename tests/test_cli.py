@@ -572,6 +572,15 @@ class TestCoreVerbs(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("Unknown plugin", err)
 
+    def test_list_resolves_shared_living_paths(self):
+        pictures = self._ctx.home / "Photos"
+        with patch("nyxuri.system.env.get_pics_dir", return_value=pictures):
+            for plugin, target in [("laxpud-icons", self._ctx.home / ".local/share/icons/Laxpud-Icons"),
+                                   ("wallpapers", pictures / "Wallpapers")]:
+                code, output, error = self._run("list", plugin)
+                self.assertEqual(code, 0, error)
+                self.assertIn(str(target) + "\n", output)
+
     def test_doctor_rejects_second_argument(self):
         code, _, _ = self._run("doctor", "kitty", "extra")
         self.assertEqual(code, 2)

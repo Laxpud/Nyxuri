@@ -448,6 +448,76 @@ def _reload(app: str, command: List[str], timeout: int) -> bool:
     return False
 
 
+def _switch_inherited_leaf(app: str, value: str, dest: Path, manifest, rec: dict,
+                           preserved_log: Optional[List[str]]) -> Optional[dict[str, str]]:
+    """Switch one official overlay file; return None if the full tree must be deployed."""
+    from nyxuri.deploy.atomic import (
+        _path_identity, _walk_rels, atomic_replace_item, has_link_parent, recover_interrupted_swaps,
+    )
+    from nyxuri.deploy.templates import _phase_render_templates
+
+    old = rec.get("form", "default")
+    if (not dest.is_dir() or dest.is_symlink() or has_link_parent(dest) or manifest.forms
+            or (old != value and "default" not in (old, value))):
+        return None
+    variant = old if value == "default" else value
+    if variant == "default":
+        # A repeated default has no variant name; only use an unambiguous overlay.
+        if len(manifest.form_allow) != 1:
+            return None
+        variant = manifest.form_allow[0]
+    base, include, exclude = resolve_form_inheritance(app, variant)
+    src = _find_form_src(app, variant)
+    if base is None or include or exclude or src != base / _OFFICIAL_FORMS_DIRNAME / variant:
+        return None
+    entries = list(src.iterdir())
+    if len(entries) != 1:
+        return None
+    leaf = entries[0]
+    name = leaf.name
+    if (not _is_safe_component(name) or name in ("manifest.toml", "hooks", "__forms__", "__pycache__")
+            or "__custom__" in name or name in manifest.preserve or name in manifest.preserve_values
+            or any(fnmatch.fnmatch(name, Path(p).name) for p in manifest.chmod)
+            or any(p.is_symlink() or not p.is_file() for p in (leaf, base / name))):
+        return None
+
+    recover_interrupted_swaps()
+    live = dict(_walk_rels(dest))
+    baseline = rec.get("files") or {}
+    if not baseline:
+        # A manually installed base can take the overlay; an empty or unrelated tree cannot.
+        if not any(rel not in (name, "manifest.toml") and "/" not in rel
+                   and not path.is_symlink() and path.is_file()
+                   and not (base / rel).is_symlink() and (base / rel).is_file()
+                   for rel, path in live.items()):
+            return None
+    # Full deployment repairs missing managed files; existing personal files stay unowned.
+    if baseline.keys() - live.keys() - {name}:
+        return None
+    files = {}
+    for rel, digest in baseline.items():
+        if rel == name:
+            continue
+        if _path_identity(live[rel]) == digest:
+            files[rel] = digest
+        elif preserved_log is not None:
+            preserved_log.append(str(live[rel]))
+
+    incoming = base / name if value == "default" else leaf
+    if (name in baseline and name in live
+            and _path_identity(incoming) == baseline[name] == _path_identity(live[name])):
+        files[name] = baseline[name]
+        return files
+    carried = {}
+    if not atomic_replace_item(incoming, dest / name, carry=True, carry_unknown=True,
+                               carry_baseline=baseline, carried_out=carried, preserved_log=preserved_log):
+        raise OSError(f"Cannot switch form file: {dest / name}")
+    if name not in carried:
+        _phase_render_templates(only_app=app, exclude=live.keys() - {name}, deployed=True)
+        files[name] = _path_identity(dest / name)
+    return files
+
+
 def use_form(app: str, axis: Optional[str], value: str,
              preserved_log: Optional[List[str]] = None) -> bool:
     """The single form-switch path (R0-2): whole axis when ``axis`` is None.
@@ -477,11 +547,15 @@ def use_form(app: str, axis: Optional[str], value: str,
     policy = CarryPolicy(baselines={app: rec.get("files")}, unknown=True)
     try:
         dest = living_path(manifest, get_env().config_dir)
-        if _phase_atomic_deployment([app], preserved_log=preserved_log, carry_policy=policy, form=value):
-            return False
-        files = snapshot_files(dest, manifest)
-        for rel in policy.carried.get(app, {}):
-            files.pop(rel, None)
+        files = _switch_inherited_leaf(app, value, dest, manifest, rec, preserved_log)
+        if files is not None and value == rec.get("form") and files == rec["files"]:
+            return _reload(app, manifest.form_reload, 2)
+        if files is None:
+            if _phase_atomic_deployment([app], preserved_log=preserved_log, carry_policy=policy, form=value):
+                return False
+            files = snapshot_files(dest, manifest)
+            for rel in policy.carried.get(app, {}):
+                files.pop(rel, None)
         store.set_plugin(app, state=rec.get("state", "disabled"), form=value,
                          files=files, vault=rec.get("vault"))
     except (OSError, ValueError) as exc:

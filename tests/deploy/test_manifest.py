@@ -543,6 +543,16 @@ class TestRealRepoManifests(unittest.TestCase):
                          {"noctalia-config.toml": ["enable_ddcutil", "builtin_ids"]})
         self.assertEqual(m.preserve, [])
 
+    def test_icon_overlay_has_no_native_package_on_any_supported_platform(self):
+        from nyxuri.system.platform import resolve_requirements
+        icons = manifest.load_manifest_for("laxpud-icons")
+        self.assertTrue(icons.is_optional and icons.is_merge)
+        self.assertEqual(icons.target, "~/.local/share/icons/Laxpud-Icons")
+        for platform in ("arch", "ubuntu", "fedora"):
+            supply = resolve_requirements(icons, platform)
+            self.assertTrue(supply.supported, platform)
+            self.assertEqual(supply.description(), [])
+
     def test_starship_target_unit(self):
         m = manifest.load_manifest(self.env.plugins_src / "starship")
         self.assertEqual(m.target, "starship.toml")
@@ -575,7 +585,7 @@ class TestRealRepoManifests(unittest.TestCase):
 
     def test_optional_units_keep_manifest_declaration(self):
         opts = manifest.discover_optional_apps()
-        for name in ("fcitx5-rime", "greeter", "mango", "zed"):
+        for name in ("fcitx5-rime", "greeter", "laxpud-icons", "mango", "zed"):
             self.assertIn(name, opts)
 
     def test_deployable_excludes_manifest_only(self):
@@ -588,7 +598,7 @@ class TestRealRepoManifests(unittest.TestCase):
             self.assertIn(name, deployable)
         self.assertNotIn("theme", deployable)
         merge_units = {name for name, m in manifest.discover_manifest_apps() if m.merge}
-        self.assertTrue({"theme", "fcitx5-rime", "xdg-desktop-portal"}.issubset(merge_units))
+        self.assertTrue({"theme", "fcitx5-rime", "laxpud-icons", "xdg-desktop-portal"}.issubset(merge_units))
 
     def test_stray_sidecar_files_are_gone(self):
         # KM1 ② enforcement: configs/ is a flat plugin directory — no sidecars.

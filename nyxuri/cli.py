@@ -35,6 +35,7 @@ from nyxuri.system.pkg import run_dep_menu_loop
 from nyxuri.system.doctor import generate_bug_report, run_doctor
 from nyxuri.state import store
 from nyxuri.deploy import catalog, engine
+from nyxuri.deploy.manifest import living_path
 from nyxuri.state import (
     backup_configs,
     delete_backup,
@@ -278,7 +279,7 @@ def _show_plugin_detail(plugin: str) -> int:
         if m.runtime:
             print(f"  {msg('cli_detail_runtime')}")
         else:
-            print(f"  {msg('cli_detail_target')}: {get_env().config_dir / (m.target or plugin)}")
+            print(f"  {msg('cli_detail_target')}: {living_path(m, get_env().config_dir)}")
         if m.dependencies:
             print(f"  {msg('cli_detail_dependencies')}: {', '.join(m.dependencies)}")
         pkgs = resolve_requirements(m).description()

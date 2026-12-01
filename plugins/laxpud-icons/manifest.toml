@@ -1,0 +1,17 @@
+schemaVersion = 1
+id = "laxpud-icons"
+kinds = ["config"]
+target = "~/.local/share/icons/Laxpud-Icons"
+morphology = "merge"
+optional = true
+packages = []
+label = "Laxpud Icons"
+category = "system"
+post_install = "activate"
+post_remove = "deactivate"
+
+[platforms.ubuntu]
+packages = []
+
+[platforms.fedora]
+packages = []
