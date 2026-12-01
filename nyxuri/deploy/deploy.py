@@ -20,6 +20,8 @@ from nyxuri.system.ask import banner as show_logo
 from nyxuri.deploy.atomic import (
     CarryPolicy,
     atomic_replace_item,
+    has_link_parent,
+    _path_identity,
     recover_interrupted_swaps,
 )
 from nyxuri.deploy.manifest import (
@@ -30,6 +32,8 @@ from nyxuri.deploy.manifest import (
 )
 from nyxuri.deploy.forms import (
     FormSrcResult,
+    _find_form_src,
+    resolve_form_inheritance,
     read_active_form,
     replay_active_forms,
     resolve_form_src,
@@ -78,7 +82,7 @@ def config_item_src(item: str) -> Path:
     from nyxuri.system.env import get_env
     src = _item_src(item)
     m = load_manifest(src)
-    if not m.target:
+    if not m.target or m.merge:
         return src
     return src / m.target.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
 
@@ -88,6 +92,7 @@ def _phase_atomic_deployment(
     preserved_log: Optional[List[str]] = None,
     test_mode: bool = False,
     carry_policy: Optional[CarryPolicy] = None,
+    form: Optional[str] = None,
 ) -> List[str]:
     """Execute atomic copy for selected configuration plugins.
 
@@ -99,6 +104,9 @@ def _phase_atomic_deployment(
     verdict per plugin: baselines from the state store, the unknown-provenance
     stance, and the out-map of carried files. None = plain template swap.
     """
+    from nyxuri.state.store import read_state
+
+    read_state()
     env = get_env()
     config_dir = env.config_dir
     config_dir.mkdir(parents=True, exist_ok=True)
@@ -139,24 +147,22 @@ def _phase_atomic_deployment(
 
             # Resolve which source tree to deploy: default config, an official
             # form, or a user form — based on the plugin's state record.
-            active = read_active_form(item)
-            result = resolve_form_src(item, active, dest)
+            active = form if form is not None else read_active_form(item)
+            if form is None:
+                result = resolve_form_src(item, active, dest)
+            else:
+                base, inc, exc = resolve_form_inheritance(item, form)
+                result = FormSrcResult(_find_form_src(item, form), None, base_src=base,
+                                       base_include=inc, base_exclude=exc)
             for w in result.warnings:
                 print(w)
             if result.src is None:
                 # Form not found anywhere — freeze dest, do not fall back to
                 # default (would silently wipe the user's config).
                 log_msg("WARN", f"Form '{active}' for {item} not found; dest frozen, skipped")
+                failed_items.append(item)
                 continue
             src = result.src
-            # dest-missing reset: sanctioned write-before-deploy (dest is empty,
-            # so a half-written state self-heals next run).
-            if result.reset_form is not None:
-                try:
-                    write_active_form(item, result.reset_form)
-                except Exception as e:
-                    log_msg("ERROR", f"Failed to record form for {item}: {e}")
-
             if not src.exists():
                 failed_items.append(item)
                 print(msg("log_deploy_config_failed", item), file=sys.stderr)
@@ -166,6 +172,7 @@ def _phase_atomic_deployment(
         preserve = manifest.preserve if keep_preserved else None
         preserve_values = manifest.preserve_values if keep_preserved else None
 
+        inherited = {rel for rel in preserve or () if (dest / rel).exists() or (dest / rel).is_symlink()}
         carry_kwargs = {}
         if carry_policy is not None:
             carry_kwargs = dict(
@@ -196,7 +203,8 @@ def _phase_atomic_deployment(
             if not pattern or os.path.isabs(pattern) or ".." in pattern.replace("\\", "/").split("/"):
                 continue
             for p in dest.glob(pattern):
-                if p.is_file():
+                if (not p.is_symlink() and not has_link_parent(p) and p.is_file()
+                        and p.relative_to(dest).as_posix() not in (carry_kwargs.get("carried_out") or {})):
                     try:
                         p.chmod(0o755)
                     except OSError:
@@ -206,6 +214,16 @@ def _phase_atomic_deployment(
         if replay_failures:
             failed_items.append(item)
             print(msg("log_form_replay_failed", item, ", ".join(replay_failures)), file=sys.stderr)
+            continue
+        try:
+            excluded = inherited | set(carry_kwargs.get("carried_out") or {})
+            _phase_render_templates(only_app=item, exclude=excluded, deployed=not test_mode)
+            if result.reset_form is not None:
+                write_active_form(item, result.reset_form)
+        except OSError as exc:
+            log_msg("ERROR", f"Could not finish deployment of {item}: {exc}")
+            failed_items.append(item)
+            continue
 
         if dest.is_relative_to(env.home):
             disp_dest = f"~/{dest.relative_to(env.home).as_posix()}"
@@ -218,45 +236,40 @@ def _phase_atomic_deployment(
     return failed_items
 
 
-def merge_deploy_plugin(item: str, manifest: ModuleManifest) -> Optional[List[str]]:
-    """No-clobber merge for shared living areas (manifest ``merge = true``).
-
-    Blueprint files land in the living area only when missing — existing
-    files (the user's own content, an external pack) are never touched and
-    nothing is ever deleted. Returns the laid relative paths, or None on
-    failure. Form axes and Vault semantics do not apply to merge
-    plugins; the engine snapshots exactly these laid files.
-    """
-    import shutil
-
-    env = get_env()
-    src_root = _item_src(item)
-    dest = living_path(manifest, env.config_dir)
-    laid: List[str] = []
+def merge_deploy_plugin(item: str, manifest: ModuleManifest, *, baseline: Optional[Dict[str, str]] = None,
+                        force: bool = False) -> Optional[Dict[str, str]]:
+    """Refresh only recorded merge leaves; an existing unrecorded name is foreign."""
+    src = _item_src(item)
+    dest = living_path(manifest, get_env().config_dir)
+    previous = baseline or {}
+    files = {}
     try:
-        for path in sorted(src_root.rglob("*")):
-            rel = path.relative_to(src_root)
-            if path.is_dir() or path.name == "manifest.toml" or "hooks" in rel.parts:
+        if dest.is_symlink() or has_link_parent(dest):
+            raise OSError(f"symlinked living area: {dest}")
+        for path in sorted(src.rglob("*")):
+            rel = path.relative_to(src)
+            if path.is_dir() or path.name == "manifest.toml" or {"hooks", "__forms__", "__pycache__"}.intersection(rel.parts):
                 continue
             target = dest / rel
+            name = rel.as_posix()
+            if has_link_parent(target):
+                continue
             if target.exists() or target.is_symlink():
-                continue
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, target, follow_symlinks=False)
-            laid.append(rel.as_posix())
-        for pattern in manifest.chmod:
-            if not pattern or os.path.isabs(pattern) or ".." in pattern.replace("\\", "/").split("/"):
-                continue
-            for p in dest.glob(pattern):
-                if p.is_file():
-                    try:
-                        p.chmod(0o755)
-                    except OSError:
-                        pass
+                if name not in previous or (not target.is_symlink() and not target.is_file()):
+                    continue
+                current = _path_identity(target)
+                if current == _path_identity(path) or (not force and current != previous[name]):
+                    files[name] = previous[name]
+                    continue
+            if not atomic_replace_item(path, target):
+                return None
+            if not target.is_symlink() and any(rel.match(pattern) for pattern in manifest.chmod):
+                target.chmod(0o755)
+            files[name] = _path_identity(target)
     except OSError as exc:
         log_msg("ERROR", f"Merge deploy failed for '{item}': {exc}")
         return None
-    return laid
+    return files
 
 
 WALLPAPER_VIDEO_SUFFIXES = frozenset({".mp4", ".webm"})
@@ -471,7 +484,8 @@ def deploy_selected_configs(
 
     if do_backup:
         from nyxuri.state.backup import backup_configs
-        backup_configs(note="auto_snapshot_before_deploy", interactive=False)
+        if backup_configs(note="auto_snapshot_before_deploy", interactive=False) is None:
+            return list(items_to_deploy)
 
     print(msg("copying_configs"))
     failed_items = _phase_atomic_deployment(
@@ -480,8 +494,6 @@ def deploy_selected_configs(
     if failed_items:
         print(msg("deploy_failed", ", ".join(failed_items)), file=sys.stderr)
         return failed_items
-    for item in items_to_deploy:
-        _phase_render_templates(only_app=item)
     _phase_post_install_services()
     print(msg("copy_done"))
     return []
@@ -537,7 +549,6 @@ def test_deploy() -> bool:
         print(msg("deploy_failed", ", ".join(failed_items)), file=sys.stderr)
         render_completion_screen(mode="test", chosen_items=items, preserved_lines=preserved_log, failed_items=failed_items)
         return False
-    _phase_render_templates()
     _phase_post_install_services()
     wallpaper_ok = enable_wallpapers_plugin()
     enable_theme_plugin()

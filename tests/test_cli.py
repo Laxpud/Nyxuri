@@ -72,17 +72,30 @@ class TestUpdateForcePath(unittest.TestCase):
     def tearDown(self):
         self._ctx.__exit__()
 
-    def test_force_deploys_wallpapers_and_replays_hooks(self):
+    def test_force_on_fresh_machine_does_not_adopt_plugins(self):
         from nyxuri.ui.workflows import offer_overwrite_upgrade
 
-        with patch("nyxuri.ui.workflows.deploy_selected_configs", return_value=[]), \
-             patch("nyxuri.ui.workflows._enable_wallpapers", return_value=True) as mock_wp, \
-             patch("nyxuri.ui.workflows.engine.replay_enabled_hooks") as replay, \
+        with patch("nyxuri.ui.workflows.engine.plugin_on") as on, \
+             patch("nyxuri.ui.workflows.run_user_hooks") as hooks, \
              patch("nyxuri.ui.workflows.render_completion_screen"):
             self.assertTrue(offer_overwrite_upgrade("--force"))
+        on.assert_not_called()
+        hooks.assert_not_called()
 
-        mock_wp.assert_called_once_with()
-        replay.assert_called_once()
+    def test_local_route_without_git_and_invalid_combinations(self):
+        from nyxuri.cli import _cmd_update
+        with patch("nyxuri.cli.safe_git_pull") as pull, patch("nyxuri.cli.safe_git_checkout_ref") as checkout, \
+             patch("nyxuri.cli.offer_overwrite_upgrade", return_value=True) as deploy:
+            self.assertEqual(_cmd_update(["--local"]), 0)
+            deploy.assert_called_once_with("--deploy")
+            self.assertEqual(_cmd_update(["--force", "--local"]), 0)
+            self.assertEqual(deploy.call_args.args, ("--force",))
+            for extra in (["--no-deploy"], ["--to", "v1"]):
+                with self.assertRaises(SystemExit) as refused:
+                    _cmd_update(["--local", *extra])
+                self.assertEqual(refused.exception.code, 2)
+        pull.assert_not_called()
+        checkout.assert_not_called()
 
 
 class TestUserHookEntrypoints(unittest.TestCase):
@@ -98,24 +111,27 @@ class TestUserHookEntrypoints(unittest.TestCase):
     def test_force_update_runs_hooks_before_completion(self):
         from nyxuri.ui.workflows import offer_overwrite_upgrade
 
+        from nyxuri.state.store import set_plugin
+        from nyxuri.deploy.engine import Step
+        set_plugin("niri", state="enabled")
         events = []
-        with patch("nyxuri.ui.workflows.deploy_selected_configs", side_effect=lambda **_: events.append("configs") or []), \
-             patch("nyxuri.ui.workflows._enable_wallpapers", side_effect=lambda: events.append("wallpapers") or True), \
-             patch("nyxuri.ui.workflows.engine.replay_enabled_hooks",
-                   side_effect=lambda: events.append("plugin-hooks")), \
+        with patch("nyxuri.ui.workflows.backup_configs", side_effect=lambda **_: events.append("backup") or self._ctx.home), \
+             patch("nyxuri.ui.workflows.engine.plugin_on", side_effect=lambda *args, **kwargs: events.append((args, kwargs)) or [Step("niri", True)]), \
+             patch("nyxuri.ui.workflows._sync_gateway_scripts"), \
              patch("nyxuri.ui.workflows.run_user_hooks", side_effect=lambda: events.append("hooks") or []), \
              patch("nyxuri.ui.workflows.render_completion_screen", side_effect=lambda *_, **__: events.append("completion")):
             self.assertTrue(offer_overwrite_upgrade("--force"))
-
-        self.assertEqual(events, ["configs", "wallpapers", "plugin-hooks", "hooks", "completion"])
+        self.assertEqual(events, ["backup", (("niri",), {"refresh": True, "force": True}), "hooks", "completion"])
 
     def test_failed_and_code_only_updates_skip_hooks(self):
         from nyxuri.ui.workflows import offer_overwrite_upgrade
-
-        with patch("nyxuri.ui.workflows.deploy_selected_configs", return_value=["niri"]), \
-             patch("nyxuri.ui.workflows.render_completion_screen"), \
+        from nyxuri.state.store import set_plugin
+        set_plugin("niri", state="enabled")
+        with patch("nyxuri.ui.workflows.backup_configs", return_value=None), \
+             patch("nyxuri.ui.workflows.engine.plugin_on") as on, \
              patch("nyxuri.ui.workflows.run_user_hooks") as hooks:
             self.assertFalse(offer_overwrite_upgrade("--force"))
+        on.assert_not_called()
         hooks.assert_not_called()
 
         with patch("nyxuri.ui.workflows.run_user_hooks") as hooks:
@@ -209,7 +225,7 @@ class TestUpdateReexecHandoff(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 main()
 
-        self.assertEqual(ctx.exception.code, 0)
+        self.assertEqual(ctx.exception.code, 1)
         self.assertTrue(target.is_symlink())
         self.assertEqual(target.resolve(strict=False), (self._ctx.env.home / "another-launcher").resolve(strict=False))
 
@@ -418,6 +434,8 @@ class TestDistroGuard(unittest.TestCase):
                                   dict(discover_manifest_apps())["zed"])]):
             chk.return_value.run.return_value = []
             run_master_component_menu(is_update=False, mode="config")
+            self.assertEqual(probed, [], "file-only selection must not query packages")
+            run_master_component_menu(is_update=False, mode="full")
 
         self.assertIn("zed", probed)
 

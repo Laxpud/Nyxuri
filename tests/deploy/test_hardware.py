@@ -62,6 +62,7 @@ class TestGpuContracts(unittest.TestCase):
         self.ctx = TempEnv()
         self.ctx.__enter__()
         self.addCleanup(self.ctx.__exit__)
+        self.enterContext(patch("nyxuri.system.doctor.hosts.installed_package_names", return_value=set()))
         self.output = contextlib.redirect_stdout(io.StringIO())
         self.output.__enter__()
         self.addCleanup(self.output.__exit__, None, None, None)

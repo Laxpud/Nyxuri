@@ -31,6 +31,50 @@ class TestShellModuleImports(unittest.TestCase):
     def _shell(self):
         return Path(__file__).resolve().parents[2] / "shell"
 
+    def test_card_layout_namespaces_in_a_real_qml_engine(self):
+        import shutil
+        runner = Path("/usr/lib/qt6/bin/qmltestrunner")
+        if not runner.is_file():
+            self.skipTest("Qt 6 QML test runner unavailable")
+        with TempEnv() as isolated:
+            root = isolated.home
+            for relative in ("commons/cards", "plugins/desktopcards"):
+                target = root / relative
+                target.mkdir(parents=True)
+                for script in (self._shell() / relative).glob("*.js"):
+                    shutil.copyfile(script, target / script.name)
+            (root / "tst_cards.qml").write_text('''import QtQuick
+import QtTest
+import "commons/cards/SystemCardGeometry.js" as Geometry
+import "commons/cards/SystemCardState.js" as State
+import "commons/cards/SystemCardGridLayout.js" as Layout
+import "plugins/desktopcards/DesktopCardLayout.js" as Desktop
+TestCase {
+    name: "CardModules"
+    function test_namespaces() {
+        const ids = State.activeSidebarIds(State.defaultState());
+        verify(ids.length > 0);
+        verify(State.validDesktopLayoutMode("leastBusy"));
+        const layout = Layout.defaultLayout(ids);
+        verify(Layout.validateLayout(layout, ids));
+        compare(layout[0].width, Geometry.widthFor(ids[0]));
+        compare(Desktop.snapPoint(9, 9, 20, 20, 100, 100).x, 8);
+        const cards = [{id: ids[0], width: 100, height: 100}];
+        compare(Desktop.solveScreen(cards, 1000, 800, "screenCenter").length, 1);
+    }
+}
+''')
+            runtime = root / "qt-runtime"
+            runtime.mkdir(mode=0o700)
+            argv = [str(runner), "-input", str(root / "tst_cards.qml")]
+            qt_env = dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
+                          XDG_RUNTIME_DIR=str(runtime), QML_DISK_CACHE_PATH=str(root / "qt-cache"),
+                          DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/no-bus")
+            with patch("subprocess.run", wraps=subprocess.run) as run:
+                result = subprocess.run(argv, cwd=root, env=qt_env, text=True, capture_output=True, timeout=10)
+            self.assertEqual(run.call_args.args[0], argv)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_files_declaring_desktop_action_import_quickshell(self):
         offenders = []
         for path in sorted(self._shell().rglob("*.qml")):

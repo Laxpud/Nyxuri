@@ -42,6 +42,95 @@ def _stage(ctx, spec):
     ctx.env.plugins_src = configs
 
 
+class TestSafeLifecycle(unittest.TestCase):
+    def test_invalid_form_and_failed_swap_never_commit_choice(self):
+        with TempEnv() as ctx:
+            _stage(ctx, {"app": {"manifest": 'dependencies = ["base"]',
+                                 "files": {"a": "default", "__forms__/dark/a": "dark"}},
+                         "base": {"files": {"base": "base"}}})
+            with mock.patch.object(engine, "missing_packages", return_value=[]):
+                self.assertFalse(engine.plugin_on("app", form="unknown")[0].ok)
+                self.assertFalse(store.store_path().exists())
+                self.assertFalse((ctx.env.config_dir / "base").exists())
+                self.assertTrue(all(step.ok for step in engine.plugin_on("app", form="dark")))
+                self.assertEqual((ctx.env.config_dir / "app/a").read_text(), "dark")
+                with mock.patch.object(engine, "_phase_atomic_deployment", return_value=["app"]):
+                    self.assertFalse(engine.plugin_on("app", form="default")[0].ok)
+                self.assertEqual(store.get_plugin("app")["form"], "dark")
+
+    def test_refresh_refuses_disabled_dependency(self):
+        with TempEnv() as ctx:
+            _stage(ctx, {"app": {"manifest": 'dependencies = ["base"]', "files": {"a": "a"}},
+                         "base": {"files": {"b": "b"}}})
+            store.set_plugin("app", state="enabled")
+            store.set_plugin("base", state="disabled")
+            self.assertFalse(engine.plugin_on("app", refresh=True)[0].ok)
+            self.assertFalse((ctx.env.config_dir / "base").exists())
+            self.assertEqual(store.get_plugin("base")["state"], "disabled")
+
+    def test_update_orders_enabled_plugins_and_skips_unrecorded_configs(self):
+        from nyxuri.ui import workflows
+        with TempEnv() as ctx:
+            _stage(ctx, {"a": {"manifest": 'dependencies = ["z"]\npackages = []', "files": {"a": "v2"}},
+                         "z": {"manifest": "packages = []", "files": {"z": "v2"}},
+                         "ghost": {"manifest": "packages = []", "files": {"x": "new"}}})
+            for uid in ("a", "z"):
+                store.set_plugin(uid, state="enabled")
+            ghost = ctx.env.config_dir / "ghost"
+            ghost.mkdir()
+            (ghost / "x").write_text("mine")
+            with mock.patch.object(workflows.engine, "plugin_on", wraps=engine.plugin_on) as deploy, \
+                 mock.patch.object(workflows, "_sync_gateway_scripts"), \
+                 mock.patch.object(workflows, "_finish_successful_deploy"):
+                self.assertTrue(workflows.offer_overwrite_upgrade("--deploy"))
+            self.assertEqual([call.args for call in deploy.call_args_list], [("z",), ("a",)])
+            self.assertEqual((ghost / "x").read_text(), "mine")
+            self.assertIsNone(store.get_plugin("ghost"))
+
+    def test_shared_files_keep_existing_names_and_archive_edits_on_off(self):
+        with TempEnv() as ctx:
+            _stage(ctx, {"app": {"manifest": 'morphology = "merge"\ntarget = "shared"',
+                                 "files": {"profile": "default", "style": "default"}}})
+            dest = ctx.env.config_dir / "shared"
+            dest.mkdir()
+            (dest / "profile").write_text("user")
+            self.assertTrue(engine.plugin_on("app", config_only=True)[0].ok)
+            self.assertEqual(set(store.get_plugin("app")["files"]), {"style"})
+            (dest / "style").write_text("edit")
+            self.assertTrue(engine.plugin_off("app")[0].ok)
+            self.assertEqual((dest / "profile").read_text(), "user")
+            self.assertEqual(next(engine.vault_dir("app").rglob("style")).read_text(), "edit")
+
+    def test_restore_preserves_colliding_leaves_on_both_sides(self):
+        with TempEnv() as ctx:
+            _stage(ctx, {"app": {"manifest": 'preserve = ["layouts"]', "files": {"a": "a"}}})
+            dest = ctx.env.config_dir / "app/layouts"
+            vault = engine.vault_dir("app") / "layouts"
+            for root in (dest, vault):
+                root.mkdir(parents=True)
+                (root / "collision").write_text(root.as_posix())
+            (vault / "sibling").write_text("old sibling")
+            self.assertTrue(engine.plugin_on("app", config_only=True)[0].ok)
+            self.assertEqual((dest / "sibling").read_text(), "old sibling")
+            self.assertEqual((dest / "collision").read_text(), dest.as_posix())
+            self.assertEqual((vault / "collision").read_text(), vault.as_posix())
+
+    def test_store_lock_reentry_and_child_hook_write(self):
+        with TempEnv() as ctx:
+            with store._store_lock(store.store_path()):
+                store.update_state(language="en")
+            _stage(ctx, {"demo": {"manifest": 'post_install = "seed"\npackages = []',
+                                  "files": {"a": "a"}}})
+            hook = ctx.env.plugins_src / "demo/hooks/seed"
+            hook.parent.mkdir()
+            hook.write_text("#!/usr/bin/env python3\nfrom nyxuri.state.store import update_state\nupdate_state(from_hook=True)\n")
+            hook.chmod(0o755)
+            with mock.patch.dict(os.environ, {"PYTHONPATH": str(ctx.env.repo_dir)}):
+                self.assertTrue(engine.plugin_on("demo")[0].ok)
+            self.assertTrue(store.read_state()["from_hook"])
+            self.assertEqual(store.read_state()["language"], "en")
+
+
 class TestPluginOn(unittest.TestCase):
     """Enable transaction: resolve → preflight → swap → ledger → event."""
 
@@ -237,13 +326,7 @@ class TestPluginOff(unittest.TestCase):
             self.assertFalse((dest / "k.conf").exists())
             self.assertEqual(engine.audit_plugins("kitty"), {"kitty": "Ghost"})
 
-    def test_off_without_ledger_wipes_blueprint_keeps_foreign(self):
-        """No snapshot: blueprint-named files are withdrawn, foreign survive.
-
-        A pre-ledger (v3-era) dest must never lose the user's personal files
-        to an `off` (#139) — ownership falls back to blueprint names, and
-        everything else survives, reported as foreign-left.
-        """
+    def test_off_without_a_record_preserves_payload_named_files(self):
         with TempEnv() as ctx:
             _stage(ctx, {"kitty": {"files": {"k.conf": "x"}}})
             dest = ctx.home / ".config/kitty"
@@ -252,9 +335,9 @@ class TestPluginOff(unittest.TestCase):
             (dest / "my-notes.txt").write_text("keep me\n")
             steps = engine.plugin_off("kitty")
             self.assertTrue(steps[0].ok)
-            self.assertFalse((dest / "k.conf").exists(), "blueprint-named files are ours to withdraw")
+            self.assertEqual((dest / "k.conf").read_text(), "deployed by old installer\n")
             self.assertTrue((dest / "my-notes.txt").is_file(), "user files must never be eaten")
-            self.assertIn("foreign-left: my-notes.txt", steps[0].detail)
+            self.assertIn("my-notes.txt", steps[0].detail)
 
     def test_off_never_eats_unregistered_single_file(self):
         """Single-file plugin: a dest file outside the managed snapshot survives."""
@@ -662,11 +745,11 @@ class TestPluginHooks(unittest.TestCase):
             rec = store.get_plugin("app")
             self.assertIn("hooked.conf", rec["files"], "hook products must enter the managed snapshot")
 
-    def test_on_hook_failure_surfaces_in_detail_without_blocking(self):
+    def test_on_hook_failure_reports_the_deployed_files(self):
         with TempEnv() as ctx:
             _stage(ctx, {"app": {"manifest": 'post_install = "nope"\n', "files": {"a.conf": "a"}}})
             steps = engine.plugin_on("app")
-            self.assertTrue(steps[0].ok)
+            self.assertFalse(steps[0].ok)
             self.assertIn("hook-failed: nope", steps[0].detail)
             self.assertTrue((ctx.home / ".config/app/a.conf").is_file())
 
@@ -676,6 +759,7 @@ class TestPluginHooks(unittest.TestCase):
                 "manifest": 'post_remove = "clean"\n',
                 "files": {"a.conf": "a"},
             }})
+            self._make_hook(ctx.env.plugins_src / "app", "clean", "exit 0")
             calls = []
             original = engine._run_plugin_hook
 
@@ -849,17 +933,20 @@ class TestR03ActivationPipeline(unittest.TestCase):
                     "hooks": {"activate": "#!/bin/sh\nexit 0\n"},
                 }
             })
-            steps = engine.plugin_on("greeter")
+            with mock.patch.object(engine, "_run_plugin_hook", return_value=True) as hook:
+                steps = engine.plugin_on("greeter")
+            self.assertEqual(hook.call_args.args[::2], ("greeter", "activate"))
             self.assertTrue(steps[0].ok, str(steps))
             # No living area created
             self.assertFalse((ctx.home / ".config/greeter").exists())
             self.assertEqual(engine.audit_plugins("greeter"), {"greeter": "Synced"})
 
-    def test_wallpapers_declares_install_pack_issue_145(self):
-        """Issue #145: wallpapers manifest declares install-pack post_install hook."""
+    def test_wallpapers_video_pack_is_manual(self):
+        """The bundled fallback does not trigger the optional network pack."""
         from nyxuri.deploy import catalog
         m = catalog.load_plugin("wallpapers")
-        self.assertEqual(m.post_install, "install-pack")
+        self.assertFalse(m.post_install)
+        self.assertTrue((catalog.plugin_dir("wallpapers") / "hooks/install-pack").is_file())
 
     def test_installer_workflow_dispatches_transactions_issue_149(self):
         """Issue #149: installer component selection dispatches engine.plugin_on."""
@@ -883,7 +970,7 @@ class TestR03ActivationPipeline(unittest.TestCase):
                  mock.patch.object(engine, "missing_packages", side_effect=lambda m: ["demo-pkg"] if m.id == "demo_app" and not installed_packages else []):
                 ok = install_configs_workflow(mode="config")
             self.assertTrue(ok)
-            self.assertEqual(installed_packages, [("demo_app", ["demo-pkg"])])
+            self.assertEqual(installed_packages, [])
             self.assertEqual(store.get_plugin("demo_app")["state"], "enabled")
 
     def test_installer_skips_absent_optional_plugins_instead_of_crashing(self):

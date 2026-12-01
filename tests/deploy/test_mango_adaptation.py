@@ -112,7 +112,8 @@ class TestMangoAdaptation(unittest.TestCase):
 
         out = buf.getvalue()
         self.assertIn("mango", out)
-        self.assertIn("正在运行", out)
+        from nyxuri.system.i18n import text
+        self.assertIn(text("正在运行", "is running"), out)
 
     def test_detect_preferred_wm(self):
         """detect_preferred_wm returns running desktop or fallback."""

@@ -1,4 +1,9 @@
 import configparser
+import os
+import signal
+from pathlib import Path
+from types import SimpleNamespace
+from nyxuri.system.theme import _reload_kitty
 import unittest
 from unittest.mock import patch
 
@@ -9,9 +14,55 @@ class TestThemeSync(unittest.TestCase):
     def setUp(self):
         self.ctx = TempEnv()
         self.ctx.__enter__()
+        self.kitty = self.enterContext(patch("nyxuri.system.theme._reload_kitty"))
+        self.enterContext(patch.dict("os.environ", {"XDG_RUNTIME_DIR": str(self.ctx.home)}))
 
     def tearDown(self):
         self.ctx.__exit__()
+
+    def test_only_same_uid_gui_with_signal_handler_is_notified(self):
+        proc = self.ctx.home / "proc"
+        proc.mkdir()
+        uid = os.getuid()
+        candidates = [
+            (1, b"/usr/bin/kitty", "kitty", uid, True),
+            (2, b"kitty\x00+kitten\x00themes", "kitty", uid, True),
+            (3, b"kitty\x00+\x00runpy", "kitty", uid, True),
+            (4, b"kitty", "kitten", uid, True), (5, b"kitty", "kitty", uid + 1, True),
+            (6, b"kitty", "kitty", uid, False), (7, b"kitten", "kitty", uid, True),
+            (8, b"kitty", "kitty", uid, True),
+        ]
+        for pid, cmd, exe, _, catches in candidates:
+            entry = proc / str(pid)
+            entry.mkdir()
+            (entry / "cmdline").write_bytes(cmd + b"\x00")
+            (entry / "exe").symlink_to("/fake/" + exe)
+            (entry / "comm").write_text("kitty\n")
+            mask = 1 << (signal.SIGUSR1 - 1) if catches else 0
+            field = "SigBlk" if pid == 8 else "SigCgt"
+            (entry / "status").write_text(f"{field}:\t{mask:016x}\n")
+        original_stat = Path.stat
+        owners = {str(pid): owner for pid, _, _, owner, _ in candidates}
+        def fake_stat(path, *args, **kwargs):
+            if path.parent == proc and path.name in owners:
+                return SimpleNamespace(st_uid=owners[path.name])
+            return original_stat(path, *args, **kwargs)
+        with patch.object(Path, "stat", fake_stat), patch.object(os, "pidfd_open", side_effect=lambda p: p + 20), \
+             patch.object(os, "close"), patch.object(signal, "pidfd_send_signal") as send:
+            _reload_kitty(proc)
+        self.assertCountEqual([c.args for c in send.call_args_list], [(21, signal.SIGUSR1), (28, signal.SIGUSR1)])
+
+    def test_notify_runs_after_toolkit_writes_and_compositor_reload(self):
+        from nyxuri.system import theme
+        calls = []
+        def reload(*args, **kwargs):
+            self.assertTrue((self.ctx.home / ".config/gtk-4.0/settings.ini").is_file())
+            calls.append("compositor")
+        with patch.object(theme, "_reload_compositor", side_effect=reload), \
+             patch.object(theme, "_reload_kitty", side_effect=lambda: calls.append("kitty")), \
+             patch.object(theme.shutil, "which", return_value=None):
+            self.assertEqual(theme.sync("dark"), 0)
+        self.assertEqual(calls, ["compositor", "kitty"])
 
     def test_sync_writes_both_gtk_settings_files(self):
         from nyxuri.system.theme import sync

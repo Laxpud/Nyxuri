@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""greeter off-hook: restore the previous display manager and withdraw /etc.
-
-Unit-owned behavior (KM3): executed by the transaction from
-`nyxuri off greeter`. Restores the recorded previous DM, the `.nyxuri.bak`
-copies of /etc/greetd/config.toml and the polkit rule (or removes our
-rule when no backup exists), and clears the greeter state dir and DM
-record. Packages stay installed (asymmetric off, unit-model §7.1).
-"""
+"""Restore the next-boot display manager without stopping a graphical session."""
 import shutil
 import subprocess
 import sys
@@ -64,6 +57,15 @@ def _clear_display_manager_record() -> bool:
 
 
 def main() -> int:
+    from nyxuri.system.platform import current_platform
+    platform = current_platform()
+    if platform == "ubuntu":
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from ubuntu_greeter import deactivate
+        return deactivate()
+    if platform != "arch":
+        print(f"Unsupported greeter platform: {platform}", file=sys.stderr)
+        return 1
     valid_record, previous_dm = _recorded_display_manager()
     if not shutil.which("systemctl"):
         print(msg("greeter_enable_failed"))

@@ -1,36 +1,24 @@
 #!/usr/bin/env python3
-"""fish off-hook: retire the legacy module-era ownership record.
-
-Since KM3 the Fisher files live in this unit's managed snapshot — the
-transaction wipe already removed them. Only machines installed by the
-retired module still carry ~/.local/state/nyxuri/fisher.json listing
-exact paths; those leftovers are cleaned here, nothing else is touched.
-"""
-import json
+"""Remove unchanged Fisher files; neither a filename nor the user's list proves ownership."""
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fisher_files import allowed, digest, fish_paths, read_receipt, save_receipt
 
-def main() -> int:
-    record = Path.home() / ".local/state/nyxuri/fisher.json"
+
+def main():
+    dest, marker = fish_paths()
     try:
-        state = json.loads(record.read_text(encoding="utf-8"))
-        files = state.get("files")
-    except (OSError, ValueError, AttributeError):
-        return 0
-    if not isinstance(files, list):
-        return 0
-    fish_dir = Path.home() / ".config/fish"
-    removed = 0
-    for relative in files:
-        if not isinstance(relative, str) or relative.startswith("/") or ".." in relative.split("/"):
-            continue
-        path = fish_dir / relative
-        if (path.is_file() or path.is_symlink()) and fish_dir.resolve() in path.resolve().parents:
-            path.unlink(missing_ok=True)
-            removed += 1
-    record.unlink(missing_ok=True)
-    print(f"[✓] legacy Fisher record retired ({removed} file(s) cleaned)")
+        owned = read_receipt(marker)
+        for rel, expected in owned.items():
+            path = dest / rel
+            if allowed(dest, rel) and path.is_file() and digest(path) == expected:
+                path.unlink()
+        save_receipt(marker, {})
+    except (OSError, ValueError) as exc:
+        print(f"[!] Fisher cleanup failed: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

@@ -16,6 +16,8 @@ import hashlib
 import os
 import re
 import shutil
+import secrets
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
@@ -46,69 +48,51 @@ _SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]\s*$")
 _ASSIGN_RE = re.compile(r"^(\s*)([A-Za-z0-9_][A-Za-z0-9_-]*)(\s*=\s*)(.+?)\s*$")
 
 
-def _toml_scalars(path: Path, keys: List[str]) -> Dict[Tuple[str, str], str]:
-    """Read ``(section, key) -> raw value text`` for the named keys.
-
-    Values are captured as written, so a carried-over value keeps its original
-    spelling instead of being re-serialised by a TOML writer.
-    """
-    wanted = set(keys)
-    found: Dict[Tuple[str, str], str] = {}
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return found
+def _toml_assignments(lines: List[str], keys: set[str]):
+    """Locate declared assignments, including arrays that span several lines."""
     section = ""
-    for line in text.splitlines():
+    rows = iter(enumerate(lines))
+    for start, line in rows:
         header = _SECTION_RE.match(line)
-        if header is not None:
+        if header:
             section = header.group(1).strip()
             continue
-        if line.lstrip().startswith("#"):
-            continue
         assign = _ASSIGN_RE.match(line)
-        if assign is None:
+        if not assign or assign[2] not in keys:
             continue
-        name = assign.group(2)
-        if name in wanted:
-            found.setdefault((section, name), assign.group(4))
-    return found
+        value, end = assign[4], start
+        if value.lstrip().startswith("["):
+            while True:
+                try:
+                    tomllib.loads("value = " + value)
+                    break
+                except tomllib.TOMLDecodeError as exc:
+                    following = next(rows, None)
+                    if following is None:
+                        raise ValueError(f"Invalid TOML array: {assign[2]}") from exc
+                    end, extra = following
+                    value += "\n" + extra.rstrip("\r\n")
+        yield (section, assign[2]), value, start, end, assign
+
+
+def _toml_scalars(path: Path, keys: List[str]) -> Dict[Tuple[str, str], str]:
+    """Read the raw value spelling for declared TOML settings in each section."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return {key: value for key, value, *_ in _toml_assignments(lines, set(keys))}
 
 
 def _apply_toml_scalars(path: Path, values: Dict[Tuple[str, str], str]) -> int:
-    """Overwrite the named keys in ``path`` in place, returning how many landed.
-
-    Only the matched assignment lines are rewritten, so every other byte of the
-    freshly deployed file — including comments and section order — is untouched.
-    """
+    """Replace only the matched assignments, preserving surrounding template text."""
     if not values:
         return 0
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return 0
-    lines = text.splitlines(keepends=True)
-    section = ""
-    applied = 0
-    for index, line in enumerate(lines):
-        body = line.rstrip("\r\n")
-        header = _SECTION_RE.match(body)
-        if header is not None:
-            section = header.group(1).strip()
-            continue
-        if body.lstrip().startswith("#"):
-            continue
-        assign = _ASSIGN_RE.match(body)
-        if assign is None:
-            continue
-        raw = values.get((section, assign.group(2)))
-        if raw is None:
-            continue
-        lines[index] = "".join([assign.group(1), assign.group(2), assign.group(3), raw, "\n"])
-        applied += 1
-    if applied:
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    changes = [(start, end, match[1] + match[2] + match[3] + values[key] + "\n")
+               for key, _, start, end, match in _toml_assignments(lines, {k for _, k in values}) if key in values]
+    for start, end, line in reversed(changes):
+        lines[start:end + 1] = [line]
+    if changes:
         path.write_text("".join(lines), encoding="utf-8")
-    return applied
+    return len(changes)
 
 
 def _matches_pattern(rel_str: str, is_dir: bool, patterns: List[str]) -> bool:
@@ -207,6 +191,26 @@ def _deploy_ignore_factory(root_src: Path):
     return _ignore
 
 
+def has_link_parent(path: Path) -> bool:
+    """Do not traverse a user link while copying, rendering, or withdrawing leaves."""
+    return any(parent.is_symlink() for parent in path.parents)
+
+
+def _inject(source: Path, target: Path) -> None:
+    """Place a preserved entry in staging without writing through a staged link."""
+    if has_link_parent(target):
+        raise OSError(f"symlink in staged path: {target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.is_symlink() or target.is_file():
+        target.unlink()
+    elif target.is_dir():
+        shutil.rmtree(target)
+    if not source.is_symlink() and source.is_dir():
+        shutil.copytree(source, target, symlinks=True)
+    else:
+        shutil.copy2(source, target, follow_symlinks=False)
+
+
 def _path_identity(path: Path) -> str:
     """Content identity in the state snapshot's encoding (symlink → ``link:``).
 
@@ -218,6 +222,8 @@ def _path_identity(path: Path) -> str:
             return "link:" + os.readlink(path)
     except OSError:
         return ""
+    if not path.is_file():
+        raise OSError(f"expected a regular file: {path}")
     digest = hashlib.sha256()
     try:
         with open(path, "rb") as fh:
@@ -276,10 +282,13 @@ def _swap_journal_begin(dest: Path, old_dest: Path, tmp_new: Path) -> None:
     record = {"dest": str(dest), "old": str(old_dest), "new": str(tmp_new)}
     try:
         journal = _swap_journal_file(dest)
+        if has_link_parent(journal) or journal.is_symlink():
+            raise OSError(f"symlink in swap journal: {journal}")
         journal.parent.mkdir(parents=True, exist_ok=True)
-        journal.write_text(json.dumps(record), encoding="utf-8")
+        with journal.open("x", encoding="utf-8") as handle:
+            json.dump(record, handle)
     except OSError as exc:
-        log_msg("WARN", f"could not journal swap for {dest}: {exc}")
+        raise OSError(f"could not journal swap for {dest}: {exc}") from exc
 
 
 def _swap_journal_end(dest: Path) -> None:
@@ -293,8 +302,10 @@ def _park_orphan(orphan: Path) -> None:
     target = get_env().state_dir / "recovered" / orphan.name
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
+        if has_link_parent(target):
+            raise OSError(f"symlink in recovery path: {target}")
         if target.exists() or target.is_symlink():
-            remove_path(target)
+            target = target.with_name(f"{target.name}.{secrets.token_hex(8)}")
         shutil.move(str(orphan), str(target))
         log_msg("WARN", f"parked stale swap leftover at {target}")
     except OSError as exc:
@@ -319,6 +330,8 @@ def recover_interrupted_swaps() -> List[str]:
     except OSError:
         return recovered
     for journal in journals:
+        if journal.is_symlink() or has_link_parent(journal):
+            continue
         try:
             record = json.loads(journal.read_text(encoding="utf-8"))
             dest = Path(record["dest"])
@@ -329,6 +342,12 @@ def recover_interrupted_swaps() -> List[str]:
                 journal.unlink(missing_ok=True)
             except OSError:
                 pass
+            continue
+        suffix = old_dest.name.removeprefix(f"{dest.name}.old.")
+        if (journal != _swap_journal_file(dest) or not dest.is_absolute() or has_link_parent(dest)
+                or not re.fullmatch(r"\d+(?:\.[0-9a-f]+)?", suffix)
+                or old_dest != dest.with_name(f"{dest.name}.old.{suffix}")
+                or tmp_new != dest.with_name(f"{dest.name}.new.{suffix}")):
             continue
         base = dest.name
         if dest.exists() or dest.is_symlink():
@@ -378,7 +397,7 @@ def atomic_replace_item(
     no-restore-window property holds.
 
     Ownership carry (#139): with ``carry=True``, dest entries outside the
-    dunder/preserve/preserve_values sets are judged against ``carry_baseline``
+    dunder/preserve sets are judged against ``carry_baseline``
     (the plugin's state ``files`` map — hashes of what the engine last laid).
     Untouched engine-laid files follow the new template; untouched engine-laid
     files this deploy no longer lays (hook products) retire with the swap and
@@ -390,11 +409,18 @@ def atomic_replace_item(
     default: bare calls keep the plain template-swap semantics; workflows
     opt in explicitly.
     """
-    pid = os.getpid()
+    pid = f"{os.getpid()}.{secrets.token_hex(6)}"
     dest_parent = dest.parent
     home = get_env().home
 
-    if src.is_file():
+    if has_link_parent(dest) or has_link_parent(src):
+        log_msg("ERROR", f"refusing symlink parent for {src} -> {dest}")
+        return False
+    if dest.is_symlink() and not src.is_file() and not src.is_symlink():
+        log_msg("ERROR", f"refusing symlinked living area: {dest}")
+        return False
+
+    if src.is_symlink() or src.is_file():
         tmp_file = dest.with_name(f"{dest.name}.new.{pid}")
         register_temp_path(tmp_file)
         old_dest = None
@@ -403,7 +429,7 @@ def atomic_replace_item(
                 log_msg("ERROR", f"refusing to replace a directory with a single file: {dest}")
                 return False
             dest_parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, tmp_file)
+            shutil.copy2(src, tmp_file, follow_symlinks=False)
             if dest.exists() or dest.is_symlink():
                 # Ownership carry (#139), single-file shape: the payload is the
                 # file itself, so the verdict table collapses to untouched /
@@ -451,7 +477,7 @@ def atomic_replace_item(
             return True
         except BaseException as e:
             remove_path(tmp_file)
-            if old_dest is not None and old_dest.exists():
+            if old_dest is not None and (old_dest.exists() or old_dest.is_symlink()):
                 try:
                     old_dest.rename(dest)
                 except Exception:
@@ -461,6 +487,9 @@ def atomic_replace_item(
             log_msg("ERROR", f"Atomic replace failed for {dest}: {e}")
             return False
 
+    if dest.exists() and not dest.is_dir():
+        log_msg("ERROR", f"refusing to replace a file with a directory: {dest}")
+        return False
     tmp_new = dest.with_name(f"{dest.name}.new.{pid}")
     register_temp_path(tmp_new)
 
@@ -476,6 +505,11 @@ def atomic_replace_item(
                 symlinks=True,
                 ignore=_base_deploy_ignore_factory(base_src, base_include, base_exclude),
             )
+            # Remove base links before overlaying a regular file or directory.
+            for entry in sorted(src.rglob("*")):
+                target = tmp_new / entry.relative_to(src)
+                if not has_link_parent(target) and target.is_symlink():
+                    target.unlink()
             shutil.copytree(
                 src,
                 tmp_new,
@@ -512,15 +546,7 @@ def atomic_replace_item(
                 rel_path = Path(root).relative_to(dest) / name
                 src_item = dest / rel_path
                 target_item = tmp_new / rel_path
-                target_item.parent.mkdir(parents=True, exist_ok=True)
-                if entry_type == "dir":
-                    shutil.rmtree(target_item, ignore_errors=True)
-                    shutil.copytree(src_item, target_item, symlinks=True)
-                elif src_item.is_symlink():
-                    target_item.unlink(missing_ok=True)
-                    target_item.symlink_to(os.readlink(src_item))
-                else:
-                    shutil.copy2(src_item, target_item)
+                _inject(src_item, target_item)
                 try:
                     rel_display = str(dest.relative_to(home / ".config") / rel_path)
                 except ValueError:
@@ -536,52 +562,23 @@ def atomic_replace_item(
         # state — e.g. niri/effects.kdl → effects_normal.kdl|effects_eyecare.kdl,
         # whose target encodes the EyeCare on/off state — survives deploys.
         if preserve and dest.is_dir():
-            dest_root = dest.resolve()
-            new_root = tmp_new.resolve()
             for rel in preserve:
-                if not rel or os.path.isabs(rel):
+                if not rel or rel == "." or os.path.isabs(rel) or ".." in Path(rel).parts:
                     continue
-                src_p = dest / rel
-                tgt_p = tmp_new / rel
-                try:
-                    src_p.resolve(strict=False).relative_to(dest_root)
-                    tgt_p.resolve(strict=False).relative_to(new_root)
-                except ValueError:
+                src_p, tgt_p = dest / rel, tmp_new / rel
+                if has_link_parent(src_p) or not (src_p.exists() or src_p.is_symlink()):
                     continue
-                tgt_p.parent.mkdir(parents=True, exist_ok=True)
-                if src_p.is_symlink():
-                    tgt_p.unlink(missing_ok=True)
-                    tgt_p.symlink_to(os.readlink(src_p))
-                elif src_p.is_file():
-                    shutil.copy2(src_p, tgt_p)
-                elif src_p.is_dir():
-                    # Directory preserve (#139 field report): a whole runtime-
-                    # managed tree (e.g. fish/functions — Fisher's territory)
-                    # is carried as one plugin, injected before the rename. The
-                    # declaration is a promise: the template lays NOTHING in
-                    # this directory (mixed payload would freeze forever).
-                    shutil.rmtree(tgt_p, ignore_errors=True)
-                    shutil.copytree(src_p, tgt_p, symlinks=True)
-                else:
-                    continue
+                _inject(src_p, tgt_p)
                 print(msg("log_keep_preserved_file", dest.name, rel))
                 if preserved_log is not None:
                     preserved_log.append(f"~/.config/{dest.name}/{rel}")
 
         if preserve_values and dest.is_dir():
-            dest_root = dest.resolve()
-            new_root = tmp_new.resolve()
             for rel, keys in preserve_values.items():
-                if not rel or os.path.isabs(rel) or not keys:
+                if not rel or os.path.isabs(rel) or ".." in Path(rel).parts or not keys:
                     continue
-                src_p = dest / rel
-                tgt_p = tmp_new / rel
-                try:
-                    src_p.resolve(strict=False).relative_to(dest_root)
-                    tgt_p.resolve(strict=False).relative_to(new_root)
-                except ValueError:
-                    continue
-                if not src_p.is_file() or not tgt_p.is_file():
+                src_p, tgt_p = dest / rel, tmp_new / rel
+                if any(p.is_symlink() or has_link_parent(p) or not p.is_file() for p in (src_p, tgt_p)):
                     continue
                 if not _apply_toml_scalars(tgt_p, _toml_scalars(src_p, keys)):
                     continue
@@ -589,16 +586,10 @@ def atomic_replace_item(
                 if preserved_log is not None:
                     preserved_log.append(f"~/.config/{dest.name}/{rel}")
 
-        # Ownership carry (#139): a swap never destroys what the engine cannot
-        # explain as its own output. Dunder / preserve / preserve_values
-        # entries are exempt (their own mechanisms own them). The TENancy
-        # boundary is the state baseline, not the payload: a baseline path the engine
-        # laid and the user never touched is engine-owned even when this
-        # deploy no longer lays it (hook products) — it vanishes with the
-        # swap and the hook replay re-lays it (KM3 restored).
+        # Scalar preservation is not ownership of the whole file. A changed
+        # file can also contain unrelated edits which must survive verbatim.
         if carry and dest.is_dir():
             exempt = {rel for rel in (preserve or []) if rel and not os.path.isabs(rel)}
-            exempt.update(rel for rel in (preserve_values or {}) if rel)
             exempt_prefixes = tuple(entry + "/" for entry in exempt)
             for rel, src_p in _walk_rels(dest):
                 if rel in exempt or rel.startswith(exempt_prefixes):
@@ -628,15 +619,14 @@ def atomic_replace_item(
                 if not carry_it:
                     continue
                 target = tmp_new / rel
-                target.parent.mkdir(parents=True, exist_ok=True)
-                if src_p.is_symlink():
-                    remove_path(target)
-                    target.symlink_to(os.readlink(src_p))
-                elif src_p.is_dir():
-                    shutil.rmtree(target, ignore_errors=True)
-                    shutil.copytree(src_p, target, symlinks=True)
-                else:
-                    shutil.copy2(src_p, target)
+                for parent in target.parents:
+                    if parent == tmp_new:
+                        break
+                    if parent.is_symlink() or parent.is_file():
+                        if has_link_parent(parent):
+                            raise OSError(f"symlink above staged path: {target}")
+                        parent.unlink()
+                _inject(src_p, target)
                 try:
                     rel_display = str(dest.relative_to(home / ".config") / rel)
                 except ValueError:
@@ -670,7 +660,7 @@ def atomic_replace_item(
             return True
     except BaseException as e:
         remove_path(tmp_new)
-        if old_dest is not None and old_dest.exists() and not dest.exists():
+        if old_dest is not None and (old_dest.exists() or old_dest.is_symlink()) and not dest.exists():
             try:
                 old_dest.rename(dest)
             except OSError:

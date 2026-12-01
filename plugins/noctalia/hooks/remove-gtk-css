@@ -1,35 +1,24 @@
 #!/usr/bin/env python3
-"""noctalia off-hook: withdraw the GTK css this unit rendered.
-
-Ownership line: only files carrying this unit's M3 render marker are
-deleted — a hand-written ~/.config/gtk-*.0/gtk.css without the marker is
-the user's own and stays. Legacy gtk-dark.css symlinks that override M3
-colors are removed on sight.
-"""
+"""A common CSS variable or gtk-dark.css symlink is not proof of ownership."""
 import sys
 from pathlib import Path
 
-M3_MARKER = "@define-color accent_bg_color"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from gtk_css import identity, paths, read_receipt, save_receipt
 
 
-def main() -> int:
-    home = Path.home()
-    for gtk_dir in (home / ".config/gtk-3.0", home / ".config/gtk-4.0"):
-        if not gtk_dir.is_dir():
-            continue
-        dark_css = gtk_dir / "gtk-dark.css"
-        if dark_css.is_symlink():
-            dark_css.unlink()
-            print(f"[✓] removed legacy symlink: {dark_css}")
-        css = gtk_dir / "gtk.css"
-        if css.is_file():
-            try:
-                rendered = M3_MARKER in css.read_text(encoding="utf-8", errors="ignore")
-            except OSError:
-                rendered = False
-            if rendered:
-                css.unlink()
-                print(f"[✓] withdrew rendered GTK css: {css}")
+def main():
+    css, marker = paths()
+    try:
+        owned = read_receipt(marker)
+        for name, path in css.items():
+            expected = owned.get(name)
+            if isinstance(expected, list) and identity(path) == expected:
+                path.unlink()
+        save_receipt(marker, {})
+    except (ValueError, OSError) as exc:
+        print(f"[!] GTK cleanup failed: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

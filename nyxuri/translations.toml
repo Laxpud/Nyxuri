@@ -340,10 +340,6 @@ en = "  {Colors.BOLD_BLUE}User config{Colors.RESET}"
 zh = "  {Colors.BOLD_BLUE}{PROJECT_NAME} 自身{Colors.RESET}"
 en = "  {Colors.BOLD_BLUE}{PROJECT_NAME} itself{Colors.RESET}"
 
-[uninstall_item_configs]
-zh = "~/.config/<{0} 个 app 配置>"
-en = "~/.config/<{0} app configs>"
-
 [uninstall_item_nyx_dir]
 zh = "~/.config/{STORAGE_NAME}/  (快照 + 形态)"
 en = "~/.config/{STORAGE_NAME}/  (snapshots + forms)"
@@ -351,10 +347,6 @@ en = "~/.config/{STORAGE_NAME}/  (snapshots + forms)"
 [uninstall_item_archives]
 zh = "~/.config/{PROJECT_NAME}_archive_*  (历史归档)"
 en = "~/.config/{PROJECT_NAME}_archive_*  (past archives)"
-
-[uninstall_item_wallpapers]
-zh = "{0}/Wallpapers/"
-en = "{0}/Wallpapers/"
 
 [uninstall_item_cli]
 zh = "~/.local/bin/{CLI_CMD}  (命令入口)"
@@ -387,6 +379,10 @@ en = "{Colors.BOLD_RED}[✗]{Colors.RESET} Failed: {0}"
 [uninstall_module_done]
 zh = "{Colors.BOLD_GREEN}[✓]{Colors.RESET} 已清理: {0}"
 en = "{Colors.BOLD_GREEN}[✓]{Colors.RESET} Cleaned: {0}"
+
+[uninstall_system_package_generic]
+zh = "系统安装的源码包仍然保留。如需删除，请通过安装 Nyxuri 的包管理器卸载。"
+en = "The system-installed source package remains. To remove it, use the package manager that installed Nyxuri."
 
 [uninstall_system_hint]
 zh = """\n  {Colors.BOLD_YELLOW}源码包归 pacman 管，完全卸载请再跑: sudo pacman -R {CLI_CMD}-git{Colors.RESET}"""
@@ -565,6 +561,10 @@ en = "{Colors.BOLD_GREEN}[✓] Restored the previous display manager: {0}{Colors
 [greeter_dm_restore_failed]
 zh = "{Colors.BOLD_RED}[!] 无法恢复 {0}，重启前请运行: sudo systemctl disable greetd && sudo systemctl enable {0}{Colors.RESET}"
 en = "{Colors.BOLD_RED}[!] Could not restore {0}. Before reboot, run: sudo systemctl disable greetd && sudo systemctl enable {0}{Colors.RESET}"
+
+[greeter_package_invalid]
+zh = "{Colors.BOLD_RED}[!] Greeter 软件包配置未就绪：{0}。请检查软件包与服务覆盖配置，当前显示管理器未切换。{Colors.RESET}"
+en = "{Colors.BOLD_RED}[!] Greeter package configuration is not ready: {0}. Check the packages and service overrides; the display manager was not switched.{Colors.RESET}"
 
 [greeter_dm_record_invalid]
 zh = "{Colors.BOLD_RED}[!] 原显示管理器记录无效，未修改当前登录状态{Colors.RESET}"
@@ -777,7 +777,7 @@ zh = """{0} 桌面插件引擎 ({1})
 
 系统与领域:
   install [full|config]              应用配置（full = 含壁纸与钩子重放）
-  update [--force|--no-deploy] [--to <tag|commit>]  更新引擎源码，并按需应用配置
+  update [--deploy|--force|--no-deploy] [--local|--to <tag|commit>]  更新引擎源码，并按需应用配置
   shell [get|set|switch|status]      查看或切换桌面外壳插槽（实验性）
   theme [toggle|dark|light|sync|status]  原生切换或同步深浅主题
   deps [core]                        核心依赖勾选单
@@ -806,7 +806,7 @@ Plugin verbs (a plugin = any independently switchable desktop capability):
 
 System & Domains:
   install [full|config]              Apply configs (full = wallpapers + hook replay)
-  update [--force|--no-deploy] [--to <tag|commit>]  Update the engine source, optionally apply configs
+  update [--deploy|--force|--no-deploy] [--local|--to <tag|commit>]  Update the engine source, optionally apply configs
   shell [get|set|switch|status]      Inspect or switch desktop shell slot (experimental)
   theme [toggle|dark|light|sync|status]  Switch or sync light/dark theme
   deps [core]                        Core dependencies checklist
@@ -924,6 +924,26 @@ en = "Plugin is disabled; takes effect on the next {CLI_CMD} on {0}"
 [cli_step_enabled]
 zh = "{0}: 已启用"
 en = "{0}: enabled"
+
+[cli_step_refreshed]
+zh = "{0}: 已更新"
+en = "{0}: refreshed"
+
+[cli_step_no_files]
+zh = "{0}: 无配置文件，已跳过"
+en = "{0}: no configuration files; skipped"
+
+[cli_step_not_enabled]
+zh = "{0}: 无法更新，以下插件未启用: {1}"
+en = "{0}: cannot refresh; not enabled: {1}"
+
+[cli_step_unsafe_target]
+zh = "{0}: 拒绝部署到不安全的路径: {1}"
+en = "{0}: unsafe deployment target: {1}"
+
+[cli_step_hook_failed]
+zh = "{0}: 钩子执行失败: {1}"
+en = "{0}: hook failed: {1}"
 
 [cli_step_already_enabled]
 zh = "{0}: 本已启用，无动作"
@@ -1185,10 +1205,6 @@ en = "  {Colors.BOLD_GREEN}[✓]{Colors.RESET} Backed up: ~/.config/{0}"
 [log_restore_item]
 zh = "  {Colors.BOLD_GREEN}[✓]{Colors.RESET} 已恢复: ~/.config/{0}"
 en = "  {Colors.BOLD_GREEN}[✓]{Colors.RESET} Restored: ~/.config/{0}"
-
-[log_remove_item]
-zh = "  {Colors.BOLD_RED}[✗]{Colors.RESET} 已移除: ~/.config/{0}"
-en = "  {Colors.BOLD_RED}[✗]{Colors.RESET} Removed: ~/.config/{0}"
 
 [log_restoring_origin_config]
 zh = ":: 正在恢复初始配置: {0}…"

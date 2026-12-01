@@ -44,7 +44,7 @@ class TestCacheFingerprint(unittest.TestCase):
             binary.write_text("#!/bin/sh\nexit 99\n")
             binary.chmod(0o755)
             env = dict(os.environ, PATH=str(isolated.home) + os.pathsep + os.environ["PATH"])
-            command = ["bash", "-c", "set -euo pipefail\nSHELL_DIR=\"$1\"\n" + function + "\nqml_cache_fingerprint", "fingerprint", str(tree)]
+            command = ["bash", "-c", "set -euo pipefail\nSHELL_DIR=\"$1\"\n" + function + '\nqml_cache_fingerprint "$2"', "fingerprint", str(tree), str(binary)]
             def fingerprint():
                 with patch("subprocess.run", wraps=subprocess.run) as run:
                     result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=10)
@@ -193,7 +193,7 @@ class TestShellManagement(unittest.TestCase):
         runner_path = os.path.join(shell_dir, "nyxuri-shell")
         with open(runner_path, "r", encoding="utf-8") as f:
             runner_txt = f.read()
-        self.assertIn('exec qs -p "${SHELL_DIR}"', runner_txt)
+        self.assertIn('exec "$QS_BIN" -p "${SHELL_DIR}"', runner_txt)
         self.assertNotIn("NATIVE_PLUGIN_PATH", runner_txt)
         self.assertNotIn("native/fallback", runner_txt)
         self.assertNotIn("FALLBACK_QML_PATH", runner_txt)
@@ -585,14 +585,19 @@ class TestShellManagement(unittest.TestCase):
             self.assertIn("Cannot switch shell while screen is locked", msg)
 
         # 4. is_shell_locked properly resolves shell_dir containing shell.qml
-        shell_bin = os.path.join(shell_dir, "nyxuri-shell")
+        entry_dir = self._ctx.home / "explicit-shell"
+        entry_dir.mkdir()
+        (entry_dir / "shell.qml").touch()
+        shell_bin = entry_dir / "nyxuri-shell"
+        shell_bin.touch(mode=0o755)
+        runtime = self._ctx.home / "private-runtime"
+        runtime.touch(mode=0o755)
         with patch("subprocess.run") as mock_sub:
-            mock_sub.return_value = MagicMock(returncode=0, stdout="true")
-            self.assertTrue(is_shell_locked("nyxuri-shell", shell_bin))
-            mock_sub.assert_called_once_with(
-                ["qs", "-p", shell_dir, "ipc", "call", "lock", "isLocked"],
-                timeout=1.0, capture_output=True, text=True, check=False,
-            )
+            mock_sub.side_effect = [MagicMock(returncode=0, stdout=str(runtime)), MagicMock(returncode=0, stdout="true")]
+            self.assertTrue(is_shell_locked("nyxuri-shell", str(shell_bin)))
+            self.assertEqual([call.args[0] for call in mock_sub.call_args_list], [
+                [str(shell_bin), "--runtime-path"], [str(runtime), "-p", str(entry_dir), "ipc", "call", "lock", "isLocked"],
+            ])
 
     def test_p3_lock_screen_ime_free_password_and_recovery_contracts(self):
         """Lock screen password input bypasses the input method entirely, and a
@@ -1014,7 +1019,8 @@ class TestShellManagement(unittest.TestCase):
             mock_kill.assert_any_call(12345, signal.SIGTERM)
 
         # 3. Crash recovery rolls back ledger and restores old shell
-        with patch("nyxuri.system.shell.probe_running_shells", return_value=[("noctalia", 1111)]), \
+        with patch("nyxuri.system.shell.preflight_shell", return_value=(True, "/bin/sh", "")), \
+             patch("nyxuri.system.shell.probe_running_shells", return_value=[("noctalia", 1111)]), \
              patch("nyxuri.system.shell.stop_all_shell_instances", return_value=True), \
              patch("nyxuri.system.shell.stop_shell_process", return_value=True), \
              patch("nyxuri.system.shell.spawn_shell") as mock_spawn, \

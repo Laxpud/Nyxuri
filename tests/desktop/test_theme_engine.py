@@ -51,12 +51,16 @@ class TestP4ThemeEngineContract(unittest.TestCase):
         return json.loads(res.stdout)["colors"]
 
     def test_qml_golden_master(self):
-        runner = shutil.which("qmltestrunner") or "/usr/lib/qt6/bin/qmltestrunner"
+        # Debian's unversioned runner can be Qt 5 even when the Qt 6 runtime is installed.
+        runner = "/usr/lib/qt6/bin/qmltestrunner"
         if not os.path.exists(runner):
+            runner = shutil.which("qmltestrunner6") or shutil.which("qmltestrunner")
+        if not runner:
             self.skipTest("qmltestrunner not available; theme engine golden master not executed")
         env = dict(os.environ)
         env.update({
             "QT_QPA_PLATFORM": "offscreen",
+            "XDG_RUNTIME_DIR": str(self._ctx.home),
             "QML_XHR_ALLOW_FILE_READ": "1",
             "QT_FORCE_STDERR_LOGGING": "1",
             "QT_ASSUME_STDERR_HAS_CONSOLE": "1",
@@ -178,6 +182,13 @@ class TestP4ThemeEngineContract(unittest.TestCase):
         from tests.utils import TempEnv
 
         with TempEnv() as env:
+            # The hook normally signals live terminals; never deliver test signals to the host.
+            bin_dir = env.home / "bin"
+            bin_dir.mkdir()
+            pkill = bin_dir / "pkill"
+            pkill.write_text("#!/bin/sh\nexit 0\n")
+            pkill.chmod(0o755)
+            hook_env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", XDG_CONFIG_HOME=str(env.home / ".config"))
             kitty_dir = env.home / ".config" / "kitty"
             kitty_dir.mkdir(parents=True, exist_ok=True)
             themes_dir = kitty_dir / "themes"
@@ -203,7 +214,7 @@ class TestP4ThemeEngineContract(unittest.TestCase):
 
             hook_script = os.path.join(self.shell_dir, "commons", "assets", "templates", "kitty", "kitty-apply.sh")
             res = subprocess.run(["bash", hook_script], capture_output=True, text=True,
-                                 env=dict(os.environ, XDG_CONFIG_HOME=str(env.home / ".config")))
+                                 env=hook_env)
             self.assertEqual(res.returncode, 0, f"kitty-apply failed: {res.stderr}")
 
             result = conf_path.read_text(encoding="utf-8")
@@ -221,7 +232,7 @@ class TestP4ThemeEngineContract(unittest.TestCase):
 
             # Verify idempotency on second run
             res2 = subprocess.run(["bash", hook_script], capture_output=True, text=True,
-                                  env=dict(os.environ, XDG_CONFIG_HOME=str(env.home / ".config")))
+                                  env=hook_env)
             self.assertEqual(res2.returncode, 0)
             self.assertEqual(conf_path.read_text(encoding="utf-8"), result)
 

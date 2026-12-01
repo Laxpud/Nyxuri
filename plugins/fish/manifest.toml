@@ -5,10 +5,8 @@ kinds = ["config"]
 post_install = "install-fisher"
 post_remove = "remove-fisher"
 
-# Runtime exemptions: fish_variables is fish's own universal-variable store;
-# functions/ is entirely Fisher's territory (the template lays nothing there
-# — a preserve directory must never mix payload, it would freeze forever).
-preserve = ["fish_variables", "functions"]
+# Keep the user's plugin list, universal variables and functions when refreshing the blueprint.
+preserve = ["fish_plugins", "fish_variables", "functions"]
 
 [platforms.ubuntu]
 packages = ["fish", "curl", "tar"]

@@ -76,22 +76,17 @@ class TestShellManagement(unittest.TestCase):
         self.assertEqual(f.getvalue().strip(), "nyxuri-shell")
 
     def test_cmd_shell_set(self):
-        f = io.StringIO()
-        with redirect_stdout(f):
-            ret = _cmd_shell(["set", "nyxuri-shell", "/bin/sh"])
-        self.assertEqual(ret, 0)
-        self.assertEqual(active_shell(), "nyxuri-shell")
-        self.assertEqual(custom_shell_bin(), "/bin/sh")
-        self.assertIn("EXPERIMENTAL", f.getvalue())
-
-        # Test backward-compatible alias 'custom'
-        f = io.StringIO()
-        with redirect_stdout(f):
-            ret = _cmd_shell(["set", "custom", "/bin/bash"])
-        self.assertEqual(ret, 0)
-        self.assertEqual(active_shell(), "nyxuri-shell")
-        self.assertEqual(custom_shell_bin(), "/bin/bash")
-        self.assertIn("EXPERIMENTAL", f.getvalue())
+        for target in ("nyxuri-shell", "custom"):
+            with self.subTest(target=target):
+                entry = str(self._ctx.home / (target + "-wrapper"))
+                f = io.StringIO()
+                with patch("nyxuri.system.shell.preflight_shell", return_value=(True, entry, "")) as preflight, redirect_stdout(f):
+                    ret = _cmd_shell(["set", target, entry])
+                preflight.assert_called_once_with("nyxuri-shell", entry)
+                self.assertEqual(ret, 0)
+                self.assertEqual(active_shell(), "nyxuri-shell")
+                self.assertEqual(custom_shell_bin(), entry)
+                self.assertIn("EXPERIMENTAL", f.getvalue())
 
     def test_cmd_shell_switch(self):
         # 1. Switch with explicit target
@@ -150,15 +145,43 @@ class TestShellManagement(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("does not exist", err)
 
-        ok, resolved, err = preflight_shell("nyxuri-shell", "/bin/sh")
-        self.assertTrue(ok)
-        self.assertEqual(resolved, "/bin/sh")
-        self.assertEqual(err, "")
+        for target in ("nyxuri-shell", "custom"):
+            ok, resolved, err = preflight_shell(target, "/bin/sh")
+            self.assertFalse(ok)
+            self.assertEqual(resolved, "/bin/sh")
+            self.assertIn("shell.qml", err)
 
-        # Alias custom
-        ok, resolved, err = preflight_shell("custom", "/bin/sh")
-        self.assertTrue(ok)
-        self.assertEqual(resolved, "/bin/sh")
+    def test_gateway_sync_skips_linked_parents_sources_and_targets(self):
+        from nyxuri.system.shell import _atomic_sync_script, ensure_compositor_gateway_scripts
+
+        home = self._ctx.home
+        outside = home / "personal"
+        outside.mkdir()
+        config = self._ctx.env.config_dir
+        (config / "nyxuri").symlink_to(outside, target_is_directory=True)
+        (config / "niri").symlink_to(outside, target_is_directory=True)
+        with patch("nyxuri.system.env.ensure_nyxuri_shell_symlink"):
+            ensure_compositor_gateway_scripts()
+        self.assertEqual(list(outside.iterdir()), [])
+
+        src = home / "source"
+        src.write_bytes(b"gateway")
+        private = outside / "script"
+        private.write_bytes(b"gateway")
+        private.chmod(0o600)
+        dest = home / "dest"
+        dest.symlink_to(private)
+        _atomic_sync_script(src, dest)
+        self.assertTrue(dest.is_symlink())
+        self.assertEqual(private.stat().st_mode & 0o777, 0o600)
+        source_link = home / "source-link"
+        source_link.symlink_to(private)
+        _atomic_sync_script(source_link, home / "new-dest")
+        self.assertFalse((home / "new-dest").exists())
+        alias = home / "legacy-scripts"
+        alias.symlink_to(outside, target_is_directory=True)
+        _atomic_sync_script(src, alias / "new-script", create_parent=False)
+        self.assertEqual(list(outside.iterdir()), [private])
 
     def test_ensure_compositor_gateway_scripts(self):
         from nyxuri.system.env import get_env
@@ -210,7 +233,12 @@ class TestShellManagement(unittest.TestCase):
         mock_spawn.return_value = mock_proc
         mock_wait.return_value = True
 
-        ok, msg = hot_switch_shell("nyxuri-shell", "/bin/sh")
+        with patch("nyxuri.system.shell.preflight_shell", return_value=(True, "/bin/sh", "")), \
+             patch("nyxuri.system.shell.shutil.which", return_value="/usr/bin/noctalia"), \
+             patch("nyxuri.system.shell.is_shell_locked", return_value=False), \
+             patch("nyxuri.system.shell.capture_active_theme_state", return_value=(None, None)), \
+             patch("nyxuri.system.shell.handoff_theme_state"):
+            ok, msg = hot_switch_shell("nyxuri-shell", "/bin/sh")
         self.assertTrue(ok)
         self.assertIn("Successfully switched to nyxuri-shell", msg)
         self.assertEqual(active_shell(), "nyxuri-shell")
@@ -241,13 +269,19 @@ class TestShellManagement(unittest.TestCase):
         # Target fails readiness, restore succeeds
         mock_wait.side_effect = [False, True]
 
-        ok, msg = hot_switch_shell("nyxuri-shell", "/bin/sh")
+        with patch("nyxuri.system.shell.preflight_shell", return_value=(True, "/bin/sh", "")), \
+             patch("nyxuri.system.shell.shutil.which", return_value="/usr/bin/noctalia"), \
+             patch("nyxuri.system.shell.is_shell_locked", return_value=False), \
+             patch("nyxuri.system.shell.capture_active_theme_state", return_value=(None, None)), \
+             patch("nyxuri.system.shell.handoff_theme_state"):
+            ok, msg = hot_switch_shell("nyxuri-shell", "/bin/sh")
         self.assertFalse(ok)
         self.assertIn("failed readiness probe", msg)
         self.assertIn("rolled back to noctalia", msg)
         # Ledger must NOT have been changed to target
         self.assertEqual(active_shell(), "noctalia")
         mock_new_proc.terminate.assert_called()
+        self.assertEqual([call.kwargs["timeout"] for call in mock_wait.call_args_list], [60.0, 25.0])
 
     @patch("nyxuri.system.shell.set_shell")
     @patch("nyxuri.system.shell.stop_all_shell_instances")
@@ -267,7 +301,12 @@ class TestShellManagement(unittest.TestCase):
         ]
         mock_stop.return_value = True
 
-        ok, msg = hot_switch_shell("nyxuri-shell", "/bin/sh")
+        with patch("nyxuri.system.shell.preflight_shell", return_value=(True, "/bin/sh", "")), \
+             patch("nyxuri.system.shell.shutil.which", return_value="/usr/bin/noctalia"), \
+             patch("nyxuri.system.shell.is_shell_locked", return_value=False), \
+             patch("nyxuri.system.shell.capture_active_theme_state", return_value=(None, None)), \
+             patch("nyxuri.system.shell.handoff_theme_state"):
+            ok, msg = hot_switch_shell("nyxuri-shell", "/bin/sh")
         self.assertTrue(ok)
         self.assertIn("cleaned lingering residue", msg)
         self.assertIn("noctalia(222)", msg)
@@ -296,7 +335,11 @@ class TestShellManagement(unittest.TestCase):
         mock_spawn.return_value = mock_proc
         mock_wait.return_value = True
 
-        ok, msg = hot_switch_shell("noctalia", "")
+        with patch("nyxuri.system.shell.shutil.which", return_value="/usr/bin/noctalia"), \
+             patch("nyxuri.system.shell.is_shell_locked", return_value=False), \
+             patch("nyxuri.system.shell.capture_active_theme_state", return_value=(None, None)), \
+             patch("nyxuri.system.shell.handoff_theme_state"):
+            ok, msg = hot_switch_shell("noctalia", "")
         self.assertTrue(ok)
         swept = {call.args[0] for call in mock_sweep.call_args_list}
         self.assertIn("noctalia", swept)
@@ -319,7 +362,7 @@ class TestShellManagement(unittest.TestCase):
             self.assertFalse(wait_shell_ready("noctalia", proc, "/usr/bin/noctalia", timeout=0.4))
             self.assertLess(time.time() - start, 3.0)
         probed = run_mock.call_args_list[0].args[0]
-        self.assertEqual(probed, ["noctalia", "msg", "theme-mode-get"])
+        self.assertEqual(probed, ["/usr/bin/noctalia", "msg", "theme-mode-get"])
 
         with patch("nyxuri.system.shell.subprocess.run", return_value=MagicMock(returncode=0)):
             self.assertTrue(wait_shell_ready("noctalia", proc, "/usr/bin/noctalia", timeout=2.0))
@@ -366,7 +409,8 @@ class TestIssue140NoctaliaTemplatesDoNotCauseUnitDrift(unittest.TestCase):
         from nyxuri.deploy import engine
         with TempEnv() as ctx:
             for uid in ("kitty", "starship", "niri", "noctalia"):
-                steps = engine.plugin_on(uid)
+                # Render outputs are simulated below; never invoke the live desktop hooks.
+                steps = engine.plugin_on(uid, config_only=True)
                 self.assertTrue(steps[0].ok, f"failed to enable {uid}: {steps}")
 
             # Simulate template outputs landing from Noctalia:
@@ -398,10 +442,10 @@ class TestShellProcessDetection(unittest.TestCase):
 
     def _spawn_named_shell(self, tmp: Path, name: str, env_extra: dict) -> subprocess.Popen:
         link = tmp / name
-        link.symlink_to(shutil.which("sleep") or "/bin/sleep")
+        link.symlink_to(sys.executable)
         env = os.environ.copy()
         env.update(env_extra)
-        return subprocess.Popen([str(link), "10"], env=env)
+        return subprocess.Popen([str(link), "-c", "import time; time.sleep(10)"], env=env)
 
     def _wait_for(self, pid: int, expected: bool) -> bool:
         deadline = time.time() + 3.0
@@ -414,14 +458,12 @@ class TestShellProcessDetection(unittest.TestCase):
         return False
 
     def test_argvless_shell_is_identified_by_the_wrapper_env(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as raw:
+        with TempEnv() as isolated:
             proc = self._spawn_named_shell(
-                Path(raw), "qs",
+                isolated.home, "qs",
                 {
-                    "NYXURI_ORIGINAL_CACHE_HOME": raw,
-                    "NYXURI_SHELL_GENERATED_HOME": raw,
+                    "QML_DISK_CACHE_PATH": str(isolated.home / ".cache/nyxuri-shell/quickshell/qmlcache/1234567890abcdef"),
+                    "NYXURI_SHELL_GENERATED_HOME": str(isolated.home),
                 },
             )
             try:
@@ -432,15 +474,13 @@ class TestShellProcessDetection(unittest.TestCase):
                 proc.wait()
 
     def test_plain_quickshell_without_markers_is_not_claimed(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as raw:
+        with TempEnv() as isolated:
             env = os.environ.copy()
-            env.pop("NYXURI_ORIGINAL_CACHE_HOME", None)
+            env.pop("QML_DISK_CACHE_PATH", None)
             env.pop("NYXURI_SHELL_GENERATED_HOME", None)
-            link = Path(raw) / "quickshell"
-            link.symlink_to(shutil.which("sleep") or "/bin/sleep")
-            proc = subprocess.Popen([str(link), "10"], env=env)
+            link = isolated.home / "quickshell"
+            link.symlink_to(sys.executable)
+            proc = subprocess.Popen([str(link), "-c", "import time; time.sleep(10)"], env=env)
             try:
                 time.sleep(0.2)
                 self.assertTrue(self._wait_for(proc.pid, False),

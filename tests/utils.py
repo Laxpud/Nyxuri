@@ -55,6 +55,10 @@ class TempEnv:
             return_value=subprocess.CompletedProcess([], 0, "", "")
         )
         self._theme_run_patcher.start()
+        self._kitty_patch = patch("nyxuri.system.theme._reload_kitty", create=True)
+        self._kitty_patch.start()
+        self._reload_patch = patch("nyxuri.deploy.forms.timed_run", return_value=subprocess.CompletedProcess([], 0))
+        self._reload_patch.start()
 
         # Existing package fixtures model Arch; never select a manager from the test host.
         self.release = home / "os-release"
@@ -86,6 +90,8 @@ class TempEnv:
         return self
 
     def __exit__(self, *exc):
+        self._reload_patch.stop()
+        self._kitty_patch.stop()
         self._release_patch.stop()
         if self._theme_run_patcher:
             self._theme_run_patcher.stop()

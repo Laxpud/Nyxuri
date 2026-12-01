@@ -2,6 +2,9 @@
 schemaVersion = 1
 id = "xdg-desktop-portal"
 kinds = ["config"]
+morphology = "merge"
+post_install = "retire-global"
+post_remove = "retire-global"
 label = "XDG Portals"
 
 [platforms.ubuntu]

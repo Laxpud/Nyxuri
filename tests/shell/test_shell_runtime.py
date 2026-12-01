@@ -52,6 +52,7 @@ class ShellLauncherTests(unittest.TestCase):
         qs.write_text(
             "#!/usr/bin/env python3\nimport json, os, sys\n"
             "print(json.dumps({'argv': sys.argv[1:], "
+            "'cache': os.getenv('XDG_CACHE_HOME'), 'qml_cache': os.getenv('QML_DISK_CACHE_PATH'), "
             "'qml': os.getenv('QML_IMPORT_PATH', ''), "
             "'qml2': os.getenv('QML2_IMPORT_PATH', '')}))\n"
         )
@@ -92,6 +93,51 @@ class ShellLauncherTests(unittest.TestCase):
         call = json.loads(result.stdout)
         self.assertEqual(call["qml"], f"/user/qt6:{module_root}")
         self.assertEqual(call["qml2"], f"/user/legacy:{module_root}")
+
+    def test_runtime_path_resolves_symlink_without_touching_cache(self):
+        qs = self.ctx.home / "bin/qs"
+        real = self.ctx.home / "quickshell"
+        real.write_bytes(qs.read_bytes())
+        real.chmod(0o755)
+        self.assertEqual(qs.resolve(), self.ctx.home / "bin/qs")
+        qs.unlink()
+        qs.symlink_to(real)
+        result = self.invoke("--runtime-path")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(real))
+        self.assertFalse((self.ctx.home / ".cache/nyxuri-shell").exists())
+
+    def test_only_launches_rotate_the_private_qml_cache(self):
+        # A real XDG root can itself end in /nyxuri-shell; it must not be stripped.
+        cache = self.ctx.home / "cache/nyxuri-shell"
+        root = cache / "nyxuri-shell/quickshell/qmlcache"
+        source = self.shell / "shell.qml"
+        source.write_text("Item {}")
+        def launch():
+            result = self.invoke("-v", XDG_CACHE_HOME=str(cache), QML_DISK_CACHE_PATH=str(cache / "foreign"))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            call = json.loads(result.stdout)
+            self.assertEqual(call["argv"], ["-p", str(self.shell), "--no-duplicate", "-v"])
+            self.assertEqual(call["cache"], str(cache))
+            path = Path(call["qml_cache"])
+            self.assertEqual(path.parent, root)
+            self.assertRegex(path.name, r"^[0-9a-f]{16}$")
+            return path
+        first = launch()
+        compiled = first / "compiled.qmlc"
+        compiled.touch()
+        self.assertEqual(launch(), first)
+        self.assertTrue(compiled.exists())
+        source.write_text("Item { property int value: 1 }")
+        result = self.invoke("--status", XDG_CACHE_HOME=str(cache))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["argv"], ["-p", str(self.shell), "ipc", "call", "shell", "status"])
+        self.assertTrue(compiled.exists())
+        unrelated = root / "keep"
+        unrelated.mkdir()
+        self.assertNotEqual(launch(), first)
+        self.assertFalse(first.exists())
+        self.assertTrue(unrelated.exists())
 
     def test_action_shape_and_missing_argument(self):
         for action, target, method, trailing in [

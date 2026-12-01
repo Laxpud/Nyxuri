@@ -40,16 +40,23 @@ from nyxuri.system.ask import text_input
 from nyxuri.system.ask import CheckboxEntry, CheckboxList, Menu, MenuItem
 from nyxuri.ui.tui import FormSwitcher, press_any_key
 
+def install_candidates(manifests, *, files_only: bool) -> List[str]:
+    """Both atomic and shared payloads are selectable; assets have a separate control."""
+    return [name for name, m in manifests.items() if name not in ("theme", "wallpapers")
+            and not m.is_runtime and not (files_only and m.is_hook_only)]
+
+
 def run_master_component_menu(is_update: bool = False, mode: str = "full") -> Optional[dict]:
     """Interactive checklist for choosing configs, wallpapers, and backup behavior."""
     manifests = dict(discover_manifest_apps())
+    items = install_candidates(manifests, files_only=is_update or mode == "config")
     if is_update:
-        items = discover_config_items()
-    else:
-        items = [name for name, m in manifests.items() if not m.is_merge and not m.is_runtime]
+        from nyxuri.state.store import all_plugins
+        enabled = {uid for uid, rec in all_plugins().items() if rec["state"] == "enabled"}
+        items = [name for name in items if name in enabled]
     entries: List[CheckboxEntry] = []
-    probe = DependencyProbe()
-    requirements = {name: resolve_requirements(m, probe.platform) for name, m in manifests.items()}
+    probe = DependencyProbe() if mode == "full" and not is_update else None
+    requirements = {name: resolve_requirements(m, probe.platform) for name, m in manifests.items()} if probe else {}
     if not is_update:
         for name in items:
             if name in requirements and not requirements[name].supported:
@@ -67,12 +74,12 @@ def run_master_component_menu(is_update: bool = False, mode: str = "full") -> Op
         for wm in wm_items:
             label = msg("master_item_config", wm)
             is_running = (wm in desktop_env or desktop_env in wm) if desktop_env else False
-            is_inst = not probe.missing(requirements[wm]) if wm in requirements else probe.installed(wm)
+            is_inst = probe is not None and not probe.missing(requirements[wm])
             if is_running:
                 label = f"{label}  {msg('running')}"
             elif is_inst:
                 label = f"{label}  {msg('installed')}"
-            else:
+            elif probe is not None:
                 label = f"{label}  {msg('missing')}"
 
             is_checked = (wm == preferred_wm)
@@ -90,16 +97,18 @@ def run_master_component_menu(is_update: bool = False, mode: str = "full") -> Op
         for item in app_items:
             label = msg("master_item_config", item)
             checked = True
-            if item in optional_set:
+            if item in optional_set and not is_update:
                 m = manifests.get(item)
-                if m is not None:
+                if probe is None:
+                    checked = False
+                elif m is not None:
                     is_inst = not probe.missing(requirements[item])
                     label = f"{label}  {msg('installed') if is_inst else msg('missing')}"
                     if not is_inst:
                         checked = False
             entries.append(CheckboxEntry(key=f"config_{item}", label=label, checked=checked))
 
-    if mode == "full" or is_update:
+    if (not is_update and mode == "full") or (is_update and "wallpapers" in enabled):
         # 2. Heavy assets (wallpapers)
         wp_checked = not wallpapers_pack_present()
         wp_status = msg("status_wallpapers_installed") if wallpapers_pack_present() else msg("status_wallpapers_missing")
@@ -242,7 +251,7 @@ def main_menu_loop() -> None:
                 # pulled code, not on modules loaded before the pull.
                 exec_cli(env, **{PENDING_UPGRADE_ENV: "",
                                  PENDING_UPGRADE_MENU_ENV: "1"})
-            elif update_result is False:
+            else:
                 print(msg("updating_failed"), file=sys.stderr)
             press_any_key()
         elif choice == 5:

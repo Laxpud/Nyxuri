@@ -21,6 +21,58 @@ import time
 
 
 
+class TestOwnedTemplatePostconditions(unittest.TestCase):
+    def test_only_an_owned_successful_niri_deploy_prepares_screenshots(self):
+        from nyxuri.deploy import engine
+        from nyxuri.deploy.templates import _phase_render_templates
+        with TempEnv() as ctx:
+            ctx.env.plugins_src = ctx.home / "source"
+            source = ctx.env.plugins_src / "niri"
+            source.mkdir(parents=True)
+            template = 'screenshot-path "~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"\n'
+            (source / "config.kdl").write_text(template)
+            (source / "manifest.toml").write_text('schemaVersion = 1\nid = "niri"\nkinds = ["config"]\ncategory = "compositor"\n')
+            pictures = ctx.home / "My Pictures"
+            with patch("nyxuri.deploy.templates.get_pics_dir", return_value=pictures):
+                _phase_render_templates(only_app="niri")
+                self.assertFalse(pictures.exists())
+                self.assertTrue(engine.plugin_on("niri", config_only=True)[0].ok)
+                folder = pictures / "Screenshots"
+                self.assertTrue(folder.is_dir())
+                config = ctx.env.config_dir / "niri/config.kdl"
+                self.assertIn("~/My Pictures/Screenshots", config.read_text())
+                folder.rmdir()
+                config.write_text(template + "// personal /home/user\n")
+                self.assertTrue(engine.plugin_on("niri", config_only=True, refresh=True)[0].ok)
+                self.assertFalse(folder.exists())
+                self.assertEqual(config.read_text(), template + "// personal /home/user\n")
+
+    def test_forced_swap_keeps_multiline_builtin_ids(self):
+        import tomllib
+        from nyxuri.deploy.atomic import atomic_replace_item
+        with TempEnv() as ctx:
+            dest, source = ctx.env.config_dir / "app", ctx.home / "source"
+            for root in (dest, source):
+                root.mkdir()
+            (dest / "app.toml").write_text('builtin_ids = [\n "qt",\n "custom",\n]\nother = 1\n')
+            (source / "app.toml").write_text('builtin_ids = [\n "kitty",\n]\nother = 2\n')
+            self.assertTrue(atomic_replace_item(source, dest, preserve_values={"app.toml": ["builtin_ids"]}))
+            self.assertEqual(tomllib.loads((dest / "app.toml").read_text()),
+                             {"builtin_ids": ["qt", "custom"], "other": 2})
+
+    def test_symlinked_destination_parent_is_never_written(self):
+        from nyxuri.deploy.atomic import atomic_replace_item
+        with TempEnv() as ctx:
+            outside = ctx.home / "foreign"
+            outside.mkdir()
+            link = ctx.env.config_dir / "alias"
+            link.symlink_to(outside, target_is_directory=True)
+            source = ctx.home / "source"
+            source.write_text("managed")
+            self.assertFalse(atomic_replace_item(source, link / "config"))
+            self.assertFalse((outside / "config").exists())
+
+
 class TestAtomicReplaceFileRollback(unittest.TestCase):
     """If the 2nd rename fails, dest must be restored from old_dest."""
 
@@ -755,8 +807,8 @@ class TestOwnershipCarry(unittest.TestCase):
                              ["~/.config/dest/functions"],
                              "a preserved tree reports once, not per file")
 
-    def test_preserve_and_values_targets_exempt_from_carry(self):
-        """preserve / preserve_values files ride their own mechanisms."""
+    def test_preserve_values_do_not_exempt_whole_file_from_carry(self):
+        """Scalar declarations do not waive protection of unrelated user edits."""
         with tempfile.TemporaryDirectory() as wd:
             wd = Path(wd)
             src = self._stage(wd, {
@@ -767,7 +819,7 @@ class TestOwnershipCarry(unittest.TestCase):
             dest.mkdir()
             (dest / "monitor.kdl").write_text("user monitor layout\n", encoding="utf-8")
             (dest / "settings.toml").write_text(
-                "[brightness]\nenable_ddcutil = true\n", encoding="utf-8"
+                "[brightness]\nenable_ddcutil = true\ncustom = 42\n", encoding="utf-8"
             )
             carried: dict = {}
             self.assertTrue(self._replace(
@@ -778,7 +830,8 @@ class TestOwnershipCarry(unittest.TestCase):
                                 "settings.toml": self._hash("old\n")},
                 carry_unknown=True, carried_out=carried,
             ))
-            self.assertEqual(carried, {}, "exempt files never enter the carry map")
+            self.assertEqual(carried, {"settings.toml": "modified"})
+            self.assertIn("custom = 42", (dest / "settings.toml").read_text())
             self.assertEqual((dest / "monitor.kdl").read_text(), "user monitor layout\n")
             self.assertIn("enable_ddcutil = true", (dest / "settings.toml").read_text())
 
@@ -922,6 +975,8 @@ class TestDeployRobustness(unittest.TestCase):
                 captured_entries.extend(self_menu.entries)
                 return [e.key for e in self_menu.entries if not e.is_separator and e.checked]
 
+            from nyxuri.state.store import set_plugin
+            set_plugin("app_atomic", state="enabled")
             with patch.object(CheckboxList, "run", fake_chk_run):
                 run_master_component_menu(is_update=True)
 

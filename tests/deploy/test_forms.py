@@ -318,9 +318,9 @@ class TestFormOperations(unittest.TestCase):
         niri_tpl = parsed.get("theme", {}).get("templates", {}).get("user", {}).get("nyxuri_niri_glow_material_you", {})
         self.assertNotIn("post_hook", niri_tpl)
 
-    @unittest.mock.patch("nyxuri.deploy.forms.timed_run")
+    @unittest.mock.patch("nyxuri.deploy.forms.timed_run", return_value=subprocess.CompletedProcess([], 0))
     def test_apply_niri_glow_material_you_has_no_daemon_side_effect(self, mock_timed_run):
-        with patch("shutil.which", side_effect=lambda command: f"/usr/bin/{command}"):
+        with patch.dict(os.environ, {"NIRI_SOCKET": "/mock/socket"}), patch("shutil.which", side_effect=lambda command: f"/usr/bin/{command}"):
             self.assertTrue(forms.use_form("niri", "glow", "glow-material-you"))
 
         mock_timed_run.assert_called_with(
@@ -331,10 +331,11 @@ class TestFormOperations(unittest.TestCase):
             check=False,
         )
 
-    @unittest.mock.patch("nyxuri.deploy.forms.timed_run")
+    @unittest.mock.patch("nyxuri.deploy.forms.timed_run", return_value=subprocess.CompletedProcess([], 0))
     @unittest.mock.patch("shutil.which", return_value="/usr/bin/niri")
     def test_apply_form_niri_has_no_daemon_side_effect(self, mock_which, mock_timed_run):
-        ok = forms.use_form("niri", "glow", "glow")
+        with patch.dict(os.environ, {"NIRI_SOCKET": "/mock/socket"}):
+            ok = forms.use_form("niri", "glow", "glow")
         self.assertTrue(ok)
         mock_timed_run.assert_called_with(
             ["niri", "msg", "action", "load-config-file"],
@@ -344,7 +345,7 @@ class TestFormOperations(unittest.TestCase):
             check=False,
         )
 
-    @unittest.mock.patch("nyxuri.deploy.forms.timed_run")
+    @unittest.mock.patch("nyxuri.deploy.forms.timed_run", return_value=subprocess.CompletedProcess([], 0))
     @unittest.mock.patch("shutil.which", return_value="/usr/bin/pkill")
     def test_apply_form_kitty_reloads(self, mock_which, mock_timed_run):
         ok = desktop_forms.apply_form("kitty", "transparent")
@@ -363,6 +364,21 @@ class TestFormOperations(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(forms.read_active_form("kitty"), "default")
 
+    def test_switch_preserves_user_files_and_rebaselines_owned_files(self):
+        from nyxuri.deploy import engine
+        from nyxuri.state.store import get_plugin
+
+        self.assertTrue(engine.plugin_on("kitty", config_only=True)[0].ok)
+        root = self.env.config_dir / "kitty"
+        (root / "extra").write_text("mine")
+        with patch("nyxuri.deploy.forms.timed_run", return_value=subprocess.CompletedProcess([], 2)) as reload:
+            self.assertFalse(forms.apply_form("kitty", "transparent"))
+        self.assertEqual(reload.call_args.args, (["pkill", "-SIGUSR1", "-x", "kitty"], 2))
+        self.assertEqual((root / "extra").read_text(), "mine")
+        self.assertEqual(get_plugin("kitty")["form"], "transparent")
+        self.assertNotIn("extra", get_plugin("kitty")["files"])
+        self.assertEqual(engine.audit_plugins("kitty"), {"kitty": "Synced"})
+
     def test_apply_unknown_form_fails_without_writing(self):
         # Nonexistent form: fail, do not touch the ledger choice.
         forms.write_active_form("kitty", "transparent")
@@ -373,7 +389,7 @@ class TestFormOperations(unittest.TestCase):
     def test_apply_then_write_timing_atomic_fail_leaves_form(self):
         # If atomic_replace fails, the choice must NOT be written.
         forms.write_active_form("kitty", "default")
-        with patch("nyxuri.deploy.atomic.atomic_replace_item", return_value=False):
+        with patch("nyxuri.deploy.deploy.atomic_replace_item", return_value=False):
             ok = desktop_forms.apply_form("kitty", "transparent")
         self.assertFalse(ok)
         # form still default — deploy-then-write held back the write.

@@ -18,19 +18,19 @@ class NyxuriPaths:
 
     @classmethod
     def from_environment(cls) -> "NyxuriPaths":
-        home = Path(os.environ.get("HOME", str(Path.home())))
-        config = Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
-        data = Path(os.environ.get("XDG_DATA_HOME", home / ".local/share"))
-        state = Path(os.environ.get("XDG_STATE_HOME", home / ".local/state"))
-        cache = Path(os.environ.get("XDG_CACHE_HOME", home / ".cache"))
-        runtime = Path(os.environ.get("XDG_RUNTIME_DIR", cache / "nyxuri/runtime"))
+        home = Path(os.environ.get("HOME") or str(Path.home()))
+        config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+        data = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share")
+        state = Path(os.environ.get("XDG_STATE_HOME") or home / ".local/state")
+        cache = Path(os.environ.get("XDG_CACHE_HOME") or home / ".cache")
+        runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or cache / "nyxuri/runtime")
         return cls(
             home=home,
-            config_home=Path(os.environ.get("NYXURI_SHELL_CONFIG_HOME", config / "nyxuri")),
-            data_home=Path(os.environ.get("NYXURI_SHELL_DATA_HOME", data / "nyxuri")),
-            state_home=Path(os.environ.get("NYXURI_SHELL_STATE_HOME", state / "nyxuri")),
-            cache_home=Path(os.environ.get("NYXURI_SHELL_CACHE_HOME", cache / "nyxuri")),
-            runtime_home=Path(os.environ.get("NYXURI_SHELL_RUNTIME_HOME", runtime / "nyxuri")),
+            config_home=Path(os.environ.get("NYXURI_SHELL_CONFIG_HOME") or config / "nyxuri"),
+            data_home=Path(os.environ.get("NYXURI_SHELL_DATA_HOME") or data / "nyxuri"),
+            state_home=Path(os.environ.get("NYXURI_SHELL_STATE_HOME") or state / "nyxuri"),
+            cache_home=Path(os.environ.get("NYXURI_SHELL_CACHE_HOME") or cache / "nyxuri"),
+            runtime_home=Path(os.environ.get("NYXURI_SHELL_RUNTIME_HOME") or runtime / "nyxuri"),
         )
 
 

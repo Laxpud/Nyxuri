@@ -5,15 +5,17 @@ Manages enabled plugin records, form slots, active shell choice, and third-party
 """
 
 import fcntl
+import hashlib
 import json
 import os
-import sys
+import tempfile
+from contextvars import ContextVar
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from nyxuri.system.env import get_env
+from nyxuri.system.env import get_env, is_safe_leaf_name
 
 PLUGIN_STATES = ("enabled", "disabled")
 
@@ -24,76 +26,98 @@ _FORM_FIELD = "form"
 
 
 def store_path() -> Path:
-    return get_env().state_dir / "state.json"
+    path = get_env().state_dir / "state.json"
+    if any(parent.is_symlink() for parent in path.parents):
+        raise StateError(f"Refusing symlinked state path: {path}")
+    return path
+
+
+class StateError(RuntimeError):
+    """State could not be read or validated; deployment must stop."""
+
+
+def validate_state(data: dict) -> None:
+    """Reject malformed ownership data before any living files are touched."""
+    if not isinstance(data, dict):
+        raise ValueError("state root must be an object")
+    for key in (PLUGINS_KEY, FORMS_KEY, SOURCES_KEY):
+        if not isinstance(data.get(key, {}), dict):
+            raise ValueError(f"{key} must be an object")
+    for uid, record in data.get(PLUGINS_KEY, {}).items():
+        if not is_safe_leaf_name(uid) or not isinstance(record, dict) or record.get("state") not in PLUGIN_STATES:
+            raise ValueError(f"invalid plugin record: {uid}")
+        if not is_safe_leaf_name(record.get("form", "default")):
+            raise ValueError(f"invalid recorded form: {uid}")
+        files = record.get("files", {})
+        if not isinstance(files, dict) or not all(
+            Path(rel).parts and all(is_safe_leaf_name(part) for part in Path(rel).parts)
+            and isinstance(digest, str) for rel, digest in files.items()
+        ):
+            raise ValueError(f"invalid recorded paths: {uid}")
+    for uid, slots in data.get(FORMS_KEY, {}).items():
+        if not is_safe_leaf_name(uid) or not isinstance(slots, dict) or not all(
+            is_safe_leaf_name(slot) and is_safe_leaf_name(value) for slot, value in slots.items()
+        ):
+            raise ValueError(f"invalid form slots: {uid}")
 
 
 def _read_raw() -> dict[str, Any]:
     path = store_path()
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            raise ValueError(f"state.json top level is {type(data).__name__}, not an object")
-        # Clean legacy ghost keys if present. update_state() writes back from
-        # this dict, so an in-memory drop is also the physical cleanup on the
-        # engine's next ledger write.
-        for legacy_key in ("modules", "shell_package", "units"):
-            data.pop(legacy_key, None)
-        plugins = data.get(PLUGINS_KEY)
-        if isinstance(plugins, dict):
-            # B1: shell.keystone merged into shell.bar (the island is a bar
-            # layout part now). The disabled verdict was already folded into
-            # the islandEnabled config gate by the shell's config migration.
-            plugins.pop("shell.keystone", None)
-        return data
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise OSError("expected a regular state file")
+        raw = path.read_bytes()
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError, TypeError) as exc:
+    except OSError as exc:
+        raise StateError(f"Cannot read {path}: {exc}") from exc
+    try:
+        data = json.loads(raw)
+        validate_state(data)
+    except (ValueError, TypeError) as exc:
+        copy = path.with_name(f"{path.name}.corrupt-{hashlib.sha256(raw).hexdigest()}")
         try:
-            if path.is_file():
-                raw = path.read_bytes()
-                preserved = None
-                for candidate in sorted(path.parent.glob(f"{path.name}.corrupt-*")):
-                    try:
-                        if candidate.is_file() and candidate.read_bytes() == raw:
-                            preserved = candidate
-                            break
-                    except OSError:
-                        continue
-                if preserved is None:
-                    stamp = int(datetime.now(timezone.utc).timestamp())
-                    preserved = path.with_name(f"{path.name}.corrupt-{stamp}")
-                    preserved.write_bytes(raw)
-                sys.stderr.write(
-                    f"[!] state.json unreadable ({exc}); preserved at {preserved}\n"
-                )
-        except OSError:
+            fd = os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(raw)
+        except FileExistsError:
             pass
-        return {}
+        except OSError as error:
+            raise StateError(f"Cannot preserve unreadable {path}: {error}") from exc
+        raise StateError(f"state.json unreadable ({exc}); preserved at {copy}") from exc
+    for key in ("modules", "shell_package", "units"):
+        data.pop(key, None)
+    data.get(PLUGINS_KEY, {}).pop("shell.keystone", None)
+    return data
+
+
+_held = ContextVar("state_write_lock", default=None)
 
 
 @contextmanager
 def _store_lock(path: Path):
-    """Hold the advisory flock; degrades to no-op when unopenable."""
-    lock_handle = None
-    try:
-        lock_handle = open(path.with_name(f".{path.name}.lock"), "a+")
-        fcntl.flock(lock_handle, fcntl.LOCK_EX)
-    except OSError:
-        if lock_handle is not None:
-            lock_handle.close()
-        lock_handle = None
-    try:
+    """Serialize only state reads/modifications, never external hooks or IPC."""
+    owner = (os.getpid(), path)
+    if _held.get() == owner:
         yield
-    finally:
-        if lock_handle is not None:
-            lock_handle.close()
+        return
+    fd = os.open(path.with_name(f".{path.name}.lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "r+b") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        token = _held.set(owner)
+        try:
+            yield
+        finally:
+            _held.reset(token)
 
 
 def _write_locked(path: Path, data: dict[str, Any]) -> None:
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    validate_state(data)
     payload = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    fd, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    tmp = Path(name)
     try:
-        with tmp.open("w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
@@ -117,13 +141,13 @@ def read_state() -> dict[str, Any]:
     return _read_raw()
 
 
-def update_state(**changes: Any) -> dict[str, Any]:
+def update_state(*, replace_keys: tuple[str, ...] = (), **changes: Any) -> dict[str, Any]:
     path = store_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with _store_lock(path):
         data = _read_raw()
         for key, value in changes.items():
-            if isinstance(value, dict) and isinstance(data.get(key), dict):
+            if key not in replace_keys and isinstance(value, dict) and isinstance(data.get(key), dict):
                 data[key] = {**data[key], **value}
             else:
                 data[key] = value

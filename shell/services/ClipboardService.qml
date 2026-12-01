@@ -22,21 +22,14 @@ Singleton {
     property bool loading: false
     property bool actionRunning: false
     property bool inspecting: false
-    property bool available: false
+    property var available: null
     property bool canList: false
     property bool canRestore: false
-    property bool watcherRunning: false
-    property var dependencies: ({
-                                    cliphist: false,
-                                    wlCopy: false,
-                                    wlPaste: false
-                                })
-    property var capabilities: ({
-                                    inspect: false,
-                                    preview: false,
-                                    mimeRestore: false,
-                                    mimeAwareStore: false
-                                })
+    property var watcherRunning: null
+    property var dependencies: root.unknownDependencies()
+    property var capabilities: null
+    readonly property int startFailed: -2
+    readonly property int timedOut: -3
     property var entries: []
     property var detailsById: ({})
     property var error: null
@@ -135,79 +128,71 @@ Singleton {
                 && capabilities.mimeRestore === true && capabilities.mimeAwareStore === true;
     }
 
-    function responseIsCurrent(response, command) {
-        return response && !Array.isArray(response) && response.schemaVersion === 1 && response.command === command
-                && root.responseHasCurrentCapabilities(response);
+    function unknownDependencies() {
+        return {cliphist: null, wlCopy: null, wlPaste: null};
     }
 
-    function applyListResponse(text) {
-        const response = root.parseResponse(text);
-        if (!response) {
-            root.available = false;
-            root.canList = false;
-            root.canRestore = false;
-            root.watcherRunning = false;
-            root.entries = [];
-            root.error = root.normalizedError(null, "invalid_clipboard_response", I18n.tr(
-                                                  "The clipboard service returned invalid data"));
-            root.revision += 1;
-            return;
-        }
-        if (!response || Array.isArray(response) || response.schemaVersion !== 1 || response.command
-                !== "clipboard.list") {
+    function hasBooleans(object, keys) {
+        return object !== null && typeof object === "object" && !Array.isArray(object)
+                && keys.every(key => typeof object[key] === "boolean");
+    }
 
-            root.available = false;
+    function validListResponse(response) {
+        return root.hasBooleans(response, ["ok", "available", "canList", "canRestore", "watcherRunning"])
+                && response.schemaVersion === 1 && response.command === "clipboard.list"
+                && root.hasBooleans(response.dependencies, ["cliphist", "wlCopy", "wlPaste"])
+                && root.hasBooleans(response.capabilities, ["inspect", "preview", "mimeRestore", "mimeAwareStore"])
+                && Array.isArray(response.entries) && response.entries.every(entry => entry && (typeof entry.id === "string" || typeof entry.id === "number"))
+                && (response.ok ? response.error === null : response.error && typeof response.error.code === "string");
+    }
+
+    function backendError(exitCode) {
+        if (exitCode === root.startFailed)
+            return {code: "clipboard_backend_start_failed", message: I18n.tr("Could not start clipboard backend: %1").arg(root.commandName)};
+        if (exitCode === root.timedOut)
+            return {code: "clipboard_backend_timeout", message: I18n.tr("Clipboard backend timed out: %1").arg(root.commandName)};
+        return {code: "clipboard_backend_failed", message: I18n.tr("Clipboard backend command failed: %1").arg(root.commandName)};
+    }
+
+    function applyListResponse(text, exitCode) {
+        const response = root.parseResponse(text);
+        if (!root.validListResponse(response) || (response.ok && exitCode !== 0)) {
+            root.available = null;
             root.canList = false;
             root.canRestore = false;
-            root.watcherRunning = false;
+            root.watcherRunning = null;
+            root.dependencies = root.unknownDependencies();
+            root.capabilities = null;
             root.entries = [];
-            root.error = root.normalizedError(null, "invalid_clipboard_response", I18n.tr(
-                                                  "The clipboard service returned invalid data"));
+            root.pruneDetails([]);
+            root.error = exitCode !== 0 ? root.backendError(exitCode) : root.normalizedError(null, "invalid_clipboard_response",
+                                                                                              I18n.tr("The clipboard service returned invalid data"));
             root.revision += 1;
             return;
         }
-        if (!root.responseIsCurrent(response, "clipboard.list")) {
+
+        const deps = response.dependencies;
+        root.dependencies = {cliphist: deps.cliphist, wlCopy: deps.wlCopy, wlPaste: deps.wlPaste};
+        root.watcherRunning = response.watcherRunning;
+        root.capabilities = response.capabilities;
+        if (!root.responseHasCurrentCapabilities(response)) {
             root.available = false;
             root.canList = false;
             root.canRestore = false;
-            root.watcherRunning = response.watcherRunning === true;
-            root.dependencies = response.dependencies || {
-                cliphist: false,
-                wlCopy: false,
-                wlPaste: false
-            };
-            root.capabilities = response.capabilities || {
-                inspect: false,
-                preview: false,
-                mimeRestore: false,
-                mimeAwareStore: false
-            };
             root.entries = [];
             root.error = root.normalizedError(null, "clipboard_capability_missing", I18n.tr(
                                                   "The current key does not support the required clipboard capabilities"));
-            root.revision += 1;
-            return;
+        } else {
+            const isEmptyDbFallback = !response.ok && response.error.code === "cliphist_list_failed"
+                    && deps.cliphist && response.entries.length === 0;
+            root.available = isEmptyDbFallback || response.available;
+            root.canList = isEmptyDbFallback || response.canList;
+            root.canRestore = isEmptyDbFallback ? deps.wlCopy : response.canRestore;
+            root.entries = response.entries;
+            root.error = response.ok || isEmptyDbFallback ? null : root.normalizedError(response.error, "clipboard_unavailable",
+                                                                                       I18n.tr("Clipboard history is unavailable"));
         }
-
-        const deps = response.dependencies || {
-            cliphist: false,
-            wlCopy: false,
-            wlPaste: false
-        };
-        const nextEntries = Array.isArray(response.entries) ? response.entries : [];
-        const isListError = response.ok !== true && response.error && response.error.code === "cliphist_list_failed";
-        const isEmptyDbFallback = isListError && deps.cliphist !== false && nextEntries.length === 0;
-
-        root.available = isEmptyDbFallback ? true : (response.available === true);
-        root.canList = isEmptyDbFallback ? true : (response.canList === true);
-        root.canRestore = isEmptyDbFallback ? (deps.wlCopy === true) : (response.canRestore === true);
-        root.watcherRunning = response.watcherRunning === true;
-        root.dependencies = deps;
-        root.capabilities = response.capabilities;
-        root.entries = nextEntries;
-        root.pruneDetails(nextEntries);
-        root.error = (response.ok === true || isEmptyDbFallback) ? null : root.normalizedError(response.error, "clipboard_unavailable",
-                                                                                                I18n.tr("Clipboard history is unavailable"));
+        root.pruneDetails(root.entries);
         root.revision += 1;
     }
 
@@ -275,13 +260,15 @@ Singleton {
         else
             root.historyConfigLoaded = false;
         configProcess.command = command;
-        configProcess.running = true;
+        configProcess.didStart = false;
         root.startProcessWatchdog("config");
+        configProcess.running = true;
+        Qt.callLater(configProcess.checkStarted);
         return true;
     }
 
     function finalizeConfigIfReady() {
-        if (!root._configExited || !root._configStdoutFinished)
+        if (!root.historyConfigBusy || !root._configExited || !root._configStdoutFinished)
             return;
         const response = root.parseResponse(root._configOutput);
         const valid = response && response.schemaVersion === 1 && response.command === "clipboard.config";
@@ -291,7 +278,8 @@ Singleton {
             root.historyLimit = value;
             root.historyConfigLoaded = true;
         } else {
-            root.historyConfigError = root.normalizedError(valid ? response.error : null,
+            root.historyConfigError = !valid && root._configExitCode !== 0 ? root.backendError(root._configExitCode)
+                    : root.normalizedError(valid ? response.error : null,
                                                            "invalid_clipboard_response", I18n.tr(
                                                                "The clipboard service returned invalid data"));
         }
@@ -300,7 +288,7 @@ Singleton {
     }
 
     function refresh(limit) {
-        if (listProcess.running)
+        if (root.loading || listProcess.running)
             return false;
         const safeLimit = Math.max(1, Math.min(750, Number(limit) || 100));
         root.loading = true;
@@ -312,13 +300,15 @@ Singleton {
         root._listExitCode = -1;
         listProcess.command = [root.commandName, "clipboard", "list", "--format", "json", "--limit", String(
                                    safeLimit)];
-        listProcess.running = true;
+        listProcess.didStart = false;
         root.startProcessWatchdog("list");
+        listProcess.running = true;
+        Qt.callLater(listProcess.checkStarted);
         return true;
     }
 
     function finalizeListIfReady() {
-        if (!root._listExited || !root._listStdoutFinished)
+        if (!root.loading || !root._listExited || !root._listStdoutFinished)
             return;
         root.loading = false;
         root.stopProcessWatchdog("list");
@@ -326,7 +316,7 @@ Singleton {
             Qt.callLater(() => root.refresh(750));
             return;
         }
-        root.applyListResponse(root._listOutput);
+        root.applyListResponse(root._listOutput, root._listExitCode);
     }
 
     function runAction(action, id) {
@@ -353,8 +343,10 @@ Singleton {
         root._actionStdoutFinished = false;
         root._actionExitCode = -1;
         actionProcess.command = command;
-        actionProcess.running = true;
+        actionProcess.didStart = false;
         root.startProcessWatchdog("action");
+        actionProcess.running = true;
+        Qt.callLater(actionProcess.checkStarted);
         return true;
     }
 
@@ -371,7 +363,7 @@ Singleton {
     }
 
     function finalizeActionIfReady() {
-        if (!root._actionExited || !root._actionStdoutFinished)
+        if (!root.actionRunning || !root._actionExited || !root._actionStdoutFinished)
             return;
         root.actionRunning = false;
         root.stopProcessWatchdog("action");
@@ -380,7 +372,8 @@ Singleton {
         const response = root.parseResponse(root._actionOutput);
         if (root._actionExitCode !== 0 || !response || Array.isArray(response) || response.schemaVersion
                 !== 1 || response.command !== "clipboard." + root._actionName || response.ok !== true) {
-            const failure = root.normalizedError(response ? response.error : null, response ? "clipboard_action_failed" : "invalid_clipboard_response",
+            const failure = root._actionExitCode < -1 ? root.backendError(root._actionExitCode)
+                    : root.normalizedError(response ? response.error : null, response ? "clipboard_action_failed" : "invalid_clipboard_response",
                                                  I18n.tr("Clipboard operation failed"));
             root.lastActionError = failure;
             root.actionFailed(root._actionName, root._actionId, failure.code, failure.message);
@@ -487,12 +480,14 @@ Singleton {
         root.inspecting = true;
         inspectProcess.command = [root.commandName, "clipboard", "inspect", root._inspectId, "--format",
                                   "json"];
-        inspectProcess.running = true;
+        inspectProcess.didStart = false;
         root.startProcessWatchdog("inspect");
+        inspectProcess.running = true;
+        Qt.callLater(inspectProcess.checkStarted);
     }
 
     function finalizeInspectIfReady() {
-        if (!root._inspectExited || !root._inspectStdoutFinished)
+        if (!root._inspectId || !root._inspectExited || !root._inspectStdoutFinished)
             return;
         const id = root._inspectId;
         const response = root.parseResponse(root._inspectOutput);
@@ -508,7 +503,8 @@ Singleton {
                 root.inspected(id);
             }
         } else {
-            const failure = root.normalizedError(response ? response.error : null, response ? "clipboard_inspect_failed" : "invalid_clipboard_response",
+            const failure = root._inspectExitCode < -1 ? root.backendError(root._inspectExitCode)
+                    : root.normalizedError(response ? response.error : null, response ? "clipboard_inspect_failed" : "invalid_clipboard_response",
                                                  I18n.tr("Unable to inspect clipboard entry"));
             root.inspectFailed(id, failure.code, failure.message);
         }
@@ -520,10 +516,14 @@ Singleton {
 
     Process {
         id: configProcess
+        property bool didStart: false
 
-        environment: [
-            "XDG_CACHE_HOME=" + Paths.xdgCacheHome
-        ]
+        function checkStarted() {
+            if (root.historyConfigBusy && !running && !didStart && !root._configExited)
+                root.finishFailedProcess("config", root.startFailed);
+        }
+        onStarted: didStart = true
+        onRunningChanged: if (!running) Qt.callLater(checkStarted)
 
         stdout: StdioCollector {
             onStreamFinished: {
@@ -541,10 +541,14 @@ Singleton {
 
     Process {
         id: listProcess
+        property bool didStart: false
 
-        environment: [
-            "XDG_CACHE_HOME=" + Paths.xdgCacheHome
-        ]
+        function checkStarted() {
+            if (root.loading && !running && !didStart && !root._listExited)
+                root.finishFailedProcess("list", root.startFailed);
+        }
+        onStarted: didStart = true
+        onRunningChanged: if (!running) Qt.callLater(checkStarted)
 
         stdout: StdioCollector {
             onStreamFinished: {
@@ -565,10 +569,14 @@ Singleton {
 
     Process {
         id: actionProcess
+        property bool didStart: false
 
-        environment: [
-            "XDG_CACHE_HOME=" + Paths.xdgCacheHome
-        ]
+        function checkStarted() {
+            if (root.actionRunning && !running && !didStart && !root._actionExited)
+                root.finishFailedProcess("action", root.startFailed);
+        }
+        onStarted: didStart = true
+        onRunningChanged: if (!running) Qt.callLater(checkStarted)
 
         stdout: StdioCollector {
             onStreamFinished: {
@@ -589,10 +597,14 @@ Singleton {
 
     Process {
         id: inspectProcess
+        property bool didStart: false
 
-        environment: [
-            "XDG_CACHE_HOME=" + Paths.xdgCacheHome
-        ]
+        function checkStarted() {
+            if (root._inspectId && !running && !didStart && !root._inspectExited)
+                root.finishFailedProcess("inspect", root.startFailed);
+        }
+        onStarted: didStart = true
+        onRunningChanged: if (!running) Qt.callLater(checkStarted)
 
         stdout: StdioCollector {
             onStreamFinished: {
@@ -620,36 +632,36 @@ Singleton {
                 return;
             root._watchdogKinds = root._watchdogKinds.filter(entry => entry.deadline > now);
             for (let i = 0; i < expired.length; i += 1)
-                root.expireProcessWatchdog(expired[i].kind);
+                root.finishFailedProcess(expired[i].kind, root.timedOut);
         }
     }
 
-    function expireProcessWatchdog(kind) {
+    function finishFailedProcess(kind, exitCode) {
         if (kind === "config") {
             configProcess.running = false;
             root._configOutput = "";
-            root._configExitCode = -1;
+            root._configExitCode = exitCode;
             root._configExited = true;
             root._configStdoutFinished = true;
             root.finalizeConfigIfReady();
         } else if (kind === "list") {
             listProcess.running = false;
             root._listOutput = "";
-            root._listExitCode = -1;
+            root._listExitCode = exitCode;
             root._listExited = true;
             root._listStdoutFinished = true;
             root.finalizeListIfReady();
         } else if (kind === "action") {
             actionProcess.running = false;
             root._actionOutput = "";
-            root._actionExitCode = -1;
+            root._actionExitCode = exitCode;
             root._actionExited = true;
             root._actionStdoutFinished = true;
             root.finalizeActionIfReady();
         } else if (kind === "inspect") {
             inspectProcess.running = false;
             root._inspectOutput = "";
-            root._inspectExitCode = -1;
+            root._inspectExitCode = exitCode;
             root._inspectExited = true;
             root._inspectStdoutFinished = true;
             root.finalizeInspectIfReady();

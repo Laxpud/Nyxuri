@@ -16,6 +16,7 @@ import configparser
 import fcntl
 import os
 import shutil
+import signal
 import sys
 from pathlib import Path
 
@@ -219,6 +220,35 @@ def _propagate(mode: str, toggle: bool) -> "tuple[str, str | None]":
     return "none", mode
 
 
+def _reload_kitty(proc: Path = Path("/proc")) -> None:
+    """Pin each process before inspection so PID reuse cannot redirect SIGUSR1."""
+    if not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
+        return
+    mask = 1 << (signal.SIGUSR1 - 1)
+    for entry in proc.glob("[0-9]*"):
+        try:
+            if entry.stat().st_uid != os.getuid() or (entry / "comm").read_bytes().strip() != b"kitty":
+                continue
+            fd = os.pidfd_open(int(entry.name))
+            try:
+                if entry.stat().st_uid != os.getuid() or (entry / "exe").readlink().name != "kitty":
+                    continue
+                argv = (entry / "cmdline").read_bytes().rstrip(b"\0").split(b"\0")
+                if argv[0].rsplit(b"/", 1)[-1] != b"kitty" or any(
+                    arg.startswith((b"+", b"@")) or arg in (b"--help", b"--version") for arg in argv[1:]
+                ):
+                    continue
+                # Kitty can consume signals via a handler or signalfd (blocked).
+                # Do not deliver a fatal default signal to an instance still starting.
+                status = (entry / "status").read_text().splitlines()
+                if any(line.startswith(("SigCgt:", "SigBlk:")) and int(line.split()[1], 16) & mask for line in status):
+                    signal.pidfd_send_signal(fd, signal.SIGUSR1)
+            finally:
+                os.close(fd)
+        except (OSError, ValueError):
+            continue  # Processes can exit or become inaccessible during the scan.
+
+
 def _reload_compositor(comp, timeout: int = 3) -> bool:
     if comp and comp.reload_argv and shutil.which(comp.reload_argv[0]):
         res = timed_run(list(comp.reload_argv), timeout, capture_output=True, text=True, check=False)
@@ -323,17 +353,13 @@ def sync(mode: str = "sync") -> int:
         if kvantum and ((Path("/usr/share/Kvantum") / kvantum).is_dir() or (env.config_dir / "Kvantum" / kvantum).is_dir()):
             _write_ini(kvantum_config, "theme", kvantum)
 
-        # Notify Kitty right after the toolkit writes so it flips in the same
-        # beat as GTK apps instead of trailing the compositor reload.
-        if shutil.which("pkill"):
-            timed_run(["pkill", "-SIGUSR1", "-x", "kitty"], 2, check=False, capture_output=True)
-
         _sync_glow_layout(current)
 
         # Reload the currently active compositor
         from nyxuri.system.compositors import detect_preferred_wm, get_compositor
         active_comp = get_compositor(detect_preferred_wm())
         _reload_compositor(active_comp, timeout=2)
+        _reload_kitty()
 
         from nyxuri.system import ask as _ask
         if (sys.stdout.isatty() or not _ask.owns_tty()) and mode != "sync":

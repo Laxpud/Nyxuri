@@ -642,21 +642,28 @@ def _cmd_update(sub_args: List[str]) -> int:
             continue
         if not cur.startswith("-") and catalog.plugin_dir(cur) is not None:
             return _cmd_update_plugin(sub_args)
-    usage = f"{CLI_CMD} update [--force|--no-deploy] [--to <tag|commit>]"
+    usage = f"{CLI_CMD} update [--deploy|--force|--no-deploy] [--local|--to <tag|commit>]"
     flag = ""
     to_ref = ""
+    local = False
     it = iter(sub_args)
     for cur in it:
         if cur == "--to":
             to_ref = next(it, "")
             if not to_ref or to_ref.startswith("-"):
                 exit_usage(usage)
+        elif cur == "--local" and not local:
+            local = True
         elif cur in ("--force", "--deploy", "--no-deploy"):
             if flag:
                 exit_usage(usage)
             flag = cur
         else:
             exit_usage(usage)
+    if local:
+        if to_ref or flag == "--no-deploy":
+            exit_usage(usage)
+        return 0 if offer_overwrite_upgrade(flag or "--deploy") else 1
     env = get_env()
     check_path_occlusion()
     if to_ref:
@@ -677,7 +684,7 @@ def _cmd_update(sub_args: List[str]) -> int:
         # engine code instead of the modules loaded before the pull.
         if not exec_cli(env, **{PENDING_UPGRADE_ENV: flag}):
             return 1
-    if update_result is False:
+    if update_result is not True:
         print(msg("updating_failed"), file=sys.stderr)
         return 1
     return 0
@@ -721,7 +728,7 @@ COMMANDS = {
     "test":      (_cmd_test,      f"{CLI_CMD} test"),
     "theme":     (_cmd_theme,     f"{CLI_CMD} theme [toggle|dark|light|sync|status]"),
     "shell":     (_cmd_shell,     f"{CLI_CMD} shell [get|set <noctalia|nyxuri-shell> [bin_path]|switch [<noctalia|nyxuri-shell> [bin_path]]|restart|status] [EXPERIMENTAL]"),
-    "update":    (_cmd_update,    f"{CLI_CMD} update [<plugin> [-y] | --force|--no-deploy] [--to <tag|commit>]"),
+    "update":    (_cmd_update,    f"{CLI_CMD} update [<plugin> [-y] | --deploy|--force|--no-deploy] [--local|--to <tag|commit>]"),
     "help":      (_cmd_help,      f"{CLI_CMD} help"),
 }
 
@@ -743,6 +750,11 @@ def main() -> None:
     if args and args[0] in ("pkg", "clean"):
         sys.exit(COMMANDS[args[0]][0](args[1:]))
 
+    try:
+        store.read_state()
+    except store.StateError as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(1)
     acquire_lock()
     init_logger()
     get_env()
@@ -779,8 +791,9 @@ def main() -> None:
 
     if pending_flag is not None:
         deploy_ok = offer_overwrite_upgrade(pending_flag)
-        check_new_deps_post_update()
-        print(msg("updating_done"))
+        if deploy_ok and pending_flag != "--no-deploy":
+            check_new_deps_post_update()
+        print(msg("updating_done" if deploy_ok else "updating_failed"))
         if not sys.stdin.isatty():
             sys.exit(0 if deploy_ok else 1)
         press_any_key()

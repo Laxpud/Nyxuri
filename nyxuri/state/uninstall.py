@@ -1,60 +1,57 @@
-"""Checkbox-style uninstall (§8): the user picks what to remove.
+"""Disable recorded plugins before removing user-selected Nyxuri data."""
 
-Shared path primitives (copy_path, remove_path from core) and snapshot lookup
-(get_all_backups, rollback_configs) come from state.backup — the legacy
-'restore' mode folds into rollback. Execution order (§8.6): module
-uninstallers first (fcitx reads .prev in state_dir), then user-territory
-deletions, then nyx_dir + state last.
-"""
-
-import datetime
-import json
 import sys
+import tempfile
 from pathlib import Path
 
+from nyxuri.state import store
+from nyxuri.state.backup import (
+    backup_configs, checked_path, get_all_backups, rollback_configs, validate_snapshot,
+)
+from nyxuri.system import ask
+from nyxuri.system.ask import CheckboxEntry, CheckboxList, drain as drain_stdin, prompt_confirm
 from nyxuri.system.env import (
-    CLI_CMD,
-    PROJECT_NAME,
-    STORAGE_NAME,
-    get_env,
-    get_pics_dir,
-    log_msg,
-    copy_path,
-    remove_path,
-    is_nyxuri_cli_symlink,
-    clear_nyxuri_cli_symlink_marker,
+    CLI_CMD, PROJECT_NAME, STORAGE_NAME, clear_nyxuri_cli_symlink_marker, copy_path,
+    get_env, is_nyxuri_cli_symlink, log_msg, remove_path,
 )
 from nyxuri.system.i18n import msg
-from nyxuri.system import ask
-from nyxuri.system.ask import CheckboxEntry, CheckboxList, prompt_confirm
-from nyxuri.system.ask import drain as drain_stdin
-from nyxuri.state.backup import get_all_backups, rollback_configs
+from nyxuri.system.platform import current_platform
 
 
-def _rm_report(path: Path) -> None:
+def _rm_report(path: Path) -> bool:
     """Remove a path and print a result line ([✓] removed / [!] skipped)."""
+    checked_path(path)
     if path.is_symlink() or path.exists():
         remove_path(path)
+        if path.exists() or path.is_symlink():
+            print(msg("uninstall_failed", str(path)))
+            return False
         print(msg("uninstall_removed", str(path)))
     else:
         print(msg("uninstall_skipped", str(path)))
+    return True
 
 
-def uninstall_nyxuri(mode: str = "") -> bool:
-    """Checkbox-style uninstall (§8): the user picks what to remove.
+def _clean(path: Path, survivors: set[Path]) -> bool:
+    """A bulk cleanup may remove an ancestor, but never a surviving living area."""
+    checked_path(path)
+    if any(path.is_relative_to(root) for root in survivors):
+        print(msg("uninstall_skip_unmanaged", str(path)))
+        return True
+    if any(root.is_relative_to(path) for root in survivors) and path.is_dir() and not path.is_symlink():
+        for child in path.iterdir():
+            if not _clean(child, survivors):
+                return False
+        if any(path.iterdir()):
+            return True
+    return _rm_report(path)
 
-    Defaults = the old 'standard' scope (archive configs + CLI + installed
-    modules, now including greeter + fisher — fixes gaps #4). purge/--all and
-    non-interactive use the same standard scope. Legacy 'restore' rolls back to the origin
-    snapshot (folded into `nyxuri rollback`).
-    """
-    from nyxuri.deploy.deploy import config_item_dest, discover_config_items
-    from nyxuri.state import store
+
+def _uninstall_nyxuri(mode: str = "") -> bool:
+    """Complete both recovery copies before the first hook can change anything."""
     from nyxuri.deploy import catalog, engine
 
     env = get_env()
-    items = discover_config_items()
-
     # --- Legacy mode aliases ---
     if mode in ("1", "safe", "--safe", "standard"):
         mode = ""  # interactive checkbox (or all+archive when non-TTY)
@@ -65,29 +62,23 @@ def uninstall_nyxuri(mode: str = "") -> bool:
             print(msg("no_backups_found"))
             return False
         print(msg("log_restoring_origin_config", backups[0].name))
-        rollback_configs(str(backups[0]))
-        print(msg("restore_origin_done"))
-        return True
+        restored = rollback_configs(str(backups[0]))
+        if restored:
+            print(msg("restore_origin_done"))
+        return restored
     elif mode in ("3", "--purge", "purge", "--all", "all"):
         mode = "all"
 
-    # --- KM3: plugin switches replace the module checkboxes. Enabled plugins
-    # with living-area side effects are offered through `off` (cascade off),
-    # which vaults customs and wipes to white paper.
-    HOOK_PLUGINS = ("fcitx5-rime", "fish", "greeter", "noctalia")
-    enabled_hooked = [
-        uid for uid in HOOK_PLUGINS
-        if uid in catalog.plugin_ids()
-        and (store.get_plugin(uid) or {}).get("state") == "enabled"
-    ]
+    checked_path(env.state_dir, directory=True)
+    records = store.all_plugins()
+    managed = {uid for uid, record in records.items()
+               if record.get("state") == "enabled" or record.get("files")}
 
     # --- Build checkbox entries (defaults = standard scope) ---
     entries = [
         CheckboxEntry(key="__sep_user__", label=msg("uninstall_group_user"), is_separator=True),
-        CheckboxEntry(key="configs", label=msg("uninstall_item_configs", len(items)), checked=True),
         CheckboxEntry(key="nyx_dir", label=msg("uninstall_item_nyx_dir"), checked=False),
         CheckboxEntry(key="archives", label=msg("uninstall_item_archives"), checked=False),
-        CheckboxEntry(key="wallpapers", label=msg("uninstall_item_wallpapers", get_pics_dir()), checked=False),
         CheckboxEntry(key="__sep_self__", label=msg("uninstall_group_self"), is_separator=True),
         CheckboxEntry(key="cli", label=msg("uninstall_item_cli"), checked=True),
         CheckboxEntry(key="state", label=msg("uninstall_item_state"), checked=False),
@@ -95,7 +86,7 @@ def uninstall_nyxuri(mode: str = "") -> bool:
     ]
     plugin_entries = [
         CheckboxEntry(key=f"plugin:{uid}", label=msg("uninstall_item_plugin", uid), checked=True)
-        for uid in enabled_hooked
+        for uid in sorted(managed)
     ]
     if plugin_entries:
         entries.append(CheckboxEntry(key="__sep_mod__", label=msg("uninstall_group_plugins"), is_separator=True))
@@ -104,20 +95,18 @@ def uninstall_nyxuri(mode: str = "") -> bool:
     all_keys = [e.key for e in entries if not e.is_separator]
     default_keys = [e.key for e in entries if not e.is_separator and e.checked]
 
-    # --- Resolve the selected key set + whether configs are archived ---
+    # A pipe uses standard defaults, not the destructive purge scope.
     if mode == "all":
         selected = set(all_keys)
-        archive_configs = False  # purge = delete, no archive
         if sys.stdin.isatty():
             print(msg("purge_warning"))
-            if not prompt_confirm("purge_prompt", "n", destructive=True, context=[msg("purge_warning")]):
+            if not prompt_confirm("purge_prompt", "n", destructive=True):
                 print(msg("purge_cancelled"))
                 return False
             print(msg("purge_start"))
     elif not sys.stdin.isatty():
         # Non-interactive (pipe) → the same standard defaults as the checklist.
         selected = set(default_keys)
-        archive_configs = True
     else:
         # Interactive checkbox.
         chk = CheckboxList("uninstall_title", entries, hint_key="uninstall_hint")
@@ -126,12 +115,8 @@ def uninstall_nyxuri(mode: str = "") -> bool:
             print(msg("log_uninstall_cancelled"))
             return False
         selected = set(chosen)
-        archive_configs = True
 
-    # --- Execute (inherited purge order; §8.6) ---
-    # Snapshot pre-existing archives first: if 'configs' archives this run AND
-    # 'archives' is also selected (non-TTY/purge), the archives step must not
-    # delete the archive we just created.
+    # Purge only historical archives, never the recovery copy made by this run.
     existing_archives = sorted(
         set(env.config_dir.glob(f"{PROJECT_NAME}_archive_*"))
         | set(env.config_dir.glob(f"{STORAGE_NAME}_archive_*"))
@@ -144,108 +129,74 @@ def uninstall_nyxuri(mode: str = "") -> bool:
     # read_key), so stale \r would feed its password prompt as bad input.
     drain_stdin()
 
-    # 1. Enabled hook plugins FIRST — `off` vaults customs and wipes to white
-    #    paper (side-domain cleanup via each plugin's post_remove hook).
-    #    nyx_dir/state must outlive these.
-    need_sudo = False
-    for uid in enabled_hooked:
-        if f"plugin:{uid}" in selected:
-            try:
-                m = catalog.load_plugin(uid)
-                if m.requires_root or m.system_paths:
-                    need_sudo = True
-            except Exception:
-                pass
-    if need_sudo and not ask.ensure_sudo():
+    if not selected:
+        return False
+    selected_plugins = {uid for uid in managed if f"plugin:{uid}" in selected}
+    if selected & {"state", "nyx_dir"} and selected_plugins != managed:
+        print(msg("uninstall_failed", "cannot remove state while keeping enabled plugins"))
+        return False
+    safety = backup_configs(note="pre-uninstall safety snapshot", interactive=False)
+    if safety is None:
+        print(msg("uninstall_failed", "safety snapshot"))
+        return False
+    original = validate_snapshot(safety)
+    recovery_base = checked_path(env.state_dir / "uninstall-backups", directory=True)
+    recovery_base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    recovery = recovery_base / safety.name
+    with tempfile.TemporaryDirectory(prefix=".uninstall.", dir=recovery_base) as tmp:
+        staged = Path(tmp) / "copy"
+        copy_path(safety, staged)
+        if validate_snapshot(staged) != original or recovery.exists() or recovery.is_symlink():
+            raise ValueError(f"Could not verify protected backup: {recovery}")
+        staged.rename(recovery)
+    print(msg("uninstall_archived", str(recovery)))
+    manifests = [catalog.load_plugin(uid) for uid in sorted(selected_plugins)]
+    if any(m.requires_root or m.system_paths for m in manifests) and not ask.ensure_sudo():
         print(msg("err_sudo_aborted"))
         return False
+    completed = set()
+    for uid in sorted(selected_plugins):
+        if uid in completed:
+            continue
+        try:
+            steps = engine.plugin_off(uid, cascade=selected_plugins == managed)
+        except Exception as exc:
+            log_msg("ERROR", f"Cannot disable {uid}: {exc}")
+            print(msg("uninstall_failed", uid))
+            return False
+        if not steps or not any(step.plugin == uid for step in steps) or not all(step.ok and "hook-failed:" not in step.detail for step in steps):
+            print(msg("uninstall_failed", uid))
+            return False
+        completed.update(step.plugin for step in steps)
+        print(msg("uninstall_module_done", uid))
 
-    for uid in enabled_hooked:
-        if f"plugin:{uid}" in selected:
-            try:
-                steps = engine.plugin_off(uid, cascade=True)
-                if not all(s.ok for s in steps):
-                    log_msg("WARN", f"plugin off reported failure: {uid}")
-                    print(msg("uninstall_failed", uid))
-                    return False
-                print(msg("uninstall_module_done", uid))
-            except Exception as e:
-                log_msg("WARN", f"plugin off failed for {uid}: {e}")
-                print(msg("uninstall_failed", uid))
-                return False
-
-    # 2. Configs — archive-then-delete (interactive), or delete-only (purge).
-    if "configs" in selected:
-        archive_dir = None
-        if archive_configs:
-            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-            base_name = f"{PROJECT_NAME}_archive_{timestamp}"
-            archive_dir = env.config_dir / base_name
-            suffix = 1
-            while True:
-                try:
-                    archive_dir.mkdir(parents=True, exist_ok=False)
-                    break
-                except FileExistsError:
-                    archive_dir = env.config_dir / f"{base_name}_{suffix}"
-                    suffix += 1
-        for item in items:
-            p = config_item_dest(item)
-            if not (p.exists() or p.is_symlink()):
-                continue
-            if store.get_plugin(item) is None and archive_dir is None:
-                print(msg("uninstall_skip_unmanaged", item))
-                continue
-            if archive_dir is not None:
-                copy_path(p, archive_dir / item)
-            remove_path(p)
-            print(msg("log_remove_item", item))
-        if archive_dir is not None:
-            print(msg("uninstall_archived", str(archive_dir)))
-
-    # 3. nyx_dir (~/.config/nyxuri/: snapshots, user forms, hooks) + legacy snapshots.
+    # A shared living area can sit *inside* nyx_dir. The plugin off step has
+    # already withdrawn its own leaves; removing its parent would eat survivors.
+    living = {env.home / entry["target"] for key, entry in original[1].items()
+              if key.startswith("living/")}
+    survivors = {p for p in living if p.exists() or p.is_symlink()} | {recovery_base}
     if "nyx_dir" in selected:
         for backup in get_all_backups():
-            remove_path(backup)
-        _rm_report(env.nyx_dir)
+            if not backup.is_relative_to(recovery_base) and not _rm_report(backup):
+                return False
+        if not _clean(env.nyx_dir, survivors):
+            return False
         # Clean historical namespaces as well (zero residue)
         for legacy_name in ("NyxNiri", "nyxniri"):
             legacy_config = env.config_dir / legacy_name
             if legacy_config.exists() and legacy_config != env.nyx_dir:
-                _rm_report(legacy_config)
+                if not _clean(legacy_config, survivors):
+                    return False
 
-    # 4. Archives (~/.config/Nyxuri_archive_* / NyxNiri_archive_*)
+    # Historical config archives are separate from protected recovery copies.
     if "archives" in selected:
         for p in existing_archives:
-            _rm_report(p)
+            if not _clean(p, survivors):
+                return False
 
-    # 5. Wallpapers.
-    if "wallpapers" in selected:
-        wp_dir = get_pics_dir() / "Wallpapers"
-        removed = False
-        for marker_name in (".nyxuri-managed.json", ".nyxniri-managed.json"):
-            marker = wp_dir / marker_name
-            if marker.exists():
-                try:
-                    names = json.loads(marker.read_text(encoding="utf-8"))
-                    if isinstance(names, list):
-                        for name in names:
-                            if isinstance(name, str) and name not in ("", ".", ".."):
-                                target = wp_dir / name
-                                if target.parent == wp_dir and (target.exists() or target.is_symlink()):
-                                    remove_path(target)
-                                    removed = True
-                    marker.unlink(missing_ok=True)
-                except (OSError, ValueError, TypeError):
-                    pass
-        if removed:
-            print(msg("uninstall_removed", str(wp_dir)))
-        else:
-            print(msg("uninstall_skipped", str(wp_dir)))
-
-    # 6. CLI entry.
+    # The launcher may share its name with an unrelated executable.
     if "cli" in selected:
-        target_bin = env.home / ".local/bin" / CLI_CMD
+        target_bin = checked_path(env.home / ".local/bin" / CLI_CMD)
         if is_nyxuri_cli_symlink(target_bin):
             target_bin.unlink(missing_ok=True)
             clear_nyxuri_cli_symlink_marker()
@@ -266,26 +217,41 @@ def uninstall_nyxuri(mode: str = "") -> bool:
                 shell_bin.unlink(missing_ok=True)
                 print(msg("uninstall_removed", str(shell_bin)))
 
-    # 7. state_dir — AFTER module uninstallers (.prev lives here). §8.6
+    # Hooks have finished reading their state; all protected copies survive.
     if "state" in selected:
-        _rm_report(env.state_dir)
+        for child in env.state_dir.iterdir():
+            if child.name != "uninstall-backups":
+                if not _rm_report(child):
+                    return False
         for legacy_name in ("NyxNiri", "nyxniri"):
             legacy_state = env.home / ".local" / "state" / legacy_name
             if legacy_state.exists() and legacy_state != env.state_dir:
-                _rm_report(legacy_state)
+                if not _clean(legacy_state, survivors):
+                    return False
 
-    # 8. cache_dir.
+    # Cache and previous storage names are deleted only on explicit selection.
     if "cache" in selected:
-        _rm_report(env.cache_dir)
+        if not _clean(env.cache_dir, survivors):
+            return False
         for legacy_name in ("NyxNiri", "nyxniri"):
             legacy_cache = env.home / ".cache" / legacy_name
             if legacy_cache.exists() and legacy_cache != env.cache_dir:
-                _rm_report(legacy_cache)
+                if not _clean(legacy_cache, survivors):
+                    return False
 
     if env.run_mode == "system":
-        print(msg("uninstall_system_hint"))
+        print(msg("uninstall_system_hint" if current_platform() == "arch" else "uninstall_system_package_generic"))
 
     print(msg("uninstall_done"))
     log_msg("INFO", f"Uninstall completed (selected: {sorted(selected)})")
     return True
 
+
+def uninstall_nyxuri(mode: str = "") -> bool:
+    """Leave recovery material intact and report incomplete removal to callers."""
+    try:
+        return _uninstall_nyxuri(mode)
+    except (KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
+        log_msg("ERROR", f"Uninstall incomplete: {exc}")
+        print(msg("uninstall_failed", str(exc)), file=sys.stderr)
+        return False

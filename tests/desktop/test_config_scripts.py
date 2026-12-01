@@ -378,16 +378,16 @@ class TestCleanCache(unittest.TestCase):
     """clean-cache v4 契约：围栏删除、干跑纯预览、--only 选择执行、sudo 参数形状。"""
 
     def setUp(self):
-        self._td = tempfile.TemporaryDirectory()
-        self.home = Path(self._td.name)
+        from unittest.mock import patch
+        self.ctx = self.enterContext(TempEnv())
+        self.home = self.ctx.home
         self.bin = self.home / "bin"
         self.bin.mkdir()
         self.calls = self.home / "calls"
         self._stubs()
         self._seed()
-
-    def tearDown(self):
-        self._td.cleanup()
+        # The two in-process cache checks need the same fake pacman as child commands.
+        self.enterContext(patch.dict(os.environ, {"PATH": self._env()["PATH"]}))
 
     def _stubs(self):
         log = "printf '%s\\n' \"$*\" >>\"$CALLS\"\n"
@@ -438,7 +438,10 @@ class TestCleanCache(unittest.TestCase):
 
     def _run(self, *args):
         return subprocess.run(
-            [sys.executable, "-m", "nyxuri.system.clean", *args],
+            # Child processes do not inherit TempEnv's patched os-release path.
+            [sys.executable, "-c", "import sys; from pathlib import Path; from nyxuri.system import platform; "
+             "platform._OS_RELEASE = Path(sys.argv.pop(1)); from nyxuri.system.clean import main; "
+             "sys.exit(main(sys.argv[1:]))", str(self.ctx.release), *args],
             capture_output=True, text=True, timeout=120,
             env=self._env(), stdin=subprocess.DEVNULL, cwd=_REPO,
         )

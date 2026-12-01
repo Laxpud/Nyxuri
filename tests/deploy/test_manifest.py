@@ -528,7 +528,7 @@ class TestRealRepoManifests(unittest.TestCase):
 
     def test_niri_manifest(self):
         m = manifest.load_manifest(self.env.plugins_src / "niri")
-        self.assertEqual(m.preserve, ["monitor.kdl", "effects.kdl", "effects_normal.kdl", "glow.kdl", "colors.kdl", "noctalia.kdl", "eyecare_temp", "layout.kdl"])
+        self.assertEqual(m.preserve, ["monitor.kdl", "effects.kdl", "effects_normal.kdl", "glow.kdl", "colors.kdl", "noctalia.kdl", "icons.kdl", "eyecare_temp", "layout.kdl"])
         self.assertEqual(m.chmod, ["scripts/*.sh", "scripts/*.py"])
         self.assertTrue(m.is_deployable)
         self.assertIn("effects", m.forms)
@@ -540,7 +540,7 @@ class TestRealRepoManifests(unittest.TestCase):
     def test_noctalia_manifest_preserves_ddcutil(self):
         m = manifest.load_manifest(self.env.plugins_src / "noctalia")
         self.assertEqual(m.preserve_values,
-                         {"noctalia-config.toml": ["enable_ddcutil"]})
+                         {"noctalia-config.toml": ["enable_ddcutil", "builtin_ids"]})
         self.assertEqual(m.preserve, [])
 
     def test_starship_target_unit(self):
@@ -584,12 +584,11 @@ class TestRealRepoManifests(unittest.TestCase):
         # (shared living area) — it deploys only through the transaction's
         # no-clobber path and never joins the atomic batch.
         for name in ("fastfetch", "fish", "kitty", "niri", "noctalia",
-                     "starship", "xdg-desktop-portal", "zed", "mango",
-                     "fcitx5-rime"):
+                     "starship", "zed", "mango"):
             self.assertIn(name, deployable)
         self.assertNotIn("theme", deployable)
         merge_units = {name for name, m in manifest.discover_manifest_apps() if m.merge}
-        self.assertIn("theme", merge_units)
+        self.assertTrue({"theme", "fcitx5-rime", "xdg-desktop-portal"}.issubset(merge_units))
 
     def test_stray_sidecar_files_are_gone(self):
         # KM1 ② enforcement: configs/ is a flat plugin directory — no sidecars.
@@ -607,8 +606,8 @@ class TestRealRepoManifests(unittest.TestCase):
         # KM3: skin + profile live in the blueprint; hooks run the side domains.
         self.assertEqual(m.post_install, "activate")
         self.assertEqual(m.post_remove, "deactivate")
-        self.assertIn("conf/classicui.conf", m.preserve)
-        self.assertIn("profile", m.preserve)
+        self.assertTrue(m.merge)
+        self.assertEqual(m.target, "fcitx5")
 
     def test_privilege_declaration_parsed(self):
         """[privilege] declares root-level side effects (KM3: the greeter case)."""

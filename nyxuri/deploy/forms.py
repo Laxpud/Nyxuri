@@ -381,11 +381,13 @@ def get_active_slot(app: str, slot: str) -> str:
     return "default"
 
 
-def _apply_slot(app: str, slot: str, variant: str) -> bool:
+def _apply_slot(app: str, slot: str, variant: str, *, replay: bool = False) -> bool:
     """Hot-swap one declared slot axis (single-file atomic swap + state)."""
     from nyxuri.deploy.manifest import load_manifest_for
     from nyxuri.deploy.atomic import atomic_replace_item
-    from nyxuri.state.store import set_form_slot
+    from nyxuri.state.store import read_state, set_form_slot
+
+    read_state()
 
     try:
         manifest = load_manifest_for(app)
@@ -416,7 +418,7 @@ def _apply_slot(app: str, slot: str, variant: str) -> bool:
                     src_candidate = item
                     break
 
-    if src_candidate is None or not src_candidate.exists():
+    if src_candidate is None or src_candidate.is_symlink() or not src_candidate.exists():
         log_msg("WARN", f"Variant '{variant}' not found in {source_dir_name}")
         return False
 
@@ -424,15 +426,26 @@ def _apply_slot(app: str, slot: str, variant: str) -> bool:
     if dest is None:
         log_msg("WARN", f"Refused unsafe slot target '{target_rel}' for {app}")
         return False
-    dest.parent.mkdir(parents=True, exist_ok=True)
     if not atomic_replace_item(src_candidate, dest):
         return False
 
+    if replay:
+        return True
     set_form_slot(app, slot, variant)
+    return _reload(app, manifest.form_reload, 5)
 
-    if manifest.form_reload:
-        timed_run(manifest.form_reload, 5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-    return True
+
+def _reload(app: str, command: List[str], timeout: int) -> bool:
+    """An offline compositor or an absent signal recipient needs no reload."""
+    if not command or (command[:2] == ["niri", "msg"] and not os.environ.get("NIRI_SOCKET")):
+        return True
+    result = timed_run(command, timeout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    if result is not None and (result.returncode == 0 or (command[0] == "pkill" and result.returncode == 1)):
+        return True
+    detail = f"Form deployed for {app}, but reload failed: {command}"
+    log_msg("ERROR", detail)
+    print(detail, file=sys.stderr)
+    return False
 
 
 def use_form(app: str, axis: Optional[str], value: str,
@@ -447,88 +460,34 @@ def use_form(app: str, axis: Optional[str], value: str,
     ``preserved_log`` collects the swap's preserved-file lines for callers
     that render a report.
     """
-    if not axis:
-        from nyxuri.deploy.templates import _phase_render_templates
-        from nyxuri.deploy.atomic import atomic_replace_item
-        from nyxuri.deploy.manifest import load_manifest_for, living_path
+    if axis:
+        return _apply_slot(app, axis, value)
+    from nyxuri.deploy.atomic import CarryPolicy
+    from nyxuri.deploy.deploy import _phase_atomic_deployment
+    from nyxuri.deploy.engine import snapshot_files
+    from nyxuri.deploy.manifest import load_manifest_for, living_path
+    from nyxuri.state import store
 
-        env = get_env()
-        if not _is_deployable_app(app) or not _is_safe_component(value):
+    if _find_form_src(app, value) is None:
+        return False
+    manifest = load_manifest_for(app)
+    if not manifest.is_atomic or manifest.target:
+        return False
+    rec = store.get_plugin(app) or {}
+    policy = CarryPolicy(baselines={app: rec.get("files")}, unknown=True)
+    try:
+        dest = living_path(manifest, get_env().config_dir)
+        if _phase_atomic_deployment([app], preserved_log=preserved_log, carry_policy=policy, form=value):
             return False
-        try:
-            whole_manifest = load_manifest_for(app)
-        except Exception as e:
-            log_msg("WARN", f"Failed to load manifest for {app}: {e}")
-            return False
-        if whole_manifest.target or whole_manifest.merge:
-            log_msg("WARN", f"{app}: form axes do not apply to a single-file or merge plugin")
-            return False
-        try:
-            dest = living_path(whole_manifest, env.config_dir)
-        except ValueError as e:
-            log_msg("ERROR", f"{app}: refused form switch — {e}")
-            return False
-        src = _find_form_src(app, value)
-        if src is None:
-            return False
-
-        # Preserve the same manifest-declared files the full deploy would; a
-        # form switch is otherwise indistinguishable to runtime state.
-        preserve = None
-        preserve_values = None
-        chmod: List[str] = []
-        try:
-            m = load_manifest_for(app)
-            preserve = m.preserve or None
-            preserve_values = m.preserve_values or None
-            chmod = m.chmod
-        except Exception:
-            pass
-
-        base_src, base_inc, base_exc = resolve_form_inheritance(app, value)
-        if not atomic_replace_item(
-            src,
-            dest,
-            preserved_log=preserved_log,
-            preserve=preserve,
-            preserve_values=preserve_values,
-            base_src=base_src,
-            base_include=base_inc,
-            base_exclude=base_exc,
-        ):
-            return False
-
-        _phase_render_templates(only_app=app)
-        for pattern in chmod:
-            for path in dest.glob(pattern):
-                if path.is_file():
-                    try:
-                        path.chmod(0o755)
-                    except OSError:
-                        pass
-        # The swap just reset every slot target to the new variant's template:
-        # replay state-recorded slot choices on top through the same path.
-        try:
-            m = load_manifest_for(app)
-            for failure in replay_active_forms(app, m):
-                log_msg("WARN", f"Failed to replay active slot {failure}")
-        except Exception as e:
-            log_msg("WARN", f"Failed to replay active slots for {app}: {e}")
-        # deploy-then-write: a crash mid-flow must not leave the choice
-        # pointing at a deploy that didn't complete (§ iron law).
-        try:
-            write_active_form(app, value)
-        except OSError as e:
-            log_msg("ERROR", f"Deployed form '{value}' to {app} but recording it failed: {e}")
-            return False
-        try:
-            m = load_manifest_for(app)
-            if m.form_reload:
-                timed_run(m.form_reload, 2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-        except Exception as e:
-            log_msg("WARN", f"Failed to reload form for {app}: {e}")
-        return True
-    return _apply_slot(app, axis, value)
+        files = snapshot_files(dest, manifest)
+        for rel in policy.carried.get(app, {}):
+            files.pop(rel, None)
+        store.set_plugin(app, state=rec.get("state", "disabled"), form=value,
+                         files=files, vault=rec.get("vault"))
+    except (OSError, ValueError) as exc:
+        log_msg("ERROR", f"Cannot apply {app} form {value}: {exc}")
+        return False
+    return _reload(app, manifest.form_reload, 2)
 
 
 def _find_form_src(app: str, name: str) -> Optional[Path]:
@@ -581,7 +540,7 @@ def replay_active_forms(app: str, manifest) -> List[str]:
     for slot, cfg in manifest.forms.items():
         value = slot_state.get(slot)
         if value and value != cfg.get("default", "default"):
-            if not _apply_slot(app, slot, value):
+            if not _apply_slot(app, slot, value, replay=True):
                 failures.append(f"{app}:{slot}={value}")
     return failures
 

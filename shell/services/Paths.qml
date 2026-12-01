@@ -24,15 +24,8 @@ Singleton {
                                             + "/.config"
     readonly property string xdgDataHome: root.absoluteEnvironment("XDG_DATA_HOME") || homeDir
                                           + "/.local/share"
-    readonly property string xdgCacheHome: {
-        const orig = root.absoluteEnvironment("NYXURI_ORIGINAL_CACHE_HOME");
-        if (orig)
-            return orig;
-        const raw = root.absoluteEnvironment("XDG_CACHE_HOME") || "";
-        if (raw.endsWith("/nyxuri-shell"))
-            return raw.substring(0, raw.length - "/nyxuri-shell".length);
-        return raw || (homeDir + "/.cache");
-    }
+    readonly property string xdgCacheHome: root.absoluteEnvironment("XDG_CACHE_HOME") || homeDir
+                                           + "/.cache"
     readonly property string binHome: root.absoluteEnvironment("NYXURI_BIN_HOME") || homeDir + "/.local/bin"
     readonly property string stableKey: root.absoluteEnvironment("NYXURI_KEY") || "key"
     readonly property string fallbackConfigHome: xdgConfigHome + "/nyxuri"
@@ -43,9 +36,7 @@ Singleton {
     readonly property string stateHome: root.absoluteEnvironment("NYXURI_SHELL_STATE_HOME") || (
                                             root.absoluteEnvironment("XDG_STATE_HOME") || homeDir
                                             + "/.local/state") + "/nyxuri"
-    readonly property string cacheHome: root.absoluteEnvironment("NYXURI_SHELL_CACHE_HOME") || (
-                                            root.absoluteEnvironment("XDG_CACHE_HOME") || homeDir
-                                            + "/.cache") + "/nyxuri"
+    readonly property string cacheHome: root.absoluteEnvironment("NYXURI_SHELL_CACHE_HOME") || xdgCacheHome + "/nyxuri"
     readonly property string runtimeHome: root.absoluteEnvironment("NYXURI_SHELL_RUNTIME_HOME")
                                            || (
                                                root.absoluteEnvironment("XDG_RUNTIME_DIR") || cacheHome

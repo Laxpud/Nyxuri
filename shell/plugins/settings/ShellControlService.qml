@@ -156,7 +156,8 @@ Singleton {
     function buildDiagnostics() {
         const metrics = ShellStartupService.startupMetrics();
         const now = Date.now();
-        const deps = ClipboardService.dependencies || ({});
+        const deps = ClipboardService.dependencies;
+        const dependency = (id, value) => ({id: id, available: value === true, probed: typeof value === "boolean"});
         return ShellDiagnostics.buildDiagnostics({
                                                      "homePath": Paths.homeDir,
                                                      "generatedAtMs": now,
@@ -186,9 +187,8 @@ Singleton {
                                                                                                     "id": "clipboard",
                                                                                                     "enabled":
                                                                                                     true,
-                                                                                                    "state": ClipboardService.available
-                                                                                                             ? "ready" :
-                                                                                                               "degraded"
+                                                                                                    "state": ClipboardService.available ? "ready"
+                                                                                                             : ClipboardService.available === false || ClipboardService.error ? "degraded" : "unprobed"
                                                                                                 },
                                                                                                 {
                                                                                                     "id": "network",
@@ -214,28 +214,16 @@ Singleton {
                                                                                                 }
                                                                                             ]),
                                                      "dependencies": [
-                                                         {
-                                                             "id": "wl-copy",
-                                                             "available": deps.wlCopy === true,
-                                                             "probed": true
-                                                         },
-                                                         {
-                                                             "id": "wl-paste",
-                                                             "available": deps.wlPaste === true,
-                                                             "probed": true
-                                                         },
-                                                         {
-                                                             "id": "cliphist",
-                                                             "available": deps.cliphist === true,
-                                                             "probed": true
-                                                         },
-                                                         {
-                                                             "id": "hyprpicker",
-                                                             "available": false,
-                                                             "probed": false
-                                                         }
+                                                         dependency("wl-copy", deps.wlCopy),
+                                                         dependency("wl-paste", deps.wlPaste),
+                                                         dependency("cliphist", deps.cliphist),
+                                                         dependency("hyprpicker", null)
                                                      ],
                                                      "errors": [
+                                                         {
+                                                             "source": "clipboard",
+                                                             "message": ClipboardService.error
+                                                         },
                                                          {
                                                              "source": "compositor",
                                                              "message": CompositorDriver.configError

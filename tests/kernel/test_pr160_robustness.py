@@ -123,17 +123,13 @@ class TestStoreCorruptBackup(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("{broken json", encoding="utf-8")
 
-        stderr_buf = io.StringIO()
-        with patch("sys.stderr", stderr_buf):
-            first = store.read_state()
-            second = store.read_state()
-
-        self.assertEqual(first, {})
-        self.assertEqual(second, {})
+        for call in (store.read_state, lambda: store.set_plugin("app", state="enabled")):
+            with self.assertRaisesRegex(store.StateError, "state.json unreadable"):
+                call()
+        self.assertEqual(path.read_text(), "{broken json")
         backups = list(path.parent.glob(f"{path.name}.corrupt-*"))
         self.assertEqual(len(backups), 1)
         self.assertEqual(backups[0].read_text(encoding="utf-8"), "{broken json")
-        self.assertIn("state.json unreadable", stderr_buf.getvalue())
 
 
 class TestEngineDriftAndForms(unittest.TestCase):

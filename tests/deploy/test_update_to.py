@@ -149,8 +149,6 @@ class TestIssue139UpdateNeverClobbersUserFiles(unittest.TestCase):
 
         captured = {}
         with patch("sys.stdin.isatty", return_value=False), \
-             patch("nyxuri.ui.workflows._enable_wallpapers", return_value=True), \
-             patch("nyxuri.ui.workflows._enable_theme", return_value=True), \
              patch("nyxuri.ui.workflows.run_user_hooks", return_value=[]), \
              patch("nyxuri.ui.workflows.render_completion_screen") as screen:
             ok = offer_overwrite_upgrade(flag)

@@ -15,7 +15,6 @@ morphology = "merge"
 label = "Wallpapers"
 category = "system"
 chmod = ["hooks/install-pack"]
-post_install = "install-pack"
 
 # Git is needed only when the hook fetches the external wallpaper pack.
 

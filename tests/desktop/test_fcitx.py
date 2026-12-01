@@ -1,185 +1,107 @@
-"""fcitx5-rime plugin hook contracts (KM3): skin deploy, rime patch, revert.
-
-The hooks live at configs/fcitx5-rime/hooks/ and are imported as modules.
-Living-area files (classicui.conf, profile) are blueprint+preserve owned —
-the hooks only touch the side domains, which is what these tests pin.
-"""
-
-import importlib.util
-import configparser
-import shutil
-import unittest
-from importlib.machinery import SourceFileLoader
-from pathlib import Path
-from unittest.mock import MagicMock, patch
-
-from tests.utils import TempEnv
-
-REPO = Path(__file__).resolve().parents[2]
-
-
-def _load_hook(name: str):
-    path = REPO / "plugins" / "fcitx5-rime" / "hooks" / name
-    mod_name = f"fcitx5_rime_hook_{name}"
-    spec = importlib.util.spec_from_file_location(mod_name, path, loader=SourceFileLoader(mod_name, str(path)))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-class TestSkinDeploy(unittest.TestCase):
-    def setUp(self):
-        self._ctx = TempEnv()
-        self._ctx.__enter__()
-        self.activate = _load_hook("activate")
-        self.deactivate = _load_hook("deactivate")
-
-    def tearDown(self):
-        self._ctx.__exit__()
-
-    def test_deploy_skin_copies_blueprint_templates(self):
-        plugin_src = REPO / "plugins" / "fcitx5-rime"
-        self.assertTrue(self.activate.deploy_skin(plugin_src))
-        theme_dir = self._ctx.env.home / ".local/share/fcitx5/themes/nyxmellow/templates"
-        for name in ("theme.conf", "panel.svg", "highlight.svg"):
-            self.assertTrue((theme_dir / name).is_file(), name)
-
-    def test_deploy_skin_fails_without_payload(self):
-        empty = self._ctx.env.home / "empty-plugin"
-        empty.mkdir()
-        self.assertFalse(self.activate.deploy_skin(empty))
-
-
-class TestRimeMount(unittest.TestCase):
-    def setUp(self):
-        self._ctx = TempEnv()
-        self._ctx.__enter__()
-        self.activate = _load_hook("activate")
-        self.home = self._ctx.env.home
-        self.rime_dir = self.home / ".local/share/fcitx5/rime"
-        self.marker = self.home / ".local/state/nyxuri/fcitx-nyxmellow-rime.owned"
-
-    def tearDown(self):
-        self._ctx.__exit__()
-
-    def test_fresh_mount_writes_patch_and_ownership(self):
-        with patch.object(self.activate.shutil, "which", return_value=None), \
-             patch("builtins.print"):
-            self.activate.mount_rime(self.rime_dir, self.marker)
-
-        custom = self.rime_dir / "default.custom.yaml"
-        self.assertEqual(custom.read_text(encoding="utf-8"), "patch:\n  schema_list:\n    - schema: rime_ice\n")
-        self.assertTrue(self.marker.is_file())
-        self.assertIn("default.custom.yaml", self.marker.read_text(encoding="utf-8"))
-
-    def test_mount_is_idempotent(self):
-        self.rime_dir.mkdir(parents=True)
-        custom = self.rime_dir / "default.custom.yaml"
-        custom.write_text("patch:\n  schema_list:\n    - schema: rime_ice\n", encoding="utf-8")
-
-        with patch.object(self.activate.shutil, "which", return_value=None), \
-             patch("builtins.print"):
-            self.activate.mount_rime(self.rime_dir, self.marker)
-
-        self.assertEqual(
-            custom.read_text(encoding="utf-8"),
-            "patch:\n  schema_list:\n    - schema: rime_ice\n",
-            "idempotent mount must not duplicate the schema entry",
-        )
-
-    def test_mount_merges_into_existing_user_patch(self):
-        self.rime_dir.mkdir(parents=True)
-        custom = self.rime_dir / "default.custom.yaml"
-        custom.write_text("patch:\n  schema_list:\n", encoding="utf-8")
-
-        with patch.object(self.activate.shutil, "which", return_value=None), \
-             patch("builtins.print"):
-            self.activate.mount_rime(self.rime_dir, self.marker)
-
-        content = custom.read_text(encoding="utf-8")
-        self.assertIn("schema: rime_ice", content)
-
-
-class TestRimeRevert(unittest.TestCase):
-    def setUp(self):
-        self._ctx = TempEnv()
-        self._ctx.__enter__()
-        self.deactivate = _load_hook("deactivate")
-        self.home = self._ctx.env.home
-        self.rime_dir = self.home / ".local/share/fcitx5/rime"
-        self.marker = self.home / ".local/state/nyxuri/fcitx-nyxmellow-rime.owned"
-        self.rime_dir.mkdir(parents=True)
-        self.marker.parent.mkdir(parents=True, exist_ok=True)
-
-    def tearDown(self):
-        self._ctx.__exit__()
-
-    def test_owned_patch_file_is_removed_entirely(self):
-        (self.rime_dir / "default.custom.yaml").write_text(
-            "patch:\n  schema_list:\n    - schema: rime_ice\n", encoding="utf-8"
-        )
-        self.marker.write_text("default.custom.yaml\n", encoding="utf-8")
-
-        self.deactivate.revert_rime(self.rime_dir, self.marker)
-
-        self.assertFalse((self.rime_dir / "default.custom.yaml").exists())
-        self.assertFalse(self.marker.exists())
-
-    def test_user_lines_survive_owned_line_removal(self):
-        (self.rime_dir / "default.custom.yaml").write_text(
-            "patch:\n  schema_list:\n    - schema: lunar\n    - schema: rime_ice\n", encoding="utf-8"
-        )
-        self.marker.write_text("default.custom.yaml\n", encoding="utf-8")
-
-        self.deactivate.revert_rime(self.rime_dir, self.marker)
-
-        content = (self.rime_dir / "default.custom.yaml").read_text(encoding="utf-8")
-        self.assertIn("schema: lunar", content)
-        self.assertNotIn("schema: rime_ice", content)
-
-    def test_unowned_file_is_never_touched(self):
-        custom = self.rime_dir / "default.custom.yaml"
-        custom.write_text("patch:\n  schema_list:\n    - schema: rime_ice\n", encoding="utf-8")
-
-        self.deactivate.revert_rime(self.rime_dir, self.marker)
-
-        self.assertTrue(custom.is_file(), "no ownership record → hands off")
-
-
-class TestSkinWithdraw(unittest.TestCase):
-    def setUp(self):
-        self._ctx = TempEnv()
-        self._ctx.__enter__()
-        self.deactivate = _load_hook("deactivate")
-        self.theme_dir = self._ctx.env.home / ".local/share/fcitx5/themes/nyxmellow"
-
-    def tearDown(self):
-        self._ctx.__exit__()
-
-    def test_known_files_removed_user_files_survive(self):
-        (self.theme_dir / "templates").mkdir(parents=True)
-        (self.theme_dir / "templates" / "theme.conf").write_text("t")
-        (self.theme_dir / "theme.conf").write_text("rendered")
-        (self.theme_dir / "user-notes.txt").write_text("mine")
-
-        self.deactivate.withdraw_skin(self.theme_dir)
-
-        self.assertFalse((self.theme_dir / "templates").exists())
-        self.assertFalse((self.theme_dir / "theme.conf").exists())
-        self.assertTrue((self.theme_dir / "user-notes.txt").is_file())
-
-
-# --- merged from test_fcitx_theme_assets.py (KM3.5 测试镜像树) ---
-
-"""Nine-slice images must leave a positive center for Fcitx 5.1.22+."""
-
+"""Fcitx seed files and personal schema history must have independent lifetimes."""
 import configparser
 import shutil
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest.mock import patch
 
+from tests.desktop.hooks import PLUGINS, load_hook
 from tests.utils import TempEnv
+
+
+class TestFcitxHooks(unittest.TestCase):
+    def setUp(self):
+        self.ctx = TempEnv()
+        self.ctx.__enter__()
+        self.addCleanup(self.ctx.__exit__)
+        self.activate = load_hook("fcitx5-rime", "activate")
+        self.deactivate = load_hook("fcitx5-rime", "deactivate")
+        self.data, self.marker = self.activate.paths()
+        self.custom = self.data / "rime/default.custom.yaml"
+        self.templates = self.data / "themes/nyxmellow/templates"
+        self.which = patch.object(shutil, "which", return_value=None).start()
+        self.addCleanup(patch.stopall)
+
+    def test_fresh_install_and_remove_only_seeded_files(self):
+        self.assertEqual(self.activate.main(), 0)
+        self.assertEqual(self.custom.read_bytes(), self.activate.DEFAULT_PATCH)
+        self.assertTrue(self.marker.is_file())
+        self.assertEqual(self.activate.main(), 0)
+        for name in self.activate.SKIN:
+            self.assertEqual((self.templates / name).read_bytes(),
+                             (PLUGINS / "fcitx5-rime/hooks/skin/templates" / name).read_bytes())
+        self.assertFalse((self.custom.parent / "user.yaml").exists())
+        self.custom.write_text("edited seed")
+        (self.templates / "highlight.svg").write_text("edited skin")
+        self.assertEqual(self.deactivate.main(), 0)
+        self.assertEqual(self.custom.read_text(), "edited seed")
+        self.assertEqual((self.templates / "highlight.svg").read_text(), "edited skin")
+        self.assertFalse((self.templates / "panel.svg").exists())
+        self.assertFalse(self.marker.exists())
+
+    def test_foreign_skin_schema_and_runtime_files_survive(self):
+        self.custom.parent.mkdir(parents=True)
+        self.templates.mkdir(parents=True)
+        files = [self.custom, self.custom.parent / "user.yaml", self.custom.parent / "user.dict",
+                 self.templates / "panel.svg", self.templates.parent / "theme.conf"]
+        for path in files:
+            path.write_text("personal")
+        self.which.return_value = "/fake/binary"
+        with patch.object(self.activate.subprocess, "run") as run:
+            self.assertEqual(self.activate.main(), 0)
+        self.assertEqual([c.args[0] for c in run.call_args_list], [
+            [*self.activate.RELOAD, "ReloadAddonConfig", "s", "classicui"],
+            [*self.activate.RELOAD, "ReloadConfig"],
+        ])
+        self.assertEqual(self.deactivate.main(), 0)
+        for path in files:
+            self.assertEqual(path.read_text(), "personal")
+
+    def test_legacy_leaves_need_an_enabled_record_and_never_replace_live_config(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from nyxuri.state.store import set_plugin
+
+        config = self.ctx.env.config_dir
+        legacy, live = config / "fcitx5-rime", config / "fcitx5"
+        (legacy / "conf").mkdir(parents=True)
+        (live / "conf").mkdir(parents=True)
+        (legacy / "profile").write_text("personal legacy groups")
+        (legacy / "conf/classicui.conf").write_text("legacy appearance")
+        (legacy / "unrelated").write_text("personal notes")
+        (live / "conf/classicui.conf").write_text("current appearance")
+        self.assertEqual(self.activate.main(), 0)
+        self.assertFalse((live / "profile").exists())
+        set_plugin("fcitx5-rime", state="enabled", files={})
+        diagnostics = StringIO()
+        with redirect_stderr(diagnostics):
+            self.assertEqual(self.activate.main(), 0)
+        self.assertIn(str(legacy / "conf/classicui.conf"), diagnostics.getvalue())
+        self.assertIn(str(live / "conf/classicui.conf"), diagnostics.getvalue())
+        self.assertEqual((live / "conf/classicui.conf").read_text(), "current appearance")
+        self.assertEqual((live / "profile").read_text(), "personal legacy groups")
+        self.assertNotIn("profile", self.marker.read_text())
+        self.assertFalse((live / "unrelated").exists())
+        self.assertEqual(self.deactivate.main(), 0)
+        self.assertEqual((live / "profile").read_text(), (legacy / "profile").read_text())
+        self.assertEqual((legacy / "unrelated").read_text(), "personal notes")
+
+    def test_fresh_patch_removed_only_with_receipt(self):
+        self.assertEqual(self.activate.main(), 0)
+        self.assertEqual(self.deactivate.main(), 0)
+        self.assertFalse(self.custom.exists())
+        self.custom.write_bytes(self.activate.DEFAULT_PATCH)
+        self.assertEqual(self.deactivate.main(), 0)
+        self.assertTrue(self.custom.is_file())
+
+    def test_symlinked_rime_directory_never_written_through(self):
+        other = self.ctx.home / "personal-rime"
+        other.mkdir()
+        self.data.mkdir(parents=True)
+        self.custom.parent.symlink_to(other, target_is_directory=True)
+        self.assertNotEqual(self.activate.main(), 0)
+        self.assertEqual(list(other.iterdir()), [])
 
 
 class TestThemeSlices(unittest.TestCase):

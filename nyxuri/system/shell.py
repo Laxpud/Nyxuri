@@ -6,15 +6,22 @@ Strictly follows the P0-06 state machine:
 2. Lock safety check
 3. Graceful stop of old instance (bounded 2.5s)
 4. Background spawn of new instance
-5. Bounded readiness probe (3.0s)
+5. Bounded IPC readiness probe (cold start or warm rollback)
 6. Commit state on success; rollback and restore old shell on failure.
 """
 
+import errno
+import json
 import os
+import re
+import secrets
 import shutil
 import signal
+import stat
 import subprocess
+import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional, Tuple
 
@@ -22,6 +29,8 @@ from nyxuri.state.store import active_shell, custom_shell_bin, set_shell
 
 READY_TIMEOUT_COLD = 60.0
 READY_TIMEOUT_WARM = 20.0
+NOCTALIA_ROLLBACK_TIMEOUT = 25.0
+_PROBE_MARKER = "NYXURI_RUNTIME_PREFLIGHT_READY"
 
 
 def normalize_shell_name(name: str) -> str:
@@ -90,6 +99,99 @@ def resolve_custom_bin(specified_bin: Optional[str] = None) -> str:
 resolve_shell_bin = resolve_custom_bin
 
 
+def _entry_shell_dir(entry: Path) -> Path | None:
+    entry = entry.resolve()
+    return next((directory for directory in (entry.parent, entry.parent.parent)
+                 if (directory / "shell.qml").is_file()), None)
+
+
+def _wrapper_runtime(entry: Path) -> Path:
+    result = subprocess.run([str(entry.resolve()), "--runtime-path"], timeout=3,
+                            check=False, capture_output=True, text=True)
+    runtime = Path(result.stdout.strip())
+    if result.returncode or not runtime.is_absolute() or not runtime.is_file() or not os.access(runtime, os.X_OK):
+        raise ValueError(result.stderr.strip() or "wrapper did not resolve an executable qs")
+    return runtime
+
+
+def _runtime_imports(shell_dir: Path) -> list[str]:
+    """Probe external module imports, not local singletons or test fixtures."""
+    modules = {"QtQuick", "Quickshell", "Quickshell.Io"}
+    paths = [shell_dir / "shell.qml"]
+    for layer in ("commons", "services", "plugins", "ui"):
+        paths.extend((shell_dir / layer).rglob("*.qml"))
+    for path in paths:
+        # Frozen vendor snapshots aren't loaded by the shell (e.g. end4's Hyprland bar).
+        if ({"test", "tests", "vendor"}.intersection(path.relative_to(shell_dir).parts[:-1])
+                or path.stem.startswith(("tst_", "test_")) or path.stem.endswith("Test")):
+            continue
+        source = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
+        for module, version in re.findall(r"(?m)^[ \t]*import[ \t]+([A-Za-z][\w.]*)(?:[ \t]+(\d+(?:\.\d+)?))?", source):
+            if module != "qs" and not module.startswith("qs."):
+                modules.add(f"{module} {version}" if version else module)
+    return sorted(modules)
+
+
+def _probe_exited(pid: int) -> bool:
+    # Don't reap before the last killpg: the unreaped leader reserves its group ID.
+    return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+
+
+def _stop_probe(process: subprocess.Popen) -> None:
+    """Stop the dedicated probe group, including helpers that outlive the leader."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, sig)
+        except ProcessLookupError:
+            break
+        if sig == signal.SIGTERM:
+            deadline = time.monotonic() + 0.75
+            while not _probe_exited(process.pid) and time.monotonic() < deadline:
+                time.sleep(0.025)
+    process.wait(timeout=0.75)
+
+
+def _probe_qml_runtime(runtime: Path, shell_dir: Path, timeout: float = 8.0) -> str:
+    imports = _runtime_imports(shell_dir)
+    with tempfile.TemporaryDirectory(prefix="nyxuri-runtime-probe-") as temporary:
+        root = Path(temporary)
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("QS_", "NYXURI_"))
+               and k not in {"DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "NIRI_SOCKET", "SESSION_MANAGER"}}
+        for key, name in (("HOME", "home"), ("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"),
+                          ("XDG_STATE_HOME", "state"), ("XDG_CACHE_HOME", "cache"), ("XDG_RUNTIME_DIR", "runtime"),
+                          ("TMPDIR", "tmp"), ("QML_DISK_CACHE_PATH", "cache/qmlcache")):
+            (root / name).mkdir(mode=0o700)
+            env[key] = str(root / name)
+        env.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software", QT_QPA_PLATFORMTHEME="",
+                   DBUS_SESSION_BUS_ADDRESS=f"unix:path={root}/session-bus",
+                   DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={root}/system-bus")
+        for key in ("QML_IMPORT_PATH", "QML2_IMPORT_PATH"):
+            env[key] = os.pathsep.join(filter(None, (env.get(key), str(shell_dir / "ui/shapes"))))
+        marker = root / "probe.ready"
+        marker.touch()
+        source = "//@ pragma UseQApplication\n" + "".join(f"import {module}\n" for module in imports)
+        source += ("ShellRoot {\n"
+                   f"  FileView {{ id: ready; path: {json.dumps(str(marker))}; blockWrites: true }}\n"
+                   f"  Component.onCompleted: ready.setText({json.dumps(_PROBE_MARKER)})\n}}\n")
+        (root / "shell.qml").write_text(source, encoding="utf-8")
+        with (root / "probe.log").open("w+b") as log:
+            process = subprocess.Popen([str(runtime), "-p", str(root)], cwd=root, env=env,
+                                       stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            try:
+                deadline = time.monotonic() + timeout
+                while time.monotonic() < deadline:
+                    if marker.read_text(encoding="utf-8") == _PROBE_MARKER:
+                        return ""
+                    if _probe_exited(process.pid):
+                        break
+                    time.sleep(0.05)
+                log.seek(max(0, os.fstat(log.fileno()).st_size - 2000))
+                details = log.read().decode("utf-8", errors="replace").strip()
+                return "Quickshell QML probe did not become ready: " + (details or "timeout or early exit")
+            finally:
+                _stop_probe(process)
+
+
 def preflight_shell(target: str, bin_path: Optional[str] = None) -> Tuple[bool, str, str]:
     """Validate target shell readiness without acquiring shared desktop resources.
 
@@ -115,7 +217,15 @@ def preflight_shell(target: str, bin_path: Optional[str] = None) -> Tuple[bool, 
     if not os.access(resolved, os.X_OK):
         return False, resolved, f"Nyxuri Shell binary is not executable: {resolved}"
 
-    return True, resolved, ""
+    try:
+        entry = Path(resolved)
+        shell_dir = _entry_shell_dir(entry)
+        if shell_dir is None:
+            return False, resolved, "Nyxuri Shell entry must belong to a tree containing shell.qml"
+        error = _probe_qml_runtime(_wrapper_runtime(entry), shell_dir)
+        return not error, resolved, error
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        return False, resolved, f"Nyxuri Shell runtime preflight failed: {exc}"
 
 
 def find_pids(pattern: str) -> list[int]:
@@ -199,8 +309,10 @@ def probe_running_shells() -> "list[Tuple[str, int]]":
             raw = Path(f"/proc/{pid}/environ").read_bytes()
         except (PermissionError, ProcessLookupError, FileNotFoundError):
             return False
-        markers = (b"NYXURI_ORIGINAL_CACHE_HOME=", b"NYXURI_SHELL_GENERATED_HOME=")
-        return all(marker in raw for marker in markers)
+        fields = raw.split(b"\0")
+        return (any(field.startswith(b"NYXURI_SHELL_GENERATED_HOME=") for field in fields)
+                and any(re.fullmatch(rb"QML_DISK_CACHE_PATH=.+/nyxuri-shell/quickshell/qmlcache/[0-9a-f]{16}", field)
+                        for field in fields))
 
     def classify(pid: int, args: "list[str]") -> "str | None":
         prog = Path(args[0]).name
@@ -208,7 +320,7 @@ def probe_running_shells() -> "list[Tuple[str, int]]":
         if any(bad in cmd for bad in ["nyxuri shell", "test_shell", "pytest", "shell_switcher"]):
             return None
         if prog in ("qs", "quickshell", "nyxuri-shell"):
-            if any(sub in args for sub in ["ipc", "kill", "--stop", "--check-ready", "--status", "--stage"]):
+            if any(sub in args for sub in ["ipc", "kill", "--stop", "--check-ready", "--status", "--stage", "--runtime-path"]):
                 return None
             if prog == "nyxuri-shell":
                 return "nyxuri-shell"
@@ -219,6 +331,7 @@ def probe_running_shells() -> "list[Tuple[str, int]]":
                         return "nyxuri-shell"
                 except OSError:
                     pass
+                return None
             # Argv fallback: the running shell may have no `-p` left to read.
             if is_nyxuri_shell_env(pid):
                 return "nyxuri-shell"
@@ -350,35 +463,28 @@ def spawn_shell(shell_name: str, bin_path: str) -> subprocess.Popen:
 def wait_shell_ready(shell_name: str, proc: subprocess.Popen, bin_path: str, timeout: float = 3.5) -> bool:
     """Poll for target shell readiness within bounded timeout."""
     norm = normalize_shell_name(shell_name)
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        # Check if process crashed immediately
-        poll_res = proc.poll()
-        if poll_res is not None:
-            return False
-
-        if norm == "nyxuri-shell":
-            try:
-                res = subprocess.run([bin_path, "--check-ready"], timeout=5.0, capture_output=True, check=False)
-                if res.returncode == 0:
-                    return True
-            except Exception:
-                pass
-        elif norm == "noctalia":
-            # Probe the daemon over its real IPC surface. `noctalia msg` has
-            # NO ping subcommand; theme-mode-get is the lightest query that
-            # returns 0 only when the daemon answers. A process merely alive
-            # past one second is NOT ready evidence: layer-shell conflicts
-            # can keep it dying slowly, and reporting ready then would leave
-            # both shells running.
-            try:
-                res = subprocess.run(["noctalia", "msg", "theme-mode-get"], timeout=1.0, capture_output=True, check=False)
-                if res.returncode == 0:
-                    return True
-            except Exception:
-                pass
-
-        time.sleep(0.15)
+    if norm == "nyxuri-shell":
+        argv, probe_timeout = [bin_path, "--check-ready"], 5.0
+    elif norm == "noctalia":
+        # Noctalia has no ping; a live PID alone does not prove IPC readiness.
+        argv, probe_timeout = [bin_path, "msg", "theme-mode-get"], 1.0
+    else:
+        return False
+    deadline = time.monotonic() + timeout
+    while proc.poll() is None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            result = subprocess.run(argv, timeout=min(probe_timeout, remaining), capture_output=True, check=False)
+            if result.returncode == 0:
+                return time.monotonic() <= deadline
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(0.15, remaining))
+    return False
 
 
 def is_shell_locked(shell_name: str, bin_path: str = "") -> bool:
@@ -386,22 +492,18 @@ def is_shell_locked(shell_name: str, bin_path: str = "") -> bool:
     norm = normalize_shell_name(shell_name)
     if norm == "nyxuri-shell":
         effective_bin = bin_path or resolve_shell_bin()
-        shell_dir = None
         if effective_bin:
-            p = Path(effective_bin).resolve()
-            if (p.parent / "shell.qml").is_file():
-                shell_dir = p.parent
-            elif (p.parent.parent / "shell.qml").is_file():
-                shell_dir = p.parent.parent
-        if shell_dir and (shell_dir / "shell.qml").is_file():
             try:
+                entry = Path(effective_bin)
+                shell_dir = _entry_shell_dir(entry)
+                if shell_dir is None:
+                    return False
                 res = subprocess.run(
-                    ["qs", "-p", str(shell_dir), "ipc", "call", "lock", "isLocked"],
+                    [str(_wrapper_runtime(entry)), "-p", str(shell_dir), "ipc", "call", "lock", "isLocked"],
                     timeout=1.0, capture_output=True, text=True, check=False,
                 )
-                if res.returncode == 0 and res.stdout.strip().lower() in ("true", "1", "locked"):
-                    return True
-            except Exception:
+                return res.returncode == 0 and res.stdout.strip().lower() in ("true", "1", "locked")
+            except (OSError, ValueError, subprocess.TimeoutExpired):
                 pass
     elif norm == "noctalia":
         try:
@@ -417,28 +519,66 @@ def is_shell_locked(shell_name: str, bin_path: str = "") -> bool:
     return False
 
 
-def _atomic_sync_script(src: Path, dest: Path) -> None:
-    """Atomically copy script and ensure executable permission."""
-    if not src.is_file():
-        return
-    need_copy = False
-    if not dest.is_file():
-        need_copy = True
-    else:
-        try:
-            if src.read_bytes() != dest.read_bytes():
-                need_copy = True
-        except OSError:
-            need_copy = True
+@contextmanager
+def _gateway_directory(path: Path, create: bool = False):
+    """Pin each directory before descending or creating its child; never resolve a link."""
+    path = path.absolute()
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
+    fd = os.open(path.anchor, flags)
+    try:
+        for name in path.parts[1:]:
+            if name == "..":
+                raise ValueError("Invalid compositor gateway path")
+            try:
+                child = os.open(name, flags, dir_fd=fd)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                try:
+                    os.mkdir(name, dir_fd=fd)
+                except FileExistsError:
+                    pass
+                child = os.open(name, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        yield fd
+    finally:
+        os.close(fd)
 
-    if need_copy:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        temp_dest = dest.with_name(f".{dest.name}.tmp.{os.getpid()}")
-        temp_dest.write_bytes(src.read_bytes())
-        temp_dest.chmod(0o755)
-        temp_dest.replace(dest)
-    elif not os.access(dest, os.X_OK):
-        dest.chmod(0o755)
+
+def _atomic_sync_script(src: Path, dest: Path, *, create_parent: bool = True) -> None:
+    """Install a regular gateway without reading through links or chmodding existing inodes."""
+    read_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    try:
+        with _gateway_directory(src.parent) as parent:
+            with os.fdopen(os.open(src.name, read_flags, dir_fd=parent), "rb") as source:
+                if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+                    return
+                content = source.read()
+        with _gateway_directory(dest.parent, create=create_parent) as parent:
+            try:
+                old = os.open(dest.name, read_flags, dir_fd=parent)
+            except FileNotFoundError:
+                pass
+            else:
+                with os.fdopen(old, "rb") as current:
+                    mode = os.fstat(old).st_mode
+                    if not stat.S_ISREG(mode) or (mode & stat.S_IXUSR and current.read() == content):
+                        return
+            # O_EXCL makes the staging name ours. Only the staged inode is chmodded.
+            tmp = f".{dest.name}.{secrets.token_hex(12)}"
+            new = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
+            try:
+                with os.fdopen(new, "wb") as out:
+                    out.write(content)
+                    os.fchmod(out.fileno(), 0o755)
+                os.replace(tmp, dest.name, src_dir_fd=parent, dst_dir_fd=parent)
+            except BaseException:
+                os.unlink(tmp, dir_fd=parent)
+                raise
+    except OSError as exc:
+        if exc.errno not in (errno.ELOOP, errno.ENOTDIR, errno.ENOENT, errno.EISDIR):
+            raise
 
 
 def ensure_compositor_gateway_scripts() -> None:
@@ -453,14 +593,12 @@ def ensure_compositor_gateway_scripts() -> None:
         data_scripts_dir = env.repo_dir / "nyxuri" / "data" / "scripts"
 
     central_dest_dir = env.config_dir / "nyxuri" / "scripts"
-    central_dest_dir.mkdir(parents=True, exist_ok=True)
 
     gateway_scripts = ("session-shell.sh", "shell-action.sh")
     for script_name in gateway_scripts:
         src = data_scripts_dir / script_name
         dest = central_dest_dir / script_name
-        if src.is_file():
-            _atomic_sync_script(src, dest)
+        _atomic_sync_script(src, dest)
 
     # 2. Backward compatibility: if legacy compositor scripts dir exists in ~/.config,
     # maintain compatible executable copies so old user shortcuts continue working.
@@ -468,14 +606,11 @@ def ensure_compositor_gateway_scripts() -> None:
         if not comp.scripts_subpath:
             continue
         legacy_dir = env.config_dir / comp.scripts_subpath
-        if not legacy_dir.is_dir():
-            continue
 
         for script_name in gateway_scripts:
             central_script = central_dest_dir / script_name
             legacy_dest = legacy_dir / script_name
-            if central_script.is_file():
-                _atomic_sync_script(central_script, legacy_dest)
+            _atomic_sync_script(central_script, legacy_dest, create_parent=False)
 
     try:
         from nyxuri.system.env import ensure_nyxuri_shell_symlink
@@ -713,7 +848,8 @@ def hot_switch_shell(target: str, custom_bin_override: Optional[str] = None) -> 
         if current_name != "none" and old_bin:
             try:
                 restore_proc = spawn_shell(current_name, old_bin)
-                restored = wait_shell_ready(current_name, restore_proc, old_bin, timeout=READY_TIMEOUT_WARM)
+                budget = NOCTALIA_ROLLBACK_TIMEOUT if current_name == "noctalia" else READY_TIMEOUT_WARM
+                restored = wait_shell_ready(current_name, restore_proc, old_bin, timeout=budget)
             except Exception:
                 pass
 
@@ -810,13 +946,9 @@ def _shell_ipc_dir(pid: Optional[int] = None) -> Optional[Path]:
     if not bin_path:
         return None
     try:
-        resolved = Path(bin_path).resolve()
+        return _entry_shell_dir(Path(bin_path))
     except OSError:
         return None
-    for candidate in (resolved.parent, resolved.parent.parent):
-        if (candidate / "shell.qml").is_file():
-            return candidate
-    return None
 
 
 def running_shell_dir() -> Optional[Path]:

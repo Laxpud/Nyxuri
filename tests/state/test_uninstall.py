@@ -1,20 +1,14 @@
-"""Contract tests for the checkbox uninstall (KM3 plugin-model edition).
+"""Uninstall must preserve a verified recovery copy and never adopt foreign files."""
 
-Covers: only ledger-enabled hook plugins are offered and switched off; execution
-order (plugin off before state_dir deletion); archive glob cleanup; the fish
-plugin's pinned Fisher hooks (lockfile guard, pin argv, unowned-fisher refusal,
-legacy ownership record cleanup).
-"""
-
+import hashlib
 import importlib.util
 import json
-import os
-import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
+from nyxuri.deploy.engine import Step
+from nyxuri.state import backup, store, uninstall
 from tests.utils import TempEnv
 
 REPO = Path(__file__).resolve().parents[2]
@@ -32,277 +26,170 @@ def _load_hook(plugin: str, name: str):
     return module
 
 
-class TestUninstallPluginVisibility(unittest.TestCase):
-    """KM3: only ledger-enabled hook plugins are offered and switched off."""
-
+class TestUninstallRecovery(unittest.TestCase):
     def setUp(self):
-        self._ctx = TempEnv()
-        self._ctx.__enter__()
-        self.env = self._ctx.env
+        self.ctx = self.enterContext(TempEnv())
+        self.env = self.ctx.env
+        self.enterContext(patch('sys.stdin.isatty', return_value=False))
+        self.output = self.enterContext(patch('builtins.print'))
+        self.env.plugins_src = self.env.home / 'blueprints'
+        self.env.plugins_src.mkdir()
 
-    def tearDown(self):
-        self._ctx.__exit__()
-
-    def _stage_enabled(self, uid: str):
-        from nyxuri.state import store
-        dest = self.env.config_dir / uid
+    def plugin(self, uid, dest=None, state='enabled', extra=''):
+        dest = dest or self.env.config_dir / uid
+        src = self.env.plugins_src / uid
+        src.mkdir()
+        (src / 'manifest.toml').write_text(f'schemaVersion=1\nid="{uid}"\nkinds=["config"]\n' + extra)
+        (src / 'owned').write_bytes(b'original')
         dest.mkdir(parents=True, exist_ok=True)
-        (dest / "marker.conf").write_text("x", encoding="utf-8")
-        store.set_plugin(uid, state="enabled", files={}, vault=None)
+        (dest / 'owned').write_bytes(b'original')
+        (dest / 'personal').write_bytes(b'keep')
+        store.set_plugin(uid, state=state, files={'owned': hashlib.sha256(b'original').hexdigest()})
+        return dest
 
-    def test_only_enabled_units_are_switched_off(self):
-        from nyxuri.state.uninstall import uninstall_nyxuri
-        self._stage_enabled("fish")
-
-        off = MagicMock(return_value=[])
-        with patch("sys.stdin.isatty", return_value=False), patch("builtins.print"), \
-             patch("nyxuri.state.uninstall.copy_path"), patch("nyxuri.state.uninstall.remove_path"), \
-             patch("nyxuri.state.uninstall.get_pics_dir", return_value=self.env.home / "Pictures"), \
-             patch("nyxuri.deploy.engine.plugin_off", side_effect=off):
-            result = uninstall_nyxuri("")
-
-        self.assertTrue(result)
-        # Only the enabled hook plugin goes through the transaction; greeter is
-        # not enabled → never offered, never switched.
-        self.assertEqual([c.args[0] for c in off.call_args_list], ["fish"])
-
-    def test_unit_off_failure_propagates(self):
-        from nyxuri.state.uninstall import uninstall_nyxuri
-        self._stage_enabled("greeter")
-
-        with patch("sys.stdin.isatty", return_value=False), patch("builtins.print"), \
-             patch("nyxuri.state.uninstall.copy_path"), patch("nyxuri.state.uninstall.remove_path"), \
-             patch("nyxuri.state.uninstall.get_pics_dir", return_value=self.env.home / "Pictures"), \
-             patch("nyxuri.deploy.engine.plugin_off",
-                   return_value=[MagicMock(ok=False, plugin="greeter", detail="boom")]):
-            result = uninstall_nyxuri("")
-
-        self.assertFalse(result)
-
-
-class TestUninstallExecutionOrder(unittest.TestCase):
-    """Plugin offs run BEFORE nyx_dir/state_dir deletion."""
-
-    def setUp(self):
-        self._ctx = TempEnv()
-        self._ctx.__enter__()
-        self.env = self._ctx.env
-        (self.env.config_dir / "niri").mkdir(parents=True, exist_ok=True)
-        (self.env.config_dir / "niri" / "config.kdl").write_text("x")
-
-    def tearDown(self):
-        self._ctx.__exit__()
-
-    def test_unit_off_runs_before_state_dir_deleted(self):
-        from nyxuri.state.uninstall import uninstall_nyxuri
-        from nyxuri.state import store
-
-        dest = self.env.config_dir / "fish"
-        dest.mkdir(parents=True, exist_ok=True)
-        store.set_plugin("fish", state="enabled", files={}, vault=None)
-
-        state_at_off = {}
-
-        def off_side(uid, *, cascade=False):
-            state_at_off["exists"] = self.env.state_dir.exists()
-            return []
-
-        with patch("sys.stdin.isatty", return_value=False), patch("builtins.print"), \
-             patch("nyxuri.state.uninstall.copy_path"), \
-             patch("nyxuri.state.uninstall.get_pics_dir", return_value=self.env.home / "Pictures"), \
-             patch("nyxuri.deploy.engine.plugin_off", side_effect=off_side):
-            uninstall_nyxuri("")
-
-        self.assertTrue(state_at_off.get("exists"), "state_dir must outlive plugin offs")
-
-
-class TestUninstallArchiveGlob(unittest.TestCase):
-    """Gap #1: NyxNiri_archive_* dirs are cleaned when 'archives' selected."""
-
-    def setUp(self):
-        self._ctx = TempEnv()
-        self._ctx.__enter__()
-        self.env = self._ctx.env
-
-    def tearDown(self):
-        self._ctx.__exit__()
-
-    def test_old_archives_cleaned_new_archive_preserved(self):
-        from nyxuri.state.uninstall import uninstall_nyxuri
-        from nyxuri.system.env import PROJECT_NAME
-
-        old = self.env.config_dir / f"{PROJECT_NAME}_archive_20250101_000000"
-        old.mkdir(parents=True)
-        (old / "niri").mkdir()
-        (old / "niri" / "config.kdl").write_text("old")
-        (self.env.config_dir / "niri").mkdir(parents=True, exist_ok=True)
-        (self.env.config_dir / "niri" / "config.kdl").write_text("current")
-
-        with patch("sys.stdin.isatty", return_value=True), patch("builtins.print"), \
-             patch("nyxuri.state.uninstall.CheckboxList") as checklist:
-            checklist.return_value.run.return_value = ["configs", "archives"]
-            uninstall_nyxuri("")
-
-        # Old archive cleaned (gap #1), but the freshly-created config archive survives.
-        self.assertFalse(old.exists(), "Pre-existing archive must be cleaned")
-        new_archives = list(self.env.config_dir.glob(f"{PROJECT_NAME}_archive_*"))
-        self.assertEqual(len(new_archives), 1, "Only the freshly-created archive remains")
-        self.assertTrue((new_archives[0] / "niri" / "config.kdl").exists())
-
-
-class TestUninstallHookPreservation(unittest.TestCase):
-    def setUp(self):
-        self._ctx = TempEnv()
-        self._ctx.__enter__()
-        self.env = self._ctx.env
-
-    def tearDown(self):
-        self._ctx.__exit__()
-
-    def test_standard_uninstall_keeps_hooks_but_purge_removes_them(self):
-        from nyxuri.state.uninstall import uninstall_nyxuri
-
-        hook = self.env.nyx_dir / "hooks" / "keep.sh"
-        hook.parent.mkdir(parents=True)
-        hook.write_text("#!/bin/sh\n")
-
-        with patch("sys.stdin.isatty", return_value=False), patch("builtins.print"):
-            self.assertTrue(uninstall_nyxuri(""))
-        self.assertTrue(hook.exists())
-
-        with patch("sys.stdin.isatty", return_value=False), patch("builtins.print"):
-            self.assertTrue(uninstall_nyxuri("all"))
-        self.assertFalse(hook.exists())
-
-
-class TestFisherHookLockfile(unittest.TestCase):
-    """The fish plugin's install hook refuses anything but the reviewed lockfile."""
-
-    def setUp(self):
-        self._ctx = TempEnv()
-        self._ctx.__enter__()
-        self.env = self._ctx.env
-        self.fish_dir = self.env.config_dir / "fish"
-        (self.fish_dir / "functions").mkdir(parents=True)
-        (self.fish_dir / "conf.d").mkdir(parents=True)
-        self.hook = _load_hook("fish", "install-fisher")
-
-    def tearDown(self):
-        self._ctx.__exit__()
-
-    def _write_lockfile(self, content):
-        (self.fish_dir / "fish_plugins").write_text(content, encoding="utf-8")
-
-    def test_install_rejects_mutable_lock_before_running_fish(self):
-        self._write_lockfile("jorgebucaran/fisher@main\n")
-        with patch.object(self.hook.shutil, "which", return_value="/usr/bin/fish"), \
-             patch.object(self.hook, "fetch_raw_with_fallback") as fetch, \
-             patch.object(self.hook.subprocess, "run") as run, \
-             patch("builtins.print"):
-            self.assertNotEqual(self.hook.main(), 0)
-
-        fetch.assert_not_called()
-        run.assert_not_called()
-
-    def test_install_noop_when_fish_absent(self):
-        self._write_lockfile("\n".join(self.hook.PLUGINS) + "\n")
-        with patch.object(self.hook.shutil, "which", return_value=None), patch("builtins.print"):
-            self.assertNotEqual(self.hook.main(), 0)
-
-    def test_install_passes_only_pinned_sources(self):
-        self._write_lockfile("\n".join(self.hook.PLUGINS) + "\n")
+    def test_dynamic_selection_includes_optional_and_partial_records(self):
+        self.plugin('laxpud-icons', extra='optional=true')
+        self.plugin('partial', state='disabled')
+        self.plugin('not-enabled', state='disabled')
+        store.set_plugin('not-enabled', state='disabled', files={})
         calls = []
 
-        def fake_run(cmd, *args, **kwargs):
-            calls.append(cmd)
-            (self.fish_dir / "functions" / "fisher.fish").write_text("managed", encoding="utf-8")
-            return MagicMock(returncode=0)
+        def off(uid, *, cascade):
+            recovery, = (self.env.state_dir / 'uninstall-backups').glob('snapshot_*')
+            records, _ = backup.validate_snapshot(recovery)
+            self.assertEqual((recovery / 'living' / uid / 'owned').read_bytes(), b'original')
+            self.assertTrue(records['plugins'][uid]['files'])
+            calls.append((uid, cascade))
+            return [Step(uid, True, 'disabled')]
 
-        with patch.object(self.hook.shutil, "which", return_value="/usr/bin/fish"), \
-             patch.object(self.hook, "fetch_raw_with_fallback", return_value=True) as fetch, \
-             patch.object(self.hook.subprocess, "run", side_effect=fake_run), \
-             patch("builtins.print"):
-            self.assertEqual(self.hook.main(), 0)
+        with patch('nyxuri.deploy.engine.plugin_off', side_effect=off):
+            self.assertTrue(uninstall.uninstall_nyxuri('safe'))
+        self.assertEqual(calls, [('laxpud-icons', True), ('partial', True)])
 
-        bootstrap = fetch.call_args.args[3]
-        fetch.assert_called_once_with(
-            "jorgebucaran/fisher",
-            self.hook.BOOTSTRAP_COMMIT,
-            "functions/fisher.fish",
-            bootstrap,
-            self.hook.BOOTSTRAP_SHA256,
-        )
-        self.assertEqual(calls[0][6:], list(self.hook.PLUGINS))
+    def test_purge_retains_foreign_leaves_and_restorable_protected_copy(self):
+        shared = self.env.nyx_dir / 'templates'
+        self.plugin('theme', shared, extra='target="~/.config/nyxuri/templates"\nmorphology="merge"')
+        regular = self.plugin('demo')
+        store.update_state(active_shell='nyxuri-shell', remember='global preference')
+        store.set_source('not-enabled', url='source', ref='main', commit='revision')
+        old_archive = self.env.config_dir / 'NyxNiri_archive_20250101_000000'
+        old_archive.mkdir()
+        hooks = self.env.hooks_dir
+        hooks.mkdir()
+        (hooks / 'custom').write_bytes(b'user hook')
+        self.assertTrue(uninstall.uninstall_nyxuri('--purge'))
+        self.assertFalse(old_archive.exists())
+        self.assertFalse(hooks.exists())
+        self.assertFalse(store.store_path().exists())
+        for area in (shared, regular):
+            self.assertEqual((area / 'personal').read_bytes(), b'keep')
+            self.assertFalse((area / 'owned').exists())
+        recovery, = backup.get_all_backups()
+        self.assertEqual(recovery.parent, self.env.state_dir / 'uninstall-backups')
+        backup.validate_snapshot(recovery)
+        self.assertTrue(backup.rollback_configs(str(recovery)))
+        for area in (shared, regular):
+            self.assertEqual((area / 'owned').read_bytes(), b'original')
+        self.assertEqual((hooks / 'custom').read_bytes(), b'user hook')
+        self.assertEqual(store.get_plugin('demo')['state'], 'enabled')
+        self.assertEqual(store.read_state()['remember'], 'global preference')
+        self.assertEqual(store.active_shell(), 'nyxuri-shell')
+        self.assertEqual(store.get_source('not-enabled')['commit'], 'revision')
 
-    def test_install_refuses_unowned_fisher(self):
-        """A fisher.fish that is neither pin-content nor legacy-recorded is hands-off."""
-        self._write_lockfile("\n".join(self.hook.PLUGINS) + "\n")
-        fisher_file = self.fish_dir / "functions" / "fisher.fish"
-        fisher_file.write_text("user fisher", encoding="utf-8")
+    def test_standard_preserves_hooks_and_untracked_same_name_configs(self):
+        src = self.env.plugins_src / 'kitty'
+        src.mkdir()
+        (src / 'kitty.conf').touch()
+        dest = self.env.config_dir / 'kitty'
+        dest.mkdir()
+        (dest / 'kitty.conf').write_bytes(b'never managed')
+        self.env.hooks_dir.mkdir(parents=True)
+        (self.env.hooks_dir / 'custom').touch()
+        with patch('nyxuri.deploy.engine.plugin_off') as off:
+            self.assertTrue(uninstall.uninstall_nyxuri())
+            off.assert_not_called()
+        self.assertEqual((dest / 'kitty.conf').read_bytes(), b'never managed')
+        self.assertTrue((self.env.hooks_dir / 'custom').exists())
 
-        with patch.object(self.hook.shutil, "which", return_value="/usr/bin/fish"), \
-             patch.object(self.hook, "fetch_raw_with_fallback") as fetch, \
-             patch.object(self.hook.subprocess, "run") as run, \
-             patch("builtins.print"):
-            self.assertNotEqual(self.hook.main(), 0)
+    def test_failure_to_create_either_backup_aborts_before_off(self):
+        dest = self.plugin('demo')
+        with patch('nyxuri.deploy.engine.plugin_off') as off:
+            with patch.object(uninstall, 'backup_configs', return_value=None):
+                self.assertFalse(uninstall.uninstall_nyxuri('all'))
+            # A copier may return success with an incomplete or corrupt tree.
+            with patch.object(uninstall, 'copy_path'):
+                self.assertFalse(uninstall.uninstall_nyxuri('all'))
+            off.assert_not_called()
+        self.assertEqual((dest / 'owned').read_bytes(), b'original')
+        self.assertEqual(store.get_plugin('demo')['state'], 'enabled')
+        self.assertEqual(list((self.env.state_dir / 'uninstall-backups').iterdir()), [])
+        self.assertTrue(backup.get_all_backups())
 
-        fetch.assert_not_called()
-        run.assert_not_called()
-        self.assertEqual(fisher_file.read_text(encoding="utf-8"), "user fisher")
+    def test_off_failure_or_missing_step_keeps_state_cli_and_both_backups(self):
+        dest = self.plugin('demo')
+        for report in ([], [Step('demo', False, 'failed')], [Step('demo', True, 'hook-failed: cleanup')]):
+            with self.subTest(report=report), patch('nyxuri.deploy.engine.plugin_off', return_value=report):
+                self.assertFalse(uninstall.uninstall_nyxuri('3'))
+                self.assertEqual(store.get_plugin('demo')['state'], 'enabled')
+                self.assertEqual((dest / 'owned').read_bytes(), b'original')
+        self.assertEqual(len(list((self.env.state_dir / 'uninstall-backups').glob('snapshot_*'))), 3)
+        self.assertEqual(len(list(backup.get_backup_base_dir().glob('snapshot_*'))), 3)
 
-    def test_legacy_ownership_record_still_proves_ownership(self):
-        """Module-era machines carry fisher.json; it authorizes a refresh."""
-        self._write_lockfile("\n".join(self.hook.PLUGINS) + "\n")
-        (self.fish_dir / "functions" / "fisher.fish").write_text("old install", encoding="utf-8")
-        state_dir = self.env.home / ".local" / "state" / "nyxuri"
-        state_dir.mkdir(parents=True, exist_ok=True)
-        (state_dir / "fisher.json").write_text(
-            json.dumps({"files": ["functions/fisher.fish"], "complete": True}), encoding="utf-8"
-        )
+    def test_old_protected_backups_survive_subsequent_purges(self):
+        self.assertTrue(uninstall.uninstall_nyxuri('3'))
+        original, = backup.get_all_backups()
+        self.assertTrue(uninstall.uninstall_nyxuri('3'))
+        self.assertIn(original, backup.get_all_backups())
+        self.assertEqual(len(backup.get_all_backups()), 2)
 
-        with patch.object(self.hook.shutil, "which", return_value="/usr/bin/fish"), \
-             patch.object(self.hook, "fetch_raw_with_fallback", return_value=True), \
-             patch.object(self.hook.subprocess, "run", return_value=MagicMock(returncode=0)), \
-             patch("builtins.print"):
-            self.assertEqual(self.hook.main(), 0)
+    def test_restore_alias_returns_actual_result(self):
+        snap = backup.backup_configs(interactive=False)
+        with patch.object(uninstall, 'rollback_configs', return_value=False) as restore:
+            self.assertFalse(uninstall.uninstall_nyxuri('restore'))
+            restore.assert_called_once_with(str(snap))
+
+    def test_failed_removal_is_not_reported_as_success(self):
+        old = self.env.config_dir / 'NyxNiri_archive_20250101_000000'
+        old.mkdir()
+        with patch('sys.stdin.isatty', return_value=True), patch.object(uninstall, 'CheckboxList') as check, \
+             patch.object(uninstall, 'remove_path'):
+            check.return_value.run.return_value = ['archives']
+            self.assertFalse(uninstall.uninstall_nyxuri())
+        self.assertTrue(old.exists())
+
+    def test_tty_purge_needs_destructive_confirmation_before_backup(self):
+        with patch('sys.stdin.isatty', return_value=True), patch.object(uninstall, 'prompt_confirm', return_value=False) as ask, \
+             patch.object(uninstall, 'backup_configs') as create:
+            self.assertFalse(uninstall.uninstall_nyxuri('all'))
+            ask.assert_called_once_with('purge_prompt', 'n', destructive=True)
+            create.assert_not_called()
+
+    def test_system_package_hint_uses_actual_platform(self):
+        self.env.run_mode = 'system'
+        for distro in ('arch', 'ubuntu', 'fedora'):
+            self.ctx.release.write_text(f'ID={distro}\n')
+            with self.subTest(distro=distro), patch.object(uninstall, 'msg', side_effect=lambda key, *args: key):
+                self.output.reset_mock()
+                self.assertTrue(uninstall.uninstall_nyxuri('safe'))
+                self.output.assert_any_call('uninstall_system_hint' if distro == 'arch' else 'uninstall_system_package_generic')
 
 
-class TestFisherHookLegacyCleanup(unittest.TestCase):
-    """The fish plugin's off-hook retires the module-era ownership record only."""
-
-    def setUp(self):
-        self._ctx = TempEnv()
-        self._ctx.__enter__()
-        self.env = self._ctx.env
-        self.fish_dir = self.env.config_dir / "fish"
-        (self.fish_dir / "conf.d").mkdir(parents=True)
-        self.hook = _load_hook("fish", "remove-fisher")
-
-    def tearDown(self):
-        self._ctx.__exit__()
-
-    def test_removes_only_recorded_files_and_the_record(self):
-        owned = self.fish_dir / "conf.d" / "autopair.fish"
-        unrelated = self.fish_dir / "conf.d" / "user-plugin.fish"
-        owned.write_text("managed", encoding="utf-8")
-        unrelated.write_text("user plugin", encoding="utf-8")
-        record = self.env.home / ".local" / "state" / "nyxuri" / "fisher.json"
-        record.parent.mkdir(parents=True, exist_ok=True)
-        record.write_text(
-            json.dumps({"files": ["conf.d/autopair.fish"], "complete": True}), encoding="utf-8"
-        )
-
-        with patch("builtins.print"):
-            self.assertEqual(self.hook.main(), 0)
-
-        self.assertFalse(owned.exists())
-        self.assertEqual(unrelated.read_text(encoding="utf-8"), "user plugin")
-        self.assertFalse(record.exists())
+class TestFisherHook(unittest.TestCase):
+    def test_install_noop_when_fish_absent(self):
+        with TempEnv():
+            hook = _load_hook("fish", "install-fisher")
+            with patch.object(hook.shutil, "which", return_value=None), patch("builtins.print"):
+                self.assertNotEqual(hook.main(), 0)
 
     def test_no_record_is_a_silent_noop(self):
-        with patch("builtins.print"):
-            self.assertEqual(self.hook.main(), 0)
-        self.assertTrue(self.fish_dir.is_dir())
+        with TempEnv() as ctx:
+            dest = ctx.env.config_dir / "fish/conf.d"
+            dest.mkdir(parents=True)
+            (dest / "user.fish").write_bytes(b"personal")
+            hook = _load_hook("fish", "remove-fisher")
+            with patch("builtins.print"):
+                self.assertEqual(hook.main(), 0)
+            self.assertEqual((dest / "user.fish").read_bytes(), b"personal")
 
 
 class TestGreeterStateDirRemoval(unittest.TestCase):

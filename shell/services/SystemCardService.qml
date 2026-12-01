@@ -5,6 +5,7 @@ import qs.services
 import qs.commons.i18n
 import "../commons/cards/SystemCardCatalog.js" as Catalog
 import "../commons/cards/SystemCardGeometry.js" as Geometry
+import "../commons/cards/SystemCardPlacement.js" as Placement
 import "../commons/cards/SystemCardState.js" as CardState
 import "../commons/cards/SystemCardGridLayout.js" as DrawerLayout
 
@@ -56,15 +57,15 @@ Singleton {
     }
 
     function isFreeLayoutMode(mode) {
-        return CardState.isFreeMode(mode);
+        return Placement.isFreeMode(mode);
     }
 
     function isScreenLayoutMode(mode) {
-        return CardState.isScreenLayoutMode(mode);
+        return Placement.isScreenLayoutMode(mode);
     }
 
     function isWallpaperLayoutMode(mode) {
-        return CardState.isWallpaperLayoutMode(mode);
+        return Placement.isWallpaperLayoutMode(mode);
     }
 
     function cardSize(cardId) {
@@ -166,7 +167,7 @@ Singleton {
     }
 
     function requestDesktopLayout() {
-        if (CardState.isAutomaticMode(root.globalDesktopLayoutMode))
+        if (Placement.isAutomaticMode(root.globalDesktopLayoutMode))
             root.desktopLayoutRequested();
     }
 

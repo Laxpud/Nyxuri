@@ -7,7 +7,9 @@ packages = ["fcitx5", "fcitx5-gtk", "fcitx5-qt", "fcitx5-configtool", "fcitx5-ri
 packages_aur = ["rime-ice-git"]
 label = "Fcitx5 Rime"
 category = "system"
-preserve = ["conf/classicui.conf", "profile"]
+# Fcitx owns this shared directory; seed missing defaults without adopting existing profiles.
+target = "fcitx5"
+morphology = "merge"
 post_install = "activate"
 post_remove = "deactivate"
 

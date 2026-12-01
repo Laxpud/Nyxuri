@@ -144,8 +144,8 @@ class TestRuntimePluginEngine(unittest.TestCase):
         with TempEnv() as ctx:
             self._staged(ctx)
             steps = engine.plugin_on("shell.bar", form="fancy")
-            self.assertTrue(steps[0].ok, str(steps))
-            self.assertEqual(store.get_plugin("shell.bar")["form"], "default")
+            self.assertFalse(steps[0].ok, str(steps))
+            self.assertIsNone(store.get_plugin("shell.bar"))
             self.assertFalse((ctx.home / ".config/nyxuri/forms/shell.bar").exists())
 
     def test_dependency_closure_spans_namespaces(self):
