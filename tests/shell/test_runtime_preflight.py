@@ -1,6 +1,7 @@
 """Exercise shell preflight at the wrapper and private probe process boundaries."""
 
 import os
+import runpy
 import signal
 import subprocess
 import unittest
@@ -8,7 +9,6 @@ from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
 from nyxuri.system import shell
-from shell.scripts.lib.nyxuri_paths import NyxuriPaths
 from tests.utils import TempEnv
 
 
@@ -120,6 +120,9 @@ class RuntimePreflightTests(unittest.TestCase):
         self.assertAlmostEqual(now, 10.2)
 
     def test_empty_xdg_and_shell_overrides_use_home_defaults(self):
+        # Discovery imports tests/shell as `shell`; load the script by its actual path.
+        helper = Path(__file__).resolve().parents[2] / "shell/scripts/lib/nyxuri_paths.py"
+        NyxuriPaths = runpy.run_path(str(helper))["NyxuriPaths"]
         empty = dict.fromkeys(("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
                                "NYXURI_SHELL_CONFIG_HOME", "NYXURI_SHELL_DATA_HOME", "NYXURI_SHELL_CACHE_HOME",
                                "NYXURI_SHELL_STATE_HOME", "NYXURI_SHELL_RUNTIME_HOME"), "")
