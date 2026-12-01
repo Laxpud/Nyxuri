@@ -13,6 +13,7 @@ import os
 import subprocess
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from nyxuri.system.env import get_env
 from nyxuri.state import store
@@ -79,7 +80,10 @@ class TestOrbitTranslatePipeline(unittest.TestCase):
             self.assertIsNone(store.get_plugin("orbit-translate"))
 
             # 3. Enable plugin
-            steps = engine.plugin_on("orbit-translate", install_packages=None)
+            packages = "python-gobject\ngtk3\ngtk-layer-shell\nwl-clipboard\n"
+            with patch("nyxuri.system.platform._query", return_value=subprocess.CompletedProcess([], 0, packages)) as query:
+                steps = engine.plugin_on("orbit-translate", install_packages=None)
+                self.assertEqual(query.call_args.args[0], ["pacman", "-Qq"])
             self.assertTrue(steps and all(s.ok for s in steps))
             rec = store.get_plugin("orbit-translate")
             self.assertIsNotNone(rec)

@@ -9,6 +9,7 @@ from textual.content import Content
 from textual.screen import Screen
 from textual.widgets import OptionList, Static
 
+from nyxuri.system.platform import resolve_requirements
 from nyxuri.system.i18n import msg
 from nyxuri.system.width import pad_display, truncate_display
 from nyxuri.tui.app import CANCEL, PointerList, Wordmark
@@ -60,7 +61,7 @@ def detail(uid: str, known_ids: Optional[set] = None) -> str:
             m = catalog.load_plugin(uid)
         except Exception:
             return uid
-        pkgs = (*m.packages_repo, *m.packages_aur, *m.packages_flatpak)
+        pkgs = resolve_requirements(m).description()
         if m.label and m.label != uid:
             bits.append(m.label)
         if m.requires_root or m.system_paths:

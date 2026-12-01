@@ -21,6 +21,7 @@ from nyxuri.deploy.deploy import (
     sync_gateway_scripts as _sync_gateway_scripts,
     wallpapers_pack_present,
 )
+from nyxuri.system.platform import current_platform, unsupported_platform_reason
 from nyxuri.system.pkg import get_missing_deps, install_selected_deps, plugin_package_installer
 from nyxuri.deploy import catalog, engine
 from nyxuri.system.i18n import msg
@@ -62,7 +63,8 @@ def _phase_preflight_check(
     if do_backup:
         print(msg("preflight_comp_backup"))
 
-    if needs_sudo:
+    # On other hosts the native package check must finish before any sudo prompt.
+    if needs_sudo and current_platform() == "arch":
         sys.stdout.write(msg("preflight_sudo_prompt") + "\n")
         sys.stdout.flush()
         if not ask.owns_tty():
@@ -146,9 +148,8 @@ def _carried_groups(items: List[str], policy: Optional[CarryPolicy]) -> Dict[str
 
 def install_configs_workflow(mode: str = "full") -> bool:
     """Full execution pipeline for dotfiles, dependencies, wallpapers, and hooks."""
-    if mode == "full" and not shutil.which("pacman"):
-        print(msg("distro_unsupported"))
-        print(msg("distro_unsupported_hint"))
+    if mode == "full" and current_platform() == "unsupported":
+        print(msg("distro_unsupported", unsupported_platform_reason()), file=sys.stderr)
         return False
     if sys.stdin.isatty():
         chosen_dict = run_master_component_menu(is_update=False, mode=mode)

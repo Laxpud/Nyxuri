@@ -215,10 +215,14 @@ def _switch_on(s: Session, uid: str) -> None:
     from nyxuri.deploy import catalog, engine
     from nyxuri.state import store
     from nyxuri.system.pkg import plugin_package_installer
+    from nyxuri.system.platform import supply_blocked
 
     enabled = {u for u, r in store.all_plugins().items() if r.get("state") == "enabled"}
     incoming = [u for u in engine.plan_on(uid) if u not in enabled]
     missing = [p for u in incoming for p in engine.missing_packages(catalog.load_plugin(u))]
+    if supply_blocked(missing):
+        s.run_task(msg("tui_step_on", uid), lambda task: task.post_result("fail", ", ".join(missing)), hold_on_output=True)
+        return
     if missing:
         body = [msg("tui_on_packages", " ".join(missing))]
         if len(incoming) > 1:
@@ -592,17 +596,17 @@ def pending_upgrade(s: Session, flag: str) -> None:
 
 def deps(s: Session) -> None:
     from nyxuri.system.ask import CheckboxEntry, CheckboxList
-    from nyxuri.system.env import CORE_DEPS
     from nyxuri.system.pkg import check_all_deps, install_selected_deps
+    from nyxuri.system.platform import core_requirements
     from nyxuri.system.width import pad_display
 
     status_map = s.loading(msg("tui_loading_deps"), check_all_deps)
     entries = []
-    for dep in CORE_DEPS:
-        is_inst = status_map[dep]
+    manual = core_requirements().manual
+    for dep, is_inst in status_map.items():
         status_tag = msg("installed") if is_inst else msg("missing")
-        label = f"{pad_display(dep, 24)} {status_tag}"
-        entries.append(CheckboxEntry(key=dep, label=label, checked=not is_inst))
+        label = f"{pad_display(dep, 24)} {status_tag}" + (" (manual)" if dep in manual else "")
+        entries.append(CheckboxEntry(key=dep, label=label, checked=not is_inst and dep not in manual))
 
     chk = CheckboxList("dep_menu_title", entries, hint_key="dep_menu_hint")
     chosen = s.backend.checklist(chk, False)
@@ -638,6 +642,7 @@ def _captured(fn, *args) -> tuple[int, List[str], List[str]]:
 
 def _pkg_search(s: Session) -> None:
     from nyxuri.system import pkg
+    from nyxuri.system.platform import current_platform
 
     query = s.text(msg("tui_pkg_search_prompt"), allow_empty=False)
     if not query:
@@ -645,7 +650,9 @@ def _pkg_search(s: Session) -> None:
 
     def _search_both():
         _, repo_lines, _ = _captured(pkg.search, f"repo {query}")
-        aur_rc, aur_lines, aur_err = _captured(pkg.search, f"aur {query}")
+        aur_rc, aur_lines, aur_err = (0, [], [])
+        if current_platform() == "arch":
+            aur_rc, aur_lines, aur_err = _captured(pkg.search, f"aur {query}")
         found = []
         for source, lines in (("repo", repo_lines), ("aur", aur_lines)):
             for line in lines:

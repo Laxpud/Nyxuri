@@ -10,7 +10,8 @@ from functools import cached_property
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from nyxuri.system.env import AUR_DEPS, CORE_DEPS, log_msg, timed_run
+from nyxuri.system.env import CORE_DEPS, timed_run
+from nyxuri.system import platform as hosts
 from nyxuri.system.i18n import msg
 from nyxuri.system.ask import CheckboxEntry, CheckboxList, prompt_confirm, run_command
 from nyxuri.system.width import pad_display
@@ -47,6 +48,8 @@ def _is_cachyos() -> bool:
 
 
 def aur_helper() -> str | None:
+    if hosts.current_platform() != "arch":
+        return None
     candidates = ("shelly", "paru", "yay") if _is_cachyos() else ("paru", "yay", "shelly")
     for name in candidates:
         if shutil.which(name) and run([name, "--version"], capture=True, timeout=10).returncode == 0:
@@ -55,19 +58,58 @@ def aur_helper() -> str | None:
 
 
 def preferred_manager() -> str:
-    return aur_helper() or "pacman"
+    platform = hosts.current_platform()
+    if platform == "arch":
+        return aur_helper() or "pacman"
+    if platform == "fedora":
+        return hosts.dnf_command()
+    return "apt" if platform == "ubuntu" else "unsupported"
+
+
+_MANAGERS = {"arch": {"pacman", "shelly", "yay", "paru"}, "ubuntu": {"apt"}, "fedora": {"dnf", "dnf5"}}
+_APT_NAME = r"[a-z0-9][a-z0-9+.-]*(?::[a-z0-9][a-z0-9-]*)?"
+_SOURCE_ROW = re.compile(r"^\s*-?\d+\s+[A-Za-z][A-Za-z0-9+.-]*:")
+_VERSION_ROW = re.compile(r"\s*(?:\*{3}\s+)?(\S+)\s+-?\d+(?:\s+\(phased \d+%\))?\s*")
+
+
+def _validate_operands(packages, manager, action):
+    pattern = r"[A-Za-z0-9][A-Za-z0-9@._+-]*"
+    if manager == "apt":
+        pattern = _APT_NAME + (r"(?:=[A-Za-z0-9.+:~-]+)?" if action == "install" else "")
+    elif manager in ("dnf", "dnf5"):
+        pattern = r"[A-Za-z0-9][A-Za-z0-9._+-]*"
+    for name in packages:
+        if not isinstance(name, str) or not re.fullmatch(pattern, name):
+            raise ValueError(f"Invalid package operand: {name!r}")
+        # APT interprets a trailing sign as an instruction to reverse the action.
+        if manager == "apt" and name.endswith(("+", "-")):
+            raise ValueError(f"Ambiguous APT operand: {name!r}")
 
 
 def command(action: str, packages=(), *, source: str = "repo", automatic: bool = False,
             manager: str | None = None) -> list[str]:
-    """Build backend arguments; no process or filesystem changes occur here."""
-    if isinstance(packages, str):
-        packages = [packages]
+    """Validate the operation before passing any operands to the host manager."""
+    packages = [packages] if isinstance(packages, str) else list(packages)
     if action not in ("install", "remove", "upgrade") or source not in ("repo", "aur"):
         raise ValueError("Unsupported package operation")
     manager = manager or preferred_manager()
-    if manager not in ("paru", "yay", "shelly", "pacman"):
-        raise ValueError("Unsupported package manager")
+    if manager not in _MANAGERS.get(hosts.current_platform(), ()):
+        raise ValueError("Unsupported package manager for this distribution")
+    _validate_operands(packages, manager, action)
+    if manager in ("apt", "dnf", "dnf5"):
+        if source == "aur":
+            raise ValueError("AUR packages require Arch")
+        if action == "upgrade" and packages:
+            raise ValueError("Upgrade does not accept package names")
+        argv = ["sudo", "apt-get" if manager == "apt" else manager]
+        if manager != "apt" and action == "remove":
+            argv.append("--setopt=clean_requirements_on_remove=False")
+        argv.append(action)
+        if automatic:
+            argv.append("-y")
+        if action != "upgrade":
+            argv.extend(["--", *packages])
+        return argv
     if source == "aur" and manager == "pacman":
         raise ValueError("AUR requires paru, yay or shelly")
     if manager == "shelly":
@@ -87,22 +129,116 @@ def command(action: str, packages=(), *, source: str = "repo", automatic: bool =
     return argv
 
 
-def install(packages, *, source="repo", manager=None, automatic=True) -> bool:
-    if isinstance(packages, str):
-        packages = [packages]
-    if not packages:
-        return True
-    try:
-        argv = command("install", list(dict.fromkeys(packages)), source=source,
-                       manager=manager, automatic=automatic)
-    except ValueError:
+def _apt_candidate(policy, requested):
+    match = re.search(r"^\s*Candidate:\s+(\S+)", policy, re.MULTILINE)
+    if not match or match[1] == "(none)":
         return False
-    return run(argv).returncode == 0
+    wanted = requested or match[1]
+    in_version = False
+    for line in policy.splitlines():
+        version = _VERSION_ROW.fullmatch(line)
+        if version:
+            in_version = version[1] == wanted
+        elif in_version and _SOURCE_ROW.match(line):
+            return True
+    return False
+
+
+def _repo_query(argv):
+    result = run(argv, capture=True, timeout=QUERY_TIMEOUT)
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or f"Repository query failed: {argv[0]}")
+    return result
+
+
+def available_packages(packages, *, manager=None) -> set[str]:
+    """Return source-backed matches; an unusable index is not an empty result."""
+    manager = manager or preferred_manager()
+    names = [packages] if isinstance(packages, str) else list(packages)
+    _validate_operands(names, manager, "install")
+    if not names:
+        return set()
+    if manager == "apt":
+        policy = _repo_query(["apt-cache", "policy"]).stdout
+        if not any(_SOURCE_ROW.match(line) for line in policy.splitlines()):
+            raise RuntimeError("No configured APT package indexes; refresh your indexes and retry.")
+        matches = set()
+        for name in names:
+            package, _, version = name.partition("=")
+            policy = _repo_query(["apt-cache", "policy", "--", package]).stdout
+            if _apt_candidate(policy, version):
+                matches.add(name)
+        return matches
+    if manager in ("dnf", "dnf5"):
+        result = _repo_query([manager, "--cacheonly", "repoquery", "--available", "--queryformat", "%{name}\\n", *names])
+        # Some versions skip an unusable repository and still exit successfully.
+        diagnostics = (result.stderr or "") + "\n" + result.stdout
+        if re.search(r"error:|(?:ignor(?:ing|ed)|skipping) repositor|failed to|no (?:enabled |available )?repositor|no cache", diagnostics, re.I):
+            raise RuntimeError(diagnostics.strip())
+        return set(result.stdout.split()) & set(names)
+    if manager in _MANAGERS["arch"]:
+        return set(_repo_query(["pacman", "-Slq"]).stdout.split()) & set(names)
+    raise ValueError(hosts.unsupported_platform_reason())
+
+
+def _rpm_installed(name):
+    result = run(["rpm", "-q", "--", name], capture=True, timeout=QUERY_TIMEOUT)
+    if result.returncode not in (0, 1):
+        raise RuntimeError(result.stderr or "Could not query the RPM database")
+    return result.returncode == 0
+
+
+def _change(action, packages=(), *, source="repo", manager=None, automatic=True) -> int:
+    manager = manager or preferred_manager()
+    try:
+        names = [packages] if isinstance(packages, str) else list(packages)
+        # Validate the entire batch before the first database query or sudo call.
+        names = list(dict.fromkeys(names))
+        argv = command(action, names, source=source, manager=manager, automatic=automatic)
+        if action != "upgrade" and not names:
+            return 0
+        if action == "install" and manager in ("apt", "dnf", "dnf5"):
+            platform = "ubuntu" if manager == "apt" else "fedora"
+            if platform == "fedora":
+                needed = [n for n in names if not _rpm_installed(n)]
+                if "ffmpeg-free" in needed and (shutil.which("ffmpeg") or _rpm_installed("ffmpeg")):
+                    needed.remove("ffmpeg-free")
+            else:
+                installed = hosts.installed_package_names(platform)
+                needed = [n for n in names if n not in installed or "=" in n]
+            if not needed:
+                return 0
+            unavailable = set(needed) - available_packages(needed, manager=manager)
+            if unavailable:
+                raise ValueError("Not available from configured repositories: " + ", ".join(sorted(unavailable)))
+            argv = [*argv[:argv.index("--") + 1], *needed]
+    except (TypeError, ValueError, RuntimeError) as error:
+        print(str(error), file=sys.stderr)
+        return 1
+    return run(argv).returncode
+
+
+def install(packages, *, source="repo", manager=None, automatic=True) -> bool:
+    if not packages and source == "repo":
+        return True
+    return _change("install", packages, source=source, manager=manager, automatic=automatic) == 0
+
+
+def remove(packages, *, source="repo", manager=None, automatic=True) -> bool:
+    return _change("remove", packages, source=source, manager=manager, automatic=automatic) == 0
+
+
+def upgrade(*, manager=None, automatic=True) -> bool:
+    return _change("upgrade", manager=manager, automatic=automatic) == 0
 
 
 def install_flatpaks(app_ids) -> bool:
     if not app_ids:
         return True
+    if any(not isinstance(app, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+){2,}", app)
+           for app in app_ids):
+        print("Invalid Flatpak application ID", file=sys.stderr)
+        return False
     if not shutil.which("flatpak"):
         return False
     remote = run(["flatpak", "remote-add", "--system", "--if-not-exists", "flathub", FLATHUB_REMOTE_URL])
@@ -115,6 +251,9 @@ def install_flatpaks(app_ids) -> bool:
 # --- Dependency Detection Probe ---
 
 class DependencyProbe:
+    def __init__(self, platform=None):
+        self.platform = platform or hosts.current_platform()
+
     def _query(self, executable, args, timeout):
         if not shutil.which(executable):
             return ""
@@ -124,7 +263,7 @@ class DependencyProbe:
 
     @cached_property
     def packages(self):
-        return set(self._query("pacman", ["-Qq"], 30).split())
+        return hosts.installed_package_names(self.platform)
 
     @cached_property
     def fonts(self):
@@ -137,6 +276,10 @@ class DependencyProbe:
     def installed(self, name: str) -> bool:
         if name in self.packages:
             return True
+        if self.platform != "arch":
+            return self.platform == "fedora" and name == "ffmpeg-free" and (
+                "ffmpeg" in self.packages or bool(shutil.which("ffmpeg"))
+            )
         if name == "inotify-tools":
             return shutil.which("inotifywait") is not None
         if name in ("python-gobject", "gtk-layer-shell"):
@@ -149,6 +292,18 @@ class DependencyProbe:
             return bool(re.search(patterns[name], self.fonts))
         return shutil.which(name) is not None
 
+    def missing(self, requirements):
+        if not requirements.supported:
+            return ["unsupported: " + requirements.reason]
+        if self.platform == "fedora" and "niri" in requirements.packages_repo:
+            problem = hosts.niri_version_problem()
+            if problem:
+                return ["unsupported: " + problem]
+        missing = [name for name in (*requirements.packages_repo, *requirements.packages_aur) if not self.installed(name)]
+        missing.extend(name for name in requirements.packages_flatpak if name not in self.flatpaks)
+        missing.extend("manual: " + name for name in requirements.manual if not hosts.manual_resource_installed(name))
+        return missing
+
 
 def is_dep_installed(cmd: str) -> bool:
     return DependencyProbe().installed(cmd)
@@ -156,7 +311,12 @@ def is_dep_installed(cmd: str) -> bool:
 
 def check_all_deps() -> Dict[str, bool]:
     probe = DependencyProbe()
-    return {dep: probe.installed(dep) for dep in CORE_DEPS}
+    requirements = hosts.core_requirements(probe.platform)
+    if not requirements.supported:
+        return {requirements.description()[0]: False}
+    names = CORE_DEPS if probe.platform == "arch" else requirements.packages_repo
+    return {**{name: probe.installed(name) for name in names},
+            **{name: hosts.manual_resource_installed(name) for name in requirements.manual}}
 
 
 def get_missing_deps() -> List[str]:
@@ -169,6 +329,8 @@ def aur_helper_usable() -> Optional[str]:
 
 def ensure_aur_helper() -> Optional[str]:
     """Bootstrap an AUR helper from official repositories only."""
+    if hosts.current_platform() != "arch":
+        return None
     helper = aur_helper_usable()
     if helper:
         return helper
@@ -201,7 +363,7 @@ def ensure_aur_helper() -> Optional[str]:
 
 def check_mpvpaper_leak() -> None:
     """Check mpvpaper version for the OpenGL memory leak bug (< 1.9) and offer upgrade."""
-    if not shutil.which("pacman"):
+    if hosts.current_platform() != "arch" or not shutil.which("pacman"):
         return
     res_git = run(["pacman", "-Qi", "mpvpaper-git"], capture=True, timeout=QUERY_TIMEOUT)
     if res_git.returncode == 0:
@@ -257,17 +419,19 @@ def check_mpvpaper_leak() -> None:
 
 def plugin_package_installer(plugin_id: str, missing: List[str]) -> bool:
     """Installer injected into the engine by every surface (CLI/TUI)."""
-    repo = missing
-    aur: List[str] = []
-    flat: List[str] = []
-    try:
-        from nyxuri.deploy.catalog import load_plugin
-        manifest = load_plugin(plugin_id)
-        repo = [p for p in missing if p in manifest.packages_repo]
-        aur = [p for p in missing if p in manifest.packages_aur]
-        flat = [p for p in missing if p in manifest.packages_flatpak]
-    except Exception:
-        pass
+    from nyxuri.deploy.catalog import load_plugin
+
+    requirements = hosts.resolve_requirements(load_plugin(plugin_id))
+    if not requirements.supported:
+        print(requirements.reason, file=sys.stderr)
+        return False
+    repo = [p for p in missing if p in requirements.packages_repo]
+    aur = [p for p in missing if p in requirements.packages_aur]
+    flat = [p for p in missing if p in requirements.packages_flatpak]
+    blocked = [p for p in missing if p not in (*repo, *aur, *flat)]
+    if blocked:
+        print(", ".join(blocked), file=sys.stderr)
+        return False
     if flat:
         repo = repo + ["flatpak"]
     ok = install(repo) if repo else True
@@ -277,14 +441,20 @@ def plugin_package_installer(plugin_id: str, missing: List[str]) -> bool:
             print(msg("aur_skip", ", ".join(aur)), file=sys.stderr)
             return False
         ok = install(aur, source="aur", manager=helper) and ok
-    if flat:
-        ok = install_flatpaks(flat) and ok
+    if flat and ok:
+        ok = install_flatpaks(flat)
     return bool(ok)
 
 
 def install_selected_deps(selected_deps: List[str]) -> bool:
-    repo_pkgs = [name for name in selected_deps if name not in AUR_DEPS]
-    aur_pkgs = [name for name in selected_deps if name in AUR_DEPS]
+    requirements = hosts.core_requirements()
+    declared = (*requirements.packages_repo, *requirements.packages_aur, *requirements.manual)
+    blocked = [name for name in selected_deps if name not in declared]
+    if blocked:
+        print(", ".join(blocked), file=sys.stderr)
+        return False
+    repo_pkgs = [name for name in selected_deps if name in requirements.packages_repo]
+    aur_pkgs = [name for name in selected_deps if name in requirements.packages_aur]
     ok = install(repo_pkgs)
     if aur_pkgs:
         helper = ensure_aur_helper()
@@ -306,11 +476,11 @@ def run_dep_menu_loop() -> bool:
 
     status_map = check_all_deps()
     entries = []
-    for dep in CORE_DEPS:
-        is_inst = status_map[dep]
+    manual = hosts.core_requirements().manual
+    for dep, is_inst in status_map.items():
         status_tag = msg("installed") if is_inst else msg("missing")
-        label = f"{pad_display(dep, 24)} {status_tag}"
-        entries.append(CheckboxEntry(key=dep, label=label, checked=not is_inst))
+        label = f"{pad_display(dep, 24)} {status_tag}" + (" (manual)" if dep in manual else "")
+        entries.append(CheckboxEntry(key=dep, label=label, checked=not is_inst and dep not in manual))
 
     chk = CheckboxList("dep_menu_title", entries, hint_key="dep_menu_hint")
     chosen = chk.run()
@@ -363,13 +533,19 @@ def search(query: str) -> int:
     parts = query.strip().split(maxsplit=1)
     source = parts[0] if parts and parts[0] in ("aur", "pac", "repo") else "repo"
     keyword = (parts[1] if len(parts) > 1 else "") if parts and parts[0] in ("aur", "pac", "repo") else query.strip()
+    platform = hosts.current_platform()
+    if platform == "arch" and source == "aur" and not keyword:
+        return 0
+    manager = "pacman" if platform == "arch" and source == "repo" else preferred_manager()
+    if manager == "unsupported":
+        print(hosts.unsupported_platform_reason(), file=sys.stderr)
+        return 1
     if source == "aur":
-        if not keyword:
-            return 0
-        manager = preferred_manager()
-        if manager == "pacman":
+        if manager not in ("paru", "yay", "shelly"):
             print("AUR search requires paru, yay or shelly", file=sys.stderr)
             return 1
+        if not keyword:
+            return 0
         argv = ([manager, "search", "aur", "--json", "--", keyword] if manager == "shelly"
                 else [manager, "-Ssq", "--aur", "--", keyword])
         result = run(argv, capture=True, timeout=QUERY_TIMEOUT)
@@ -390,6 +566,22 @@ def search(query: str) -> int:
         else:
             names = result.stdout.splitlines()
         tag = "AUR"
+    elif manager == "apt":
+        result = run(["apt-cache", "search", "--names-only", "--", keyword], capture=True, timeout=QUERY_TIMEOUT)
+        if result.returncode:
+            return _print_result(result)
+        names = [line.split()[0] for line in result.stdout.splitlines() if line.strip()]
+        tag = "APT"
+    elif manager in ("dnf", "dnf5"):
+        if not keyword:
+            return 0
+        result = run([manager, "--cacheonly", "search", "--", keyword], capture=True, timeout=QUERY_TIMEOUT)
+        if result.returncode:
+            return _print_result(result)
+        # DNF prints match headings and descriptions alongside name.arch rows.
+        rows = re.finditer(r"^\s*([\w.+-]+)\.(?:noarch|[a-z0-9_]+)(?=[:\s]|$)", result.stdout, re.M)
+        names = [match[1] for match in rows]
+        tag = "DNF"
     else:
         result = run(["pacman", "-Slq"], capture=True, timeout=QUERY_TIMEOUT)
         if result.returncode:
@@ -401,6 +593,38 @@ def search(query: str) -> int:
     return 0
 
 
+def info(name: str, *, manager=None) -> int:
+    manager = manager or preferred_manager()
+    try:
+        _validate_operands([name], manager, "info")
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    if manager == "apt":
+        result = run(["apt-cache", "show", "--", name], capture=True, timeout=QUERY_TIMEOUT)
+        if result.returncode:
+            result = run(["dpkg-query", "-s", "--", name], capture=True, timeout=QUERY_TIMEOUT)
+        return _print_result(result)
+    if manager in ("dnf", "dnf5"):
+        result = run(["rpm", "-qi", "--", name], capture=True, timeout=QUERY_TIMEOUT)
+        if result.returncode:
+            result = run([manager, "--cacheonly", "info", "--", name], capture=True, timeout=QUERY_TIMEOUT)
+        return _print_result(result)
+    if manager == "unsupported":
+        return 1
+    local = run(["pacman", "-Si", "--", name], capture=True, timeout=QUERY_TIMEOUT)
+    if local.returncode == 0:
+        return _print_result(local)
+    installed = run(["pacman", "-Qi", "--", name], capture=True, timeout=QUERY_TIMEOUT)
+    if installed.returncode == 0:
+        return _print_result(installed)
+    if manager == "pacman":
+        return _print_result(local)
+    argv = (["shelly", "search", "aur", "--detail", name] if manager == "shelly"
+            else [manager, "-Si", "--", name])
+    return _print_result(run(argv, capture=True, timeout=QUERY_TIMEOUT))
+
+
 def main(args: list[str]) -> int:
     if not args or args[0] not in ("install", "upgrade", "remove", "search", "info", "installed"):
         print("pkg: expected install, upgrade, remove, search, info or installed", file=sys.stderr)
@@ -408,28 +632,31 @@ def main(args: list[str]) -> int:
     action, *operands = args
     if action == "search":
         return search(" ".join(operands))
+    manager = "pacman" if action == "installed" and hosts.current_platform() == "arch" else preferred_manager()
+    if manager == "unsupported":
+        print(hosts.unsupported_platform_reason(), file=sys.stderr)
+        return 1
     if action == "installed":
+        if manager in ("apt", "dnf", "dnf5"):
+            for name in sorted(hosts.installed_package_names("ubuntu" if manager == "apt" else "fedora")):
+                if all(word.casefold() in name.casefold() for word in operands):
+                    print(name)
+            return 0
         result = run(["pacman", "-Qq"], capture=True, timeout=QUERY_TIMEOUT)
         if result.returncode == 0 and operands:
             result.stdout = "".join(name + "\n" for name in result.stdout.splitlines()
                                     if all(word.casefold() in name.casefold() for word in operands))
         return _print_result(result)
-    manager = preferred_manager()
     if action == "info":
-        if len(operands) != 1 or operands[0].startswith("-"):
+        return info(operands[0], manager=manager) if len(operands) == 1 else 2
+    if manager in ("apt", "dnf", "dnf5"):
+        if action != "upgrade" and not operands:
             return 2
-        name = operands[0]
-        local = run(["pacman", "-Si", "--", name], capture=True, timeout=QUERY_TIMEOUT)
-        if local.returncode == 0:
-            return _print_result(local)
-        installed = run(["pacman", "-Qi", "--", name], capture=True, timeout=QUERY_TIMEOUT)
-        if installed.returncode == 0:
-            return _print_result(installed)
-        if manager == "pacman":
-            return _print_result(local)
-        argv = (["shelly", "search", "aur", "--detail", name] if manager == "shelly"
-                else [manager, "-Si", "--", name])
-        return _print_result(run(argv, capture=True, timeout=QUERY_TIMEOUT))
+        if any(p.startswith("aur/") for p in operands):
+            print("AUR packages require Arch", file=sys.stderr)
+            return 1
+        names = [p.removeprefix("repo/") for p in operands]
+        return _change(action, names, manager=manager, automatic=False)
     if action in ("install", "remove") and (not operands or any(p.startswith("-") for p in operands)):
         return 2
     if action != "install":
@@ -441,7 +668,7 @@ def main(args: list[str]) -> int:
             if groups is None:
                 return 2
             return _run_groups("remove", groups, manager)
-        return run(command(action, operands, manager=manager)).returncode
+        return _change(action, operands, manager=manager, automatic=False)
 
     repo = run(["pacman", "-Slq"], capture=True, timeout=QUERY_TIMEOUT)
     if repo.returncode:

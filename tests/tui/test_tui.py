@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from nyxuri.tui import runtime_problem
 from tests.utils import TempEnv
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -65,6 +66,36 @@ class TestTextualIsolation(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+class TestRuntimeGuard(unittest.TestCase):
+    def test_probes_theme_content_and_compact_without_starting_app(self):
+        from types import ModuleType
+        from nyxuri.tui import runtime_problem
+
+        with TempEnv(), patch.dict(sys.modules, {"textual": None}):
+            self.assertTrue(runtime_problem())
+            fake = {name: ModuleType(name) for name in ("textual", "textual.content", "textual.theme", "textual.widgets")}
+            fake["textual.content"].Content = object
+            fake["textual.theme"].BUILTIN_THEMES = {"textual-ansi": object()}
+            fake["textual.widgets"].OptionList = lambda: None
+            with patch.dict(sys.modules, fake):
+                self.assertIn("compact", runtime_problem())
+                fake["textual.widgets"].OptionList = lambda compact=False: None
+                self.assertEqual(runtime_problem(), "")
+                fake["textual.theme"].BUILTIN_THEMES.clear()
+                self.assertIn("theme", runtime_problem())
+
+    def test_incompatible_runtime_hands_off_before_locking(self):
+        from nyxuri.tui.__main__ import _main
+
+        with TempEnv(), patch("sys.stdin.isatty", return_value=True), patch("sys.stdout.isatty", return_value=True), \
+             patch("nyxuri.tui.runtime_problem", return_value="missing compact"), patch("nyxuri.cli.main") as line, \
+             patch("nyxuri.system.env.acquire_lock") as lock, patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.assertEqual(_main(), 0)
+            self.assertIn("missing compact", err.getvalue())
+            line.assert_called_once_with()
+            lock.assert_not_called()
+
+
 class TestRecordColumn(unittest.TestCase):
     def test_column_matches_textual_centering(self):
         from nyxuri.tui.record import column
@@ -93,6 +124,10 @@ class TestRecordColumn(unittest.TestCase):
         self.assertEqual(sanitize_line("  [·] niri: already enabled"), "  · niri: already enabled")
 
 
+requires_textual = unittest.skipIf(bool(problem := runtime_problem()), f"Optional Textual runtime unavailable: {problem}")
+
+
+@requires_textual
 class TestPilot(unittest.TestCase):
     def setUp(self):
         self.env = TempEnv()
@@ -347,6 +382,7 @@ class TestPilot(unittest.TestCase):
         asyncio.run(drive())
 
 
+@requires_textual
 class TestBackend(unittest.TestCase):
     """The Textual answer to the ask seam: modals, suspend, and streamed tail."""
 
@@ -456,6 +492,7 @@ class TestBackend(unittest.TestCase):
         self.assertTrue(kwargs["capture_output"])
 
 
+@requires_textual
 class TestFlow(unittest.TestCase):
     def setUp(self):
         self.env = TempEnv()

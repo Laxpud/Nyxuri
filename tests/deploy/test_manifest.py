@@ -50,6 +50,19 @@ class TestManifestDefaults(unittest.TestCase):
         d.mkdir(parents=True, exist_ok=True)
         return d
 
+    def test_platform_tables_use_closed_typed_fields(self):
+        plugin = self._mkdir("sample")
+        path = plugin / "manifest.toml"
+        for body in ('platforms = []', '[platforms.arch]', 'platforms.ubuntu = []',
+                     'platforms.ubuntu.packages = "fish"', 'platforms.fedora.manual = [1]',
+                     'platforms.fedora.packages_flatpak = false', 'platforms.ubuntu.supported = "yes"',
+                     'platforms.fedora.reason = []', 'platforms.fedora.packages_aur = []'):
+            path.write_text(_newform("sample", body))
+            with self.subTest(body=body), self.assertRaisesRegex(ValueError, "platform"):
+                manifest.load_manifest(plugin)
+        path.write_text(_newform("sample", 'platforms.ubuntu.packages = []\nplatforms.fedora.supported = false'))
+        self.assertEqual(manifest.load_manifest(plugin).platforms, {"ubuntu": {"packages": []}, "fedora": {"supported": False}})
+
     def test_dir_unit_no_manifest_full_defaults(self):
         kitty = self._mkdir("kitty")
         (kitty / "kitty.conf").write_text("# conf")

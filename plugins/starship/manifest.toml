@@ -5,3 +5,10 @@ schemaVersion = 1
 id = "starship"
 kinds = ["config"]
 target = "starship.toml"
+
+[platforms.ubuntu]
+packages = ["starship"]
+
+[platforms.fedora]
+packages = []
+manual = ["starship"]

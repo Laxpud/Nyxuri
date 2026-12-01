@@ -10,3 +10,11 @@ category = "system"
 preserve = ["conf/classicui.conf", "profile"]
 post_install = "activate"
 post_remove = "deactivate"
+
+[platforms.ubuntu]
+packages = ["fcitx5", "fcitx5-frontend-gtk3", "fcitx5-frontend-gtk4", "fcitx5-frontend-qt5", "fcitx5-frontend-qt6", "fcitx5-config-qt", "fcitx5-rime"]
+manual = ["rime-ice"]
+
+[platforms.fedora]
+packages = ["fcitx5", "fcitx5-gtk3", "fcitx5-gtk4", "fcitx5-qt5", "fcitx5-qt6", "fcitx5-configtool", "fcitx5-rime", "librime-tools", "librime-lua"]
+manual = ["rime-ice"]

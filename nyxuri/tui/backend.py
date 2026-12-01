@@ -25,7 +25,7 @@ from nyxuri.tui.app import (
 )
 from nyxuri.tui.record import Record
 
-UNATTENDED = ("--noconfirm", "--no-confirm", "--noninteractive")
+UNATTENDED = ("--noconfirm", "--no-confirm", "--noninteractive", "-y")
 NEEDS_SUDO = ("sudo", "paru", "yay", "shelly")
 
 

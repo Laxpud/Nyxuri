@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from nyxuri.system.env import Colors, get_env_var, Environment, get_env
+from nyxuri.system.platform import resolve_requirements
 from nyxuri.system.i18n import msg, text
 from nyxuri.system.ask import CheckboxEntry, MenuItem
 from nyxuri.system.steps import describe_steps
@@ -1336,7 +1337,7 @@ class PluginWorkshop:
                 lines.append((msg("cli_detail_label"), truncate_display(m.label, width)))
             if m.category:
                 lines.append((msg("cli_detail_category"), m.category))
-            pkgs = (*m.packages_repo, *m.packages_aur, *m.packages_flatpak)
+            pkgs = resolve_requirements(m).description()
             if pkgs:
                 lines.append((msg("cli_detail_packages"), truncate_display(", ".join(pkgs), width)))
             if m.dependencies:

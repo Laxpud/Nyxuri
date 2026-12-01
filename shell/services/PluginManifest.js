@@ -480,6 +480,8 @@ function validate(raw, expectedId, sourceDir) {
                      + expectedId + "' at " + sourceDir);
         return null;
     }
+    // Platform supply is validated and consumed by the deployment engine.
+    // The Shell projects only the presentation fields of the same manifest.
     var kinds = _validateKinds(raw.kinds, warn);
     if (!kinds)
         return null;

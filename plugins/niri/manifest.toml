@@ -33,3 +33,9 @@ target = "layout.kdl"
 source_dir = "layout"
 default = "default"
 
+[platforms.ubuntu]
+packages = ["niri"]
+
+[platforms.fedora]
+packages = ["niri"]
+reason = "Requires updated niri >= 26.04 on Fedora 42/43; Fedora 41 ships 25.08."

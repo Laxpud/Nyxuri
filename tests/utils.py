@@ -56,6 +56,12 @@ class TempEnv:
         )
         self._theme_run_patcher.start()
 
+        # Existing package fixtures model Arch; never select a manager from the test host.
+        self.release = home / "os-release"
+        self.release.write_text("ID=arch\n", encoding="utf-8")
+        self._release_patch = patch("nyxuri.system.platform._OS_RELEASE", self.release)
+        self._release_patch.start()
+
         # Reset cached Environment so next get_env() picks up new HOME
         core._ENV = None
         # Reset module-level caches that leak across tests (isolation, §9).
@@ -80,6 +86,7 @@ class TempEnv:
         return self
 
     def __exit__(self, *exc):
+        self._release_patch.stop()
         if self._theme_run_patcher:
             self._theme_run_patcher.stop()
         # Restore environment variables

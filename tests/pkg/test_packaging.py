@@ -65,6 +65,12 @@ class TestGenDeps(unittest.TestCase):
         self.assertEqual(labels["python-cairo"], "noctalia")
         self.assertEqual(labels["xdg-desktop-portal"], "XDG Portals")
 
+    def test_native_platform_overrides_never_enter_arch_package_metadata(self):
+        self.assertTrue({"python3-gi-cairo", "ffmpeg-free", "adw-gtk3-theme", "librime-tools",
+                         "rime-ice", "Material Symbols Rounded"}.isdisjoint(self.opt_names))
+        self.assertIn("adw-gtk-theme", self.opt_names)
+        self.assertIn("rime-ice-git", self.opt_names)
+
     def test_session_toolchain_lands_in_optdepends(self):
         # CORE_DEPS/AUR_DEPS are the session toolchain — optdepends, never hard.
         for pkg in ("wlsunset", "eza", "jq", "tmux", "inotify-tools", "fzf",

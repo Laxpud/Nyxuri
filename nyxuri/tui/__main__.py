@@ -14,11 +14,20 @@ def _main() -> int:
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         print(msg("tui_needs_tty"), file=sys.stderr)
         return 2
+    from nyxuri.system.env import XDGLayoutError, validate_xdg_layout
+    from nyxuri.tui import runtime_problem
+
     try:
-        import textual  # noqa: F401
-    except ImportError as exc:
-        print(msg("tui_textual_missing", exc), file=sys.stderr)
+        validate_xdg_layout()
+    except XDGLayoutError as exc:
+        print(str(exc), file=sys.stderr)
         return 1
+    problem = runtime_problem()
+    if problem:
+        print(msg("tui_textual_missing", problem), file=sys.stderr)
+        from nyxuri import cli
+        cli.main()
+        return 0
     acquire_lock()
     init_logger()
     get_env()

@@ -312,42 +312,46 @@ def migrate_legacy_storage(env: "Environment") -> None:
         _safe_migrate_storage_dir(env.config_dir / old_name, env.nyx_dir)
         _safe_migrate_storage_dir(env.cache_dir / old_name, env.cache_dir / STORAGE_NAME)
 
-        old_state = (Path(os.environ.get("XDG_STATE_HOME", home / ".local/state")) / old_name)
+        old_state = ((home / ".local/state") / old_name)
         _safe_migrate_storage_dir(old_state, env.state_dir)
 
-        old_data = (Path(os.environ.get("XDG_DATA_HOME", home / ".local/share")) / old_name)
+        old_data = ((home / ".local/share") / old_name)
         _safe_migrate_storage_dir(old_data, env.data_dir)
+
+
+class XDGLayoutError(ValueError):
+    """Stop before migration, locks or logs can create a second layout."""
+
+
+def validate_xdg_layout(home: Optional[Path] = None) -> None:
+    """External apps must see the same four roots as the deployment engine."""
+    home = home if home is not None else Path(os.environ.get("HOME", str(Path.home())))
+    defaults = {"XDG_CONFIG_HOME": ".config", "XDG_CACHE_HOME": ".cache",
+                "XDG_DATA_HOME": ".local/share", "XDG_STATE_HOME": ".local/state"}
+    for key, suffix in defaults.items():
+        raw = os.environ.get(key, "")
+        if not raw:
+            continue
+        expected = home / suffix
+        try:
+            valid = Path(raw).is_absolute() and Path(raw).resolve() == expected.resolve()
+        except (OSError, RuntimeError, ValueError):
+            valid = False
+        if not valid:
+            raise XDGLayoutError(
+                f"Unsupported {key}={raw!r}. Nyxuri currently requires {str(expected)!r}; "
+                f"unset {key} or set it to this default before retrying.\n"
+                f"不支持 {key}={raw!r}。Nyxuri 当前仅支持默认路径 {str(expected)!r}；"
+                f"请取消设置 {key} 或设为此默认路径后重试。"
+            )
 
 
 class Environment:
     def __init__(self, root_dir: Optional[Path] = None):
         self.home = Path(os.environ.get("HOME", str(Path.home())))
-        raw_state = os.environ.get("XDG_STATE_HOME")
-        if raw_state:
-            state_path = Path(raw_state)
-            try:
-                if state_path.is_relative_to(self.home):
-                    self.state_dir = state_path / STORAGE_NAME
-                else:
-                    self.state_dir = self.home / ".local/state" / STORAGE_NAME
-            except (ValueError, AttributeError):
-                self.state_dir = self.home / ".local/state" / STORAGE_NAME
-        else:
-            self.state_dir = self.home / ".local/state" / STORAGE_NAME
-
-        raw_data = os.environ.get("XDG_DATA_HOME")
-        if raw_data:
-            data_path = Path(raw_data)
-            try:
-                if data_path.is_relative_to(self.home):
-                    self.data_dir = data_path / STORAGE_NAME
-                else:
-                    self.data_dir = self.home / ".local/share" / STORAGE_NAME
-            except (ValueError, AttributeError):
-                self.data_dir = self.home / ".local/share" / STORAGE_NAME
-        else:
-            self.data_dir = self.home / ".local/share" / STORAGE_NAME
-
+        validate_xdg_layout(self.home)
+        self.state_dir = self.home / ".local/state" / STORAGE_NAME
+        self.data_dir = self.home / ".local/share" / STORAGE_NAME
         self.cache_dir = self.home / ".cache" / STORAGE_NAME
         self.config_dir = self.home / ".config"
         self.nyx_dir = self.config_dir / STORAGE_NAME

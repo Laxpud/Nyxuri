@@ -5,3 +5,11 @@ kinds = ["config"]
 optional = true
 label = "Zed"
 category = "dev"
+
+[platforms.ubuntu]
+packages = []
+manual = ["zed"]
+
+[platforms.fedora]
+packages = []
+manual = ["zed"]

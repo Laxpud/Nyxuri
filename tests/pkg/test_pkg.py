@@ -75,7 +75,7 @@ class TestPackageAdapter(unittest.TestCase):
 
     def test_probe_caches_only_within_one_inspection(self):
         with patch("shutil.which", return_value="/usr/bin/pacman"), \
-             patch("nyxuri.system.pkg.timed_run", side_effect=[
+             patch("nyxuri.system.platform.subprocess.run", side_effect=[
                  subprocess.CompletedProcess([], 0, "old\n"),
                  subprocess.CompletedProcess([], 0, "old\nnew\n"),
              ]) as run:
@@ -84,7 +84,8 @@ class TestPackageAdapter(unittest.TestCase):
             self.assertEqual(first.packages, {"old"})
             self.assertEqual(DependencyProbe().packages, {"old", "new"})
         self.assertEqual(run.call_count, 2)
-        self.assertEqual(run.call_args.args, (["pacman", "-Qq"], 30))
+        self.assertEqual(run.call_args.args, (["pacman", "-Qq"],))
+        self.assertEqual(run.call_args.kwargs["timeout"], 30)
 
     def test_search_preserves_source_and_uses_bounded_query(self):
         with patch("nyxuri.system.pkg.preferred_manager", return_value="paru"), \
@@ -143,6 +144,8 @@ class TestPackageAdapter(unittest.TestCase):
 
 
 class TestPackageArgv(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(TempEnv())
 
     def test_scalar_packages_is_not_split_into_characters(self):
         from nyxuri.system import pkg
@@ -176,3 +179,107 @@ class TestPackageArgv(unittest.TestCase):
             calls = [call.args[0] for call in runner.call_args_list]
         self.assertEqual(rc, 0)
         self.assertEqual(calls[-1][:3], ["shelly", "remove", "aur"])
+
+
+class TestNativePackageAdapters(unittest.TestCase):
+    def setUp(self):
+        self.ctx = self.enterContext(TempEnv())
+        self.enterContext(patch("shutil.which", return_value=None))
+
+    @staticmethod
+    def result(output="", rc=0, error=""):
+        return subprocess.CompletedProcess([], rc, output, error)
+
+    def test_remove_and_upgrade_have_no_extra_removals(self):
+        for platform, manager in (("ubuntu", "apt"), ("fedora", "dnf"), ("fedora", "dnf5")):
+            self.ctx.release.write_text(f"ID={platform}\n")
+            exe = "apt-get" if manager == "apt" else manager
+            option = [] if manager == "apt" else ["--setopt=clean_requirements_on_remove=False"]
+            with self.subTest(manager=manager), patch.object(pkg, "run", return_value=self.result()) as run:
+                self.assertTrue(pkg.remove("fish", manager=manager))
+                self.assertEqual(run.call_args.args[0], ["sudo", exe, *option, "remove", "-y", "--", "fish"])
+                self.assertTrue(pkg.upgrade(manager=manager))
+                self.assertEqual(run.call_args.args[0], ["sudo", exe, "upgrade", "-y"])
+                self.assertTrue(pkg.upgrade(manager=manager, automatic=False))
+                self.assertEqual(run.call_args.args[0], ["sudo", exe, "upgrade"])
+
+    def test_apt_accepts_index_backed_phased_and_pinned_versions(self):
+        self.ctx.release.write_text("ID=ubuntu")
+        policy = "  Candidate: 3\n  Version table:\n     3 500 (phased 30%)\n        500 http://example.test index\n *** 2 100\n        100 /var/lib/dpkg/status\n     1 500\n        500 file:/repo index\n"
+        with patch.object(pkg.hosts, "installed_package_names", return_value={"already", "pinned"}), \
+             patch.object(pkg, "run", side_effect=[self.result(" 500 http://example.test index"), self.result(policy),
+                                                   self.result(policy), self.result()]) as run:
+            self.assertTrue(pkg.install(["already", "pinned=1", "fish", "fish"]))
+            self.assertEqual([c.args[0] for c in run.call_args_list], [
+                ["apt-cache", "policy"], ["apt-cache", "policy", "--", "pinned"],
+                ["apt-cache", "policy", "--", "fish"], ["sudo", "apt-get", "install", "-y", "--", "pinned=1", "fish"],
+            ])
+
+    def test_apt_rejects_missing_indexes_status_only_and_absent_candidate(self):
+        self.ctx.release.write_text("ID=ubuntu")
+        for outputs in ([" 100 /var/lib/dpkg/status"],
+                        [" 500 https://repo", " Candidate: (none)\n 1 500\n 500 https://repo"],
+                        [" 500 https://repo", " Candidate: 3\n *** 3 100\n 100 /var/lib/dpkg/status\n 2 500\n 500 https://repo"]):
+            with self.subTest(outputs=outputs), patch.object(pkg.hosts, "installed_package_names", return_value=set()), \
+                 patch.object(pkg, "run", side_effect=[self.result(out) for out in outputs]) as run:
+                self.assertFalse(pkg.install("fish"))
+                self.assertTrue(all(c.args[0][0] == "apt-cache" for c in run.call_args_list))
+
+    def test_fedora_batch_filters_installed_duplicates_and_ffmpeg_provider(self):
+        self.ctx.release.write_text("ID=fedora")
+        with patch("shutil.which", side_effect=lambda n: "/bin/ffmpeg" if n == "ffmpeg" else None), \
+             patch.object(pkg, "run", side_effect=[self.result(), self.result(rc=1), self.result(rc=1),
+                                                   self.result("fish\n\nfish\n"), self.result()]) as run:
+            self.assertTrue(pkg.install(["already", "ffmpeg-free", "fish", "fish"], automatic=False))
+            self.assertEqual([c.args[0] for c in run.call_args_list], [
+                ["rpm", "-q", "--", "already"], ["rpm", "-q", "--", "ffmpeg-free"], ["rpm", "-q", "--", "fish"],
+                ["dnf", "--cacheonly", "repoquery", "--available", "--queryformat", "%{name}\\n", "fish"],
+                ["sudo", "dnf", "install", "--", "fish"],
+            ])
+
+    def test_fedora_cache_failure_is_distinct_from_missing_name(self):
+        self.ctx.release.write_text("ID=fedora")
+        for result, diagnostic in ((self.result("fish\n\n"), "Not available"),
+                                   (self.result(rc=1, error="missing cache"), "missing cache"),
+                                   (self.result(error="Ignoring repositories: updates"), "Ignoring")):
+            with patch.object(pkg, "_rpm_installed", return_value=False), \
+                 patch.object(pkg, "run", return_value=result) as run, contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertFalse(pkg.install(["fish", "other"]))
+                self.assertIn(diagnostic, err.getvalue())
+                self.assertEqual(run.call_args.args[0][:3], ["dnf", "--cacheonly", "repoquery"])
+                self.assertEqual(run.call_count, 1)
+
+    def test_bad_operands_and_aur_batches_never_reach_a_manager(self):
+        for distro in ("ubuntu", "fedora"):
+            self.ctx.release.write_text(f"ID={distro}")
+            with self.subTest(distro=distro), patch.object(pkg, "run") as run:
+                for bad in ("-y", "pkg*", "pkg\nname", "../file", "@group", "name;cmd"):
+                    self.assertFalse(pkg.install(["fish", bad]))
+                self.assertFalse(pkg.install("fish", source="aur", manager="yay"))
+                self.assertNotEqual(pkg.main(["install", "repo/fish", "aur/other"]), 0)
+                self.assertNotEqual(pkg.main(["remove", "aur/fish"]), 0)
+                run.assert_not_called()
+
+    def test_fedora_search_and_information_use_only_cached_metadata(self):
+        self.ctx.release.write_text("ID=fedora")
+        with patch.object(pkg, "run", side_effect=[self.result("=== Name Matched ===\nfish.x86_64 : Friendly shell\n"),
+                                                   self.result(rc=1), self.result("fish info\n")]) as run, \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(pkg.search("repo fish"), 0)
+            self.assertEqual(pkg.info("fish"), 0)
+            self.assertIn("[DNF] fish\n", out.getvalue())
+            self.assertEqual([c.args[0] for c in run.call_args_list], [
+                ["dnf", "--cacheonly", "search", "--", "fish"], ["rpm", "-qi", "--", "fish"],
+                ["dnf", "--cacheonly", "info", "--", "fish"],
+            ])
+
+    def test_clean_only_discards_downloaded_packages(self):
+        from nyxuri.system import clean
+
+        for distro, argv in (("ubuntu", ["apt-get", "clean"]), ("fedora", ["dnf", "clean", "packages"])):
+            self.ctx.release.write_text(f"ID={distro}")
+            with self.subTest(distro=distro), patch.object(clean, "HOME", self.ctx.home), patch.object(clean, "act") as act:
+                tasks = {task["key"]: task for task in clean.build_tasks({}, [])}
+                self.assertNotIn("orphans", tasks)
+                tasks["scc"]["run"]()
+                act.assert_called_once_with(argv, sudo=True)

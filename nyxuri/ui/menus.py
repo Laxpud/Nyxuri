@@ -24,8 +24,8 @@ from nyxuri.deploy.forms import (
     save_form,
 )
 from nyxuri.deploy.deploy import wallpapers_pack_present
-from nyxuri.system.pkg import DependencyProbe, is_dep_installed, run_dep_menu_loop
-_ORIG_IS_DEP_INSTALLED = is_dep_installed
+from nyxuri.system.pkg import DependencyProbe, run_dep_menu_loop
+from nyxuri.system.platform import resolve_requirements
 from nyxuri.system.doctor import generate_bug_report, run_doctor
 from nyxuri.state import (
     backup_configs,
@@ -48,11 +48,13 @@ def run_master_component_menu(is_update: bool = False, mode: str = "full") -> Op
     else:
         items = [name for name, m in manifests.items() if not m.is_merge and not m.is_runtime]
     entries: List[CheckboxEntry] = []
-    probe_installed = (
-        is_dep_installed
-        if is_dep_installed is not _ORIG_IS_DEP_INSTALLED
-        else DependencyProbe().installed
-    )
+    probe = DependencyProbe()
+    requirements = {name: resolve_requirements(m, probe.platform) for name, m in manifests.items()}
+    if not is_update:
+        for name in items:
+            if name in requirements and not requirements[name].supported:
+                entries.append(CheckboxEntry(key="skip_" + name, label=requirements[name].description()[0], is_separator=True))
+        items = [name for name in items if name not in requirements or requirements[name].supported]
 
     wm_items = [i for i in items if i in COMPOSITORS]
     app_items = [i for i in items if i not in COMPOSITORS]
@@ -65,7 +67,7 @@ def run_master_component_menu(is_update: bool = False, mode: str = "full") -> Op
         for wm in wm_items:
             label = msg("master_item_config", wm)
             is_running = (wm in desktop_env or desktop_env in wm) if desktop_env else False
-            is_inst = probe_installed(wm)
+            is_inst = not probe.missing(requirements[wm]) if wm in requirements else probe.installed(wm)
             if is_running:
                 label = f"{label}  {msg('running')}"
             elif is_inst:
@@ -91,10 +93,7 @@ def run_master_component_menu(is_update: bool = False, mode: str = "full") -> Op
             if item in optional_set:
                 m = manifests.get(item)
                 if m is not None:
-                    # 已装判定用声明包名（仓库包优先，退 AUR；flatpak 另有通道）
-                    probe = m.packages_repo[0] if m.packages_repo else (
-                        m.packages_aur[0] if m.packages_aur else item)
-                    is_inst = probe_installed(probe)
+                    is_inst = not probe.missing(requirements[item])
                     label = f"{label}  {msg('installed') if is_inst else msg('missing')}"
                     if not is_inst:
                         checked = False

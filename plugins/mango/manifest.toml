@@ -11,3 +11,9 @@ chmod = ["scripts/*.sh", "scripts/*.py"]
 
 [forms]
 reload = ["mmsg", "dispatch", "reload_config"]
+
+[platforms.ubuntu]
+supported = false
+
+[platforms.fedora]
+supported = false

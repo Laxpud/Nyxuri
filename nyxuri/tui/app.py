@@ -21,7 +21,7 @@ from nyxuri.system.i18n import msg
 from nyxuri.system.width import ANSI_ESCAPE_RE, truncate_display
 from nyxuri.tui.record import is_ok, sanitize_line
 
-_BASE = BUILTIN_THEMES["ansi-dark"]
+_BASE = BUILTIN_THEMES.get("ansi-dark") or BUILTIN_THEMES.get("textual-ansi")
 THEME = replace(
     _BASE,
     name="nyxuri",

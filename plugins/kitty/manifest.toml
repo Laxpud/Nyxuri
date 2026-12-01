@@ -6,3 +6,9 @@ preserve = ["current-theme.conf", "themes/noctalia.conf", "themes/nyxuri.conf"]
 
 [forms]
 reload = ["pkill", "-SIGUSR1", "-x", "kitty"]
+
+[platforms.ubuntu]
+packages = ["kitty"]
+
+[platforms.fedora]
+packages = ["kitty"]

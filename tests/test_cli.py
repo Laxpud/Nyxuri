@@ -340,7 +340,7 @@ class TestPendingUpgradeBranch(unittest.TestCase):
 
 
 class TestDistroGuard(unittest.TestCase):
-    """Non-Arch systems must get a clear message instead of a wall of pacman errors."""
+    """Unsupported hosts fail before package or privilege prompts."""
 
     def setUp(self):
         self._ctx = TempEnv()
@@ -349,18 +349,40 @@ class TestDistroGuard(unittest.TestCase):
     def tearDown(self):
         self._ctx.__exit__()
 
-    def test_install_full_blocked_without_pacman(self):
+    def test_direct_entry_rejects_xdg_before_pkg_or_lock(self):
+        import io
+        from nyxuri import cli
+
+        with patch.dict(os.environ, {"XDG_CACHE_HOME": "relative/cache"}), patch.object(sys, "argv", ["nyxuri", "pkg", "upgrade"]), \
+             patch.object(cli, "acquire_lock") as lock, patch("sys.stderr", new_callable=io.StringIO) as err, self.assertRaises(SystemExit) as stopped:
+            cli.main()
+        self.assertEqual(stopped.exception.code, 1)
+        self.assertIn("unset XDG_CACHE_HOME", err.getvalue())
+        lock.assert_not_called()
+
+    def test_install_full_blocked_on_immutable_fedora(self):
         from nyxuri.ui.workflows import install_configs_workflow
 
-        with patch("nyxuri.ui.workflows.shutil.which", return_value=None), \
-             patch("nyxuri.ui.workflows.run_master_component_menu") as menu, \
+        self._ctx.release.write_text("ID=fedora\nVARIANT_ID=kinoite\n")
+        with patch("nyxuri.ui.workflows.run_master_component_menu") as menu, \
              patch("builtins.print") as prn:
             result = install_configs_workflow("full")
 
         self.assertFalse(result)
         menu.assert_not_called()
         printed = " ".join(str(c.args[0]) for c in prn.call_args_list)
-        self.assertIn("pacman", printed)
+        self.assertIn("rpm-ostree", printed)
+
+    def test_ubuntu_and_mutable_fedora_reach_fresh_install_selection(self):
+        from nyxuri.ui.workflows import install_configs_workflow
+
+        for distro in ("ubuntu", "fedora"):
+            with self.subTest(distro=distro), patch("shutil.which", return_value=None), \
+                 patch("sys.stdin.isatty", return_value=True), \
+                 patch("nyxuri.ui.workflows.run_master_component_menu", return_value=None) as menu:
+                self._ctx.release.write_text(f"ID={distro}\n")
+                self.assertTrue(install_configs_workflow("full"))
+                menu.assert_called_once_with(is_update=False, mode="full")
 
     def test_install_config_mode_not_blocked(self):
         from nyxuri.ui.workflows import install_configs_workflow
@@ -388,7 +410,7 @@ class TestDistroGuard(unittest.TestCase):
                    return_value=["zed"]), \
              patch("nyxuri.ui.menus.discover_config_items",
                    return_value=["zed"]), \
-             patch("nyxuri.ui.menus.is_dep_installed",
+             patch("nyxuri.ui.menus.DependencyProbe.installed",
                    side_effect=lambda name: probed.append(name) or True), \
              patch("nyxuri.ui.menus.CheckboxList") as chk, \
              patch("nyxuri.ui.menus.discover_manifest_apps",
@@ -642,8 +664,13 @@ class TestTypeAnnotationsIntegrity(unittest.TestCase):
         import pkgutil
         import nyxuri
 
+        from nyxuri.tui import runtime_problem
+
+        optional_ui = not runtime_problem()
         errors = []
         for _, modname, _ in pkgutil.walk_packages(nyxuri.__path__, prefix="nyxuri."):
+            if not optional_ui and modname in {"nyxuri.tui.app", "nyxuri.tui.backend", "nyxuri.tui.flow", "nyxuri.tui.workshop"}:
+                continue
             mod = importlib.import_module(modname)
             for name, obj in inspect.getmembers(mod):
                 if (inspect.isfunction(obj) or inspect.isclass(obj)) and getattr(obj, "__module__", "") == modname:

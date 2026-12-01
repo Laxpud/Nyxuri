@@ -1,0 +1,9 @@
+schemaVersion = 1
+id = "fastfetch"
+kinds = ["config"]
+
+[platforms.ubuntu]
+packages = ["fastfetch"]
+
+[platforms.fedora]
+packages = ["fastfetch"]

@@ -11,6 +11,8 @@ from nyxuri.system.env import (
     PENDING_UPGRADE_ENV,
     PENDING_UPGRADE_MENU_ENV,
     PROJECT_NAME,
+    XDGLayoutError,
+    validate_xdg_layout,
     acquire_lock,
     check_path_occlusion,
     ensure_nyxuri_symlink,
@@ -18,6 +20,7 @@ from nyxuri.system.env import (
     get_env,
     init_logger,
 )
+from nyxuri.system.platform import resolve_requirements, supply_blocked
 from nyxuri.system.i18n import msg, text
 from nyxuri.deploy import test_deploy
 from nyxuri.deploy.forms import (
@@ -123,6 +126,8 @@ def _cmd_on(sub_args: List[str]) -> int:
             line = msg("cli_plan_packages", uid, ", ".join(missing))
             pkg_lines.append(line)
             print(line)
+    if supply_blocked(need_install):
+        return 1
     if need_install and not prompt_confirm("cli_confirm_install", "y", context=pkg_lines):
         print(msg("cli_aborted"), file=sys.stderr)
         return 1
@@ -276,7 +281,7 @@ def _show_plugin_detail(plugin: str) -> int:
             print(f"  {msg('cli_detail_target')}: {get_env().config_dir / (m.target or plugin)}")
         if m.dependencies:
             print(f"  {msg('cli_detail_dependencies')}: {', '.join(m.dependencies)}")
-        pkgs = (*m.packages_repo, *m.packages_aur, *m.packages_flatpak)
+        pkgs = resolve_requirements(m).description()
         if pkgs:
             print(f"  {msg('cli_detail_packages')}: {', '.join(pkgs)}")
         if m.requires_root or m.system_paths:
@@ -725,6 +730,12 @@ def main() -> None:
     """Main CLI entrypoint."""
     if os.geteuid() == 0 or os.getuid() == 0:
         print(msg("err_root_denied"), file=sys.stderr)
+        sys.exit(1)
+
+    try:
+        validate_xdg_layout()
+    except XDGLayoutError as exc:
+        print(str(exc), file=sys.stderr)
         sys.exit(1)
 
     # These tools own no deployment state; fzf probes and clean previews stay read-only.

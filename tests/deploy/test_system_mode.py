@@ -251,14 +251,10 @@ class TestCliLinkOwnership(unittest.TestCase):
 
     def test_xdg_state_home_outside_home_is_isolated(self):
         import os
-        from nyxuri.system.env import Environment
-        with patch.dict(os.environ, {"XDG_STATE_HOME": "/some/foreign/home/.local/state"}):
-            env = Environment()
-            self.assertEqual(
-                env.state_dir,
-                env.home / ".local/state" / "nyxuri",
-                "XDG_STATE_HOME outside home must not be used",
-            )
+        from nyxuri.system.env import Environment, XDGLayoutError
+        with patch.dict(os.environ, {"XDG_STATE_HOME": "/some/foreign/home/.local/state"}), \
+             self.assertRaisesRegex(XDGLayoutError, "XDG_STATE_HOME"):
+            Environment()
 
 
 class TestSafeGitPullSystemBranch(unittest.TestCase):

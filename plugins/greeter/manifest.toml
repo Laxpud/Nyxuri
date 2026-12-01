@@ -19,3 +19,10 @@ system_paths = [
     "/etc/polkit-1/rules.d/50-noctalia-greeter.rules",
     "/var/lib/noctalia-greeter",
 ]
+
+[platforms.ubuntu]
+packages = ["greetd", "noctalia-greeter"]
+
+[platforms.fedora]
+supported = false
+reason = "No official noctalia-greeter RPM on Fedora 41-43; Arch greeter hook is incompatible with Fedora greetd/SELinux defaults."

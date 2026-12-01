@@ -101,7 +101,7 @@ UI_KINDS = tuple(kind for kind in KINDS if kind != KIND_CONFIG)
 # the word table only shrinks or moves through a deliberate schema change.
 _TOP_KEYS = frozenset({
     "schemaVersion", "id", "kinds", "label", "order", "morphology",
-    "target", "packages", "packages_aur", "packages_flatpak",
+    "target", "packages", "packages_aur", "packages_flatpak", "platforms",
     "preserve", "preserve_values", "chmod", "category", "optional",
     "post_install", "post_remove", "dependencies",
     "privilege", "forms", "entryPoints", "settings", "actions",
@@ -169,6 +169,7 @@ class ModuleManifest:
     form_exclude: List[str] = field(default_factory=list)
     form_reload: List[str] = field(default_factory=list)
     forms: Dict[str, dict] = field(default_factory=dict)
+    platforms: dict[str, dict] = field(default_factory=dict)
     origin: str = "official"
 
     @property
@@ -212,6 +213,26 @@ def _as_str_list(value) -> List[str]:
     if isinstance(value, (list, tuple)):
         return [item for item in value if isinstance(item, str)]
     return []
+
+
+def _validate_platforms(raw) -> dict[str, dict]:
+    if not isinstance(raw, dict):
+        raise ValueError("platforms must be a table")
+    for distro, mapping in raw.items():
+        if distro not in ("ubuntu", "fedora") or not isinstance(mapping, dict):
+            raise ValueError(f"invalid platform table: {distro}")
+        for key, value in mapping.items():
+            if key in ("packages", "packages_flatpak", "manual"):
+                valid = isinstance(value, list) and all(isinstance(name, str) and name.strip() for name in value)
+            elif key == "supported":
+                valid = isinstance(value, bool)
+            elif key == "reason":
+                valid = isinstance(value, str)
+            else:
+                valid = False
+            if not valid:
+                raise ValueError(f"invalid manifest field: platforms.{distro}.{key}")
+    return raw
 
 
 def _as_forms_dict(value) -> Dict[str, dict]:
@@ -702,6 +723,7 @@ def load_manifest(
         settings=_validate_settings(data.get("settings"), app_src),
         actions=_validate_actions(data.get("actions")),
         packages_repo=pkg_repo,
+        platforms=_validate_platforms(data.get("platforms", {})),
         packages_aur=_as_str_list(data.get("packages_aur")),
         packages_flatpak=_as_str_list(data.get("packages_flatpak")),
         preserve=manifest_preserve,

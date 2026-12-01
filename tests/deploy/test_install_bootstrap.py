@@ -147,6 +147,27 @@ class TestInstallBootstrap(unittest.TestCase):
             # KM5: the bootstrap takes no arguments — the engine is exec'd bare.
             self._assert_secure_launch(result, log, marker, REPO_ROOT, [])
 
+    def test_split_xdg_roots_fail_before_bootstrap_or_launcher_writes(self):
+        from nyxuri.system.env import XDGLayoutError, validate_xdg_layout
+
+        with TempEnv() as ctx:
+            scripts = (REPO_ROOT / "install.sh", REPO_ROOT / "nyxuri/launcher.sh")
+            for key in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"):
+                default = Path(os.environ[key])
+                with patch.dict(os.environ, {key: str(ctx.home / "wrong")}):
+                    with self.assertRaisesRegex(XDGLayoutError, key):
+                        validate_xdg_layout()
+                    for script in scripts:
+                        argv = [str(script)] + (["help"] if script.name == "launcher.sh" else [])
+                        result = subprocess.run(argv, cwd=ctx.home, capture_output=True, text=True, check=False)
+                        self.assertEqual(result.returncode, 1)
+                        self.assertIn("unset " + key, result.stderr)
+                        self.assertIn("请取消设置", result.stderr)
+                    self.assertFalse((ctx.home / "wrong").exists())
+                for value in ("", str(default) + "/../" + default.name + "/"):
+                    with patch.dict(os.environ, {key: value}):
+                        validate_xdg_layout()
+
     def test_bootstrap_rejects_arguments(self):
         with TempEnv() as env, tempfile.TemporaryDirectory(dir=env.home) as raw:
             root = Path(raw)

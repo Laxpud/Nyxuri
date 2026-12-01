@@ -195,22 +195,11 @@ class TestThirdPartyRoot(unittest.TestCase):
         return data_plugins
 
     def test_data_dir_xdg_policy(self):
-        """data_dir follows XDG_DATA_HOME under home; outside-home falls back."""
         with TempEnv() as ctx:
-            self.assertEqual(
-                ctx.env.data_dir, ctx.home / ".local" / "share" / "nyxuri"
-            )
-            with patch.dict(
-                os.environ, {"XDG_DATA_HOME": str(ctx.home / "xdg-data")}
-            ):
-                self.assertEqual(
-                    core.Environment().data_dir, ctx.home / "xdg-data" / "nyxuri"
-                )
-            with patch.dict(os.environ, {"XDG_DATA_HOME": "/opt/elsewhere"}):
-                self.assertEqual(
-                    core.Environment().data_dir,
-                    ctx.home / ".local" / "share" / "nyxuri",
-                )
+            self.assertEqual(ctx.env.data_dir, ctx.home / ".local/share/nyxuri")
+            for path in (ctx.home / "xdg-data", Path("/opt/elsewhere")):
+                with patch.dict(os.environ, {"XDG_DATA_HOME": str(path)}), self.assertRaises(core.XDGLayoutError):
+                    core.Environment()
 
     def test_third_party_discovered_and_loaded(self):
         """A directory under the data root is a registry plugin, id = dirname."""

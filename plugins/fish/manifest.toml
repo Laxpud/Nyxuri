@@ -9,3 +9,9 @@ post_remove = "remove-fisher"
 # functions/ is entirely Fisher's territory (the template lays nothing there
 # — a preserve directory must never mix payload, it would freeze forever).
 preserve = ["fish_variables", "functions"]
+
+[platforms.ubuntu]
+packages = ["fish", "curl", "tar"]
+
+[platforms.fedora]
+packages = ["fish", "curl", "tar"]

@@ -18,6 +18,7 @@ from pathlib import Path
 
 from nyxuri.system.env import CLI_CMD, Colors, PROJECT_NAME
 from nyxuri.system.i18n import text
+from nyxuri.system.platform import current_platform, dnf_command
 from nyxuri.system.ask import CheckboxEntry, CheckboxList, ensure_sudo, interactive, owns_tty, pause
 from nyxuri.system.width import display_width, pad_display, truncate_display
 
@@ -304,13 +305,14 @@ def build_tasks(sizes, flat_roots):
             fn = lambda live=live: [fence_clear(r) for r in live]
         add(key, label, target, group_size(live), False, fn)
 
+    platform = current_platform()
     orphans = []
-    if shutil.which("pacman"):
+    if platform == "arch" and shutil.which("pacman"):
         r = probe(["pacman", "-Qdtq"])
         if r and r.returncode == 0:
             orphans = r.stdout.split()
 
-    if shutil.which("pacman"):
+    if platform == "arch" and shutil.which("pacman"):
         # --noconfirm 会按默认值答 N，包缓存反而清不掉；两问都必须显式喂 y。
         def _scc():
             pkg_cache = Path("/var/cache/pacman/pkg")
@@ -324,6 +326,10 @@ def build_tasks(sizes, flat_roots):
         add("scc", t("清空 pacman 包缓存", "Wipe pacman package cache"),
             "/var/cache/pacman/pkg (-Scc)", sizes.get(Path("/var/cache/pacman/pkg")),
             True, _scc)
+    elif platform in ("ubuntu", "fedora"):
+        argv = ["apt-get", "clean"] if platform == "ubuntu" else [dnf_command(), "clean", "packages"]
+        add("scc", t("清空软件包缓存", "Clear package cache"), " ".join(argv), None, True,
+            lambda: act(argv, sudo=True))
     if orphans:
         names = " ".join(orphans[:6]) + (" …" if len(orphans) > 6 else "")
         add("orphans", t(f"移除 {len(orphans)} 个孤立包", f"Remove {len(orphans)} orphan package(s)"),
@@ -398,7 +404,7 @@ def _print_plan(tasks):
 
 
 def _pacnew_hint():
-    if not shutil.which("pacdiff"):
+    if current_platform() != "arch" or not shutil.which("pacdiff"):
         return
     r = probe(["pacdiff", "-o"])
     files = [l for l in (r.stdout or "").splitlines() if l.strip()] if r else []

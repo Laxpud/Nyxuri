@@ -7,3 +7,10 @@ preserve_values = { "noctalia-config.toml" = ["enable_ddcutil"] }
 chmod = ["wallpaper-hook.sh", "mpvpaper-sync.sh", "tools/*.sh", "tools/*.py"]
 post_install = "render-gtk"
 post_remove = "remove-gtk-css"
+
+[platforms.ubuntu]
+packages = ["noctalia", "python3-gi", "gir1.2-gtklayershell-0.1", "wl-clipboard", "python3-cairo", "python3-gi-cairo"]
+
+[platforms.fedora]
+packages = ["python3-gobject", "python3-cairo", "gtk3", "gtk-layer-shell", "wl-clipboard"]
+manual = ["noctalia"]

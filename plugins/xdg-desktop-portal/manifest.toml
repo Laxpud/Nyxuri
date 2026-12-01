@@ -3,3 +3,9 @@ schemaVersion = 1
 id = "xdg-desktop-portal"
 kinds = ["config"]
 label = "XDG Portals"
+
+[platforms.ubuntu]
+packages = ["xdg-desktop-portal", "xdg-desktop-portal-gtk", "xdg-desktop-portal-gnome"]
+
+[platforms.fedora]
+packages = ["xdg-desktop-portal", "xdg-desktop-portal-gtk", "xdg-desktop-portal-gnome", "gnome-keyring", "nautilus"]

@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
+from nyxuri.system.platform import resolve_requirements, supply_blocked
 from nyxuri.state import store
 from nyxuri.deploy import catalog
 from nyxuri.deploy.catalog import resolve_order
@@ -247,18 +248,11 @@ def snapshot_files(dest: Path, manifest: ModuleManifest) -> Dict[str, str]:
 
 
 def missing_packages(manifest: ModuleManifest) -> List[str]:
-    """Declared system packages absent from the machine (repo+AUR via the
-    pacman database, Flatpak via its app list). Empty = preflight green."""
+    """Empty means the plugin can run without further supply on this host."""
     from nyxuri.system.pkg import DependencyProbe
 
     probe = DependencyProbe()
-    missing = [
-        name
-        for name in (*manifest.packages_repo, *manifest.packages_aur)
-        if not probe.installed(name)
-    ]
-    missing.extend(app for app in manifest.packages_flatpak if app not in probe.flatpaks)
-    return missing
+    return probe.missing(resolve_requirements(manifest, probe.platform))
 
 
 def _active_form_name(plugin_id: str) -> str:
@@ -698,12 +692,14 @@ def plugin_on(
         missing = missing_packages(manifest)
         if missing:
             installed = False
-            if install_packages is not None:
+            if install_packages is not None and not supply_blocked(missing):
                 try:
                     installed = bool(install_packages(uid, list(missing)))
                 except Exception as exc:
                     log_msg("WARN", f"package installer failed for {uid}: {exc}")
-            if not installed or missing_packages(manifest):
+            if installed:
+                missing = missing_packages(manifest)
+            if missing:
                 results.append(Step(uid, False, "missing-packages: " + ", ".join(missing)))
                 return results
         dest = _plugin_dest(uid, manifest)
@@ -834,11 +830,8 @@ def plugin_off(plugin_id: str, *, cascade: bool = False) -> List[Step]:
             detail += f"; drift-archived: {len(drifted)}"
         if foreign:
             detail += "; foreign-left: " + ", ".join(foreign)
-        pkgs = (
-            *manifest.packages_repo,
-            *manifest.packages_aur,
-            *manifest.packages_flatpak,
-        )
+        requirements = resolve_requirements(manifest)
+        pkgs = (*requirements.packages_repo, *requirements.packages_aur, *requirements.packages_flatpak)
         if pkgs:
             detail += "; packages-left: " + ", ".join(pkgs)
         store.set_plugin(

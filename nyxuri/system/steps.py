@@ -13,7 +13,7 @@ def describe_steps(steps) -> List[Tuple[str, str]]:
     """
     out: List[Tuple[str, str]] = []
     for step in steps:
-        head, *extra = step.detail.split("; ")
+        head, *extra = ([step.detail] if step.detail.startswith("missing-packages: ") else step.detail.split("; "))
         kind = "ok"
         key = ""
         arg = ""
@@ -28,7 +28,7 @@ def describe_steps(steps) -> List[Tuple[str, str]]:
         elif head == "deploy-failed":
             key, kind = "cli_step_deploy_failed", "fail"
         elif head.startswith("missing-packages: "):
-            key, arg = "cli_step_missing_packages", head.split(": ", 1)[1]
+            key, arg, kind = "cli_step_missing_packages", head.split(": ", 1)[1], "fail"
         elif head.startswith("blocked-by-enabled-dependents: "):
             key, arg = "cli_step_blocked", head.split(": ", 1)[1]
         elif head.startswith("invalid-form: "):

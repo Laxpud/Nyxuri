@@ -15,3 +15,10 @@ morphology = "merge"
 # adw-gtk-theme 提供——声明在此，缺包即由依赖安装补齐（issue #146）。
 packages = ["adw-gtk-theme"]
 label = "Theme Templates"
+
+[platforms.ubuntu]
+packages = []
+manual = ["adw-gtk3"]
+
+[platforms.fedora]
+packages = ["adw-gtk3-theme"]

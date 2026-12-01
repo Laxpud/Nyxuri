@@ -34,7 +34,7 @@ from nyxuri.system.env import (
     THEME_ENGINE,
     get_env_var,
 )
-from nyxuri.system import ask
+from nyxuri.system import ask, platform as hosts
 from nyxuri.system.compositors import COMPOSITORS, MAIN_WM, get_compositor, portal_conf_name, session_wm
 from nyxuri.system.env import get_env, get_pics_dir, log_msg, timed_run
 from nyxuri.system.i18n import msg, text
@@ -114,6 +114,26 @@ def _check_wallpapers(env) -> None:
         print(msg("doctor_err", text(f"壁纸目录不存在: {wp_dir}", f"Wallpapers directory is missing: {wp_dir}")))
 
 def _check_core_deps(env) -> None:
+    platform = hosts.current_platform()
+    if platform in ("ubuntu", "fedora"):
+        from nyxuri.deploy import catalog
+        from nyxuri.system.pkg import DependencyProbe
+        from nyxuri.state.store import active_shell
+
+        probe = DependencyProbe(platform)
+        requirements = hosts.core_requirements(platform)
+        missing_supply = probe.missing(requirements)
+        if active_shell() != "noctalia":
+            missing_supply.extend(probe.missing(hosts.shell_runtime_requirements(platform)))
+        if "xdg-desktop-portal" in catalog.plugin_ids():
+            portals = hosts.resolve_requirements(catalog.load_plugin("xdg-desktop-portal"), platform)
+            missing_supply.extend(probe.missing(portals))
+        for name in dict.fromkeys(missing_supply):
+            print(msg("doctor_warn", text(f"缺少依赖: {name}", f"Missing requirement: {name}")))
+        if platform == "fedora" and (config := env.config_dir / "niri/config.kdl").is_file():
+            problem = hosts.check_niri_config_compat(config)
+            if problem:
+                print(msg("doctor_warn", problem))
     base_tools = (THEME_ENGINE, "fish", "starship")
     missing = 0
     for cmd in base_tools:
@@ -234,7 +254,9 @@ def _check_orbit(env) -> None:
                 try:
                     from nyxuri.deploy.manifest import load_manifest
                     m = load_manifest(p)
-                    if "gtk-layer-shell" in (m.packages_repo + m.packages_aur):
+                    # An unmapped third-party plugin can still identify an existing Orbit install.
+                    names = (*m.packages_repo, *m.packages_aur, *hosts.resolve_requirements(m).packages_repo)
+                    if {"gtk-layer-shell", "gir1.2-gtklayershell-0.1"}.intersection(names):
                         has_orbit_plugin = True
                         break
                 except Exception:
@@ -244,16 +266,19 @@ def _check_orbit(env) -> None:
         return
     try:
         res = timed_run(
-            [sys.executable, "-c", "import gi; gi.require_version('Gtk', '3.0'); gi.require_version('GtkLayerShell', '0.1')"],
+            [sys.executable, "-c", "import gi; gi.require_version('Gtk', '3.0'); gi.require_version('GtkLayerShell', '0.1'); gi.require_foreign('cairo')"],
             10, capture_output=True, check=False,
         )
         if res is not None and res.returncode == 0:
             print(msg("doctor_ok", text("Orbit: GtkLayerShell Python 运行环境可用", "Orbit: GtkLayerShell Python runtime is available")))
         else:
-            print(msg("doctor_warn", text(
-                "Orbit: 缺少 GtkLayerShell Python 绑定，请安装 python-gobject 与 gtk-layer-shell",
-                "Orbit: GtkLayerShell Python bindings are missing; install python-gobject and gtk-layer-shell",
-            )))
+            packages = {
+                "ubuntu": "python3-gi, gir1.2-gtklayershell-0.1, python3-cairo, python3-gi-cairo",
+                "fedora": "python3-gobject, python3-cairo, gtk3, gtk-layer-shell",
+                "arch": "python-gobject, python-cairo, gtk-layer-shell",
+            }.get(hosts.current_platform(), "GtkLayerShell, GI Cairo")
+            print(msg("doctor_warn", text(f"Orbit: 检查 GtkLayerShell 和 Cairo 绑定: {packages}",
+                                         f"Orbit: check GtkLayerShell and Cairo bindings: {packages}")))
     except Exception:
         print(msg("doctor_warn", text("Orbit: 缺少 GtkLayerShell Python 绑定", "Orbit: GtkLayerShell Python bindings are missing")))
 
@@ -306,15 +331,10 @@ def _check_portal_active(env) -> None:
         print(msg("doctor_warn", text("桌面门户: xdg-desktop-portal 未运行", "Desktop Portal: xdg-desktop-portal is not active")))
 
 def _check_portal_gtk(env) -> None:
-    if shutil.which("pacman"):
-        try:
-            res = subprocess.run(["pacman", "-Qq", "xdg-desktop-portal-gtk"], capture_output=True, check=False, timeout=10)
-            if res.returncode == 0:
-                print(msg("doctor_ok", text("桌面门户: xdg-desktop-portal-gtk 后端已安装", "Desktop Portal: xdg-desktop-portal-gtk backend is installed")))
-            else:
-                print(msg("doctor_warn", text("桌面门户: 缺少 xdg-desktop-portal-gtk", "Desktop Portal: xdg-desktop-portal-gtk is missing")))
-        except Exception:
-            pass
+    if "xdg-desktop-portal-gtk" in hosts.installed_package_names():
+        print(msg("doctor_ok", text("桌面门户: xdg-desktop-portal-gtk 后端已安装", "Desktop Portal: xdg-desktop-portal-gtk backend is installed")))
+    else:
+        print(msg("doctor_warn", text("桌面门户: 缺少 xdg-desktop-portal-gtk", "Desktop Portal: xdg-desktop-portal-gtk is missing")))
 
 def _check_portal_config(env) -> None:
     xdg_curr = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
@@ -398,7 +418,7 @@ def _check_gtk_theme(env) -> None:
     else:
         print(msg("doctor_warn", text("GTK 主题: 未注册", "GTK theme: not registered")))
 
-    adw_installed = Path("/usr/share/themes/adw-gtk3").is_dir() or Path("/usr/share/themes/adw-gtk3-dark").is_dir()
+    adw_installed = hosts.manual_resource_installed("adw-gtk3")
     gtk3_ini = env.config_dir / "gtk-3.0" / "settings.ini"
     targets_adw = False
     if gtk3_ini.is_file():
@@ -408,8 +428,8 @@ def _check_gtk_theme(env) -> None:
             pass
     if (targets_adw or rendered or registered) and not adw_installed:
         print(msg("doctor_warn", text(
-            f"GTK 主题: 缺少 adw-gtk-theme（GTK3 应用将回退原生 Adwaita，请{_enable_hint('theme')} 补齐）",
-            f"GTK theme: adw-gtk-theme is missing (GTK3 apps fallback to default Adwaita; {_enable_hint('theme')})",
+            f"GTK 主题: 缺少 adw-gtk3（GTK3 应用将回退原生 Adwaita，请{_enable_hint('theme')} 补齐）",
+            f"GTK theme: adw-gtk3 is missing (GTK3 apps fallback to default Adwaita; {_enable_hint('theme')})",
         )))
 
 def _check_vm(env) -> None:
@@ -589,6 +609,17 @@ def generate_bug_report() -> Optional[Path]:
     active_comp = get_compositor()
     outputs_cmd = list(active_comp.doctor_outputs_cmd) if active_comp.doctor_outputs_cmd else None
 
+    distro = hosts.current_platform()
+
+    def package_version_argv(name):
+        if distro == "ubuntu":
+            return ["dpkg-query", "-W", "-f=${Version}", "--", name]
+        if distro == "fedora":
+            return ["rpm", "-q", "--", name]
+        if distro == "arch":
+            return ["pacman", "-Q", name] + (["mpvpaper-git"] if name == "mpvpaper" else [])
+        return None
+
     # Parallel collection of all subprocess-based info
     version_cmds = {}
     tools_to_check = set((MAIN_WM, THEME_ENGINE, "fish", "starship", "kitty", "mpvpaper", "wpctl", "ddcutil", "brightnessctl", active_comp.id))
@@ -598,7 +629,8 @@ def generate_bug_report() -> Optional[Path]:
         if cmd == "wpctl":
             version_cmds[cmd] = ["wireplumber", "--version"]
         elif cmd == "mpvpaper":
-            version_cmds[cmd] = ["pacman", "-Q", "mpvpaper", "mpvpaper-git"]
+            if argv := package_version_argv(cmd):
+                version_cmds[cmd] = argv
         else:
             version_cmds[cmd] = [cmd, "--version"]
 
@@ -609,7 +641,7 @@ def generate_bug_report() -> Optional[Path]:
             "noctalia_status": pool.submit(_run_cmd, [THEME_ENGINE, "msg", "status"]),
             "portal_status": pool.submit(_run_cmd, ["systemctl", "--user", "status", "xdg-desktop-portal"]),
             "df_home": pool.submit(_run_cmd, ["df", "-h", str(env.home)]),
-            "portal_gtk": pool.submit(_run_cmd, ["pacman", "-Qq", "xdg-desktop-portal-gtk"]),
+            "portal_gtk": pool.submit(hosts.installed_package_names, distro),
         }
         if outputs_cmd:
             futures["compositor_outputs"] = pool.submit(_run_cmd, outputs_cmd)
@@ -664,8 +696,9 @@ def generate_bug_report() -> Optional[Path]:
         if cmd == "wpctl":
             ver = next((l for l in res.stdout.splitlines() if "libwireplumber" in l.lower()), "")
             if not ver:
-                wp_fallback = _run_cmd(["pacman", "-Q", "wireplumber"])
-                ver = wp_fallback.stdout.strip() if wp_fallback else "installed"
+                argv = package_version_argv("wireplumber")
+                wp_fallback = _run_cmd(argv) if argv else None
+                ver = wp_fallback.stdout.strip() if wp_fallback and not wp_fallback.returncode else "installed"
         elif cmd == "mpvpaper":
             ver = res.stdout.splitlines()[0] if res.stdout.strip() else "installed"
         else:
@@ -688,8 +721,8 @@ def generate_bug_report() -> Optional[Path]:
     # Health Checks
     health_lines = []
     portal_gtk_res = results.get("portal_gtk")
-    if portal_gtk_res:
-        health_lines.append(f"xdg-desktop-portal-gtk: {'installed' if portal_gtk_res.returncode == 0 else 'NOT INSTALLED'}")
+    if portal_gtk_res is not None:
+        health_lines.append("xdg-desktop-portal-gtk: " + ("installed" if "xdg-desktop-portal-gtk" in portal_gtk_res else "NOT INSTALLED"))
     df_res = results.get("df_home")
     if df_res:
         lines = df_res.stdout.strip().splitlines()

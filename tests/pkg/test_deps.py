@@ -304,3 +304,53 @@ class TestDepsMenuReportsFailure(unittest.TestCase):
             with patch.object(deps.CheckboxList, "run", return_value=[]), \
                  patch.object(deps.sys.stdin, "isatty", return_value=True):
                 self.assertTrue(_quiet(deps.run_dep_menu_loop))
+
+
+class TestPluginSupply(unittest.TestCase):
+    def test_fedora_missing_manual_or_unsupported_never_runs_installer(self):
+        from nyxuri.deploy import catalog, engine
+        from nyxuri.system import platform
+
+        with TempEnv() as ctx, patch.object(platform, "installed_package_names", return_value={"zed"}), \
+             patch.object(platform, "manual_resource_installed", return_value=False), patch("shutil.which", return_value=None):
+            ctx.release.write_text("ID=fedora")
+            self.assertEqual(engine.missing_packages(catalog.load_plugin("zed")), ["manual: zed"])
+            installer = MagicMock()
+            for name, reason in (("zed", "manual: zed"), ("greeter", "unsupported: No official")):
+                steps = engine.plugin_on(name, install_packages=installer)
+                self.assertFalse(steps[-1].ok)
+                self.assertIn(reason, steps[-1].detail)
+            installer.assert_not_called()
+
+    def test_ubuntu_plugin_routes_native_and_system_flatpak_separately(self):
+        from nyxuri.system import pkg
+
+        with TempEnv() as ctx, patch.object(pkg, "install", return_value=True) as native, \
+             patch("shutil.which", return_value="/usr/bin/flatpak"), patch.object(pkg, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            ctx.release.write_text("ID=ubuntu")
+            src = ctx.home / "plugins"
+            plugin = src / "app"
+            plugin.mkdir(parents=True)
+            (plugin / "manifest.toml").write_text('schemaVersion = 1\nid = "app"\nkinds = ["config"]\n'
+                'packages = ["arch-name"]\npackages_flatpak = ["org.example.App"]\n[platforms.ubuntu]\npackages = ["ubuntu-name"]')
+            ctx.env.plugins_src = src
+            self.assertTrue(pkg.plugin_package_installer("app", ["ubuntu-name", "org.example.App"]))
+            native.assert_called_once_with(["ubuntu-name", "flatpak"])
+            self.assertEqual(run.call_args.args[0], ["flatpak", "install", "--system", "--noninteractive", "flathub", "org.example.App"])
+
+    def test_orbit_checks_gi_cairo_on_fedora(self):
+        from nyxuri.system import doctor
+
+        with TempEnv() as ctx:
+            ctx.release.write_text("ID=fedora")
+            target = ctx.env.config_dir / "noctalia/tools"
+            target.mkdir(parents=True)
+            (target / "orbit-launcher.py").touch(mode=0o755)
+            with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 1, "", "")) as run, \
+                 contextlib.redirect_stdout(io.StringIO()) as output:
+                doctor._check_orbit(ctx.env)
+            python, flag, code = run.call_args.args[0]
+            self.assertEqual([python, flag], [sys.executable, "-c"])
+            self.assertIn("gi.require_version('GtkLayerShell', '0.1')", code)
+            self.assertIn("gi.require_foreign('cairo')", code)
+            self.assertIn("python3-gobject", output.getvalue())
