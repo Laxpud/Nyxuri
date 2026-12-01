@@ -1,5 +1,5 @@
-# Laxpud 顶栏：只替换顶栏与关联的小组件设置，沿用当前字体及主题。
-# 本机显示器边距、托盘固定项和额外插件由个人配置提供，不写进预设。
+# Laxpud bar: swaps only the bar and its widget settings, keeping the active font and theme.
+# Monitor margins, pinned tray items, and extra plugins belong in personal config, not this form.
 [bar]
 order = ["Laxpud_bar"]
 
@@ -11,7 +11,7 @@ enabled = true
 position = "top"
 reserve_space = true
 thickness = 34
-# 贴住屏幕顶边才能画出内凹圆角；尺寸和边距均为逻辑像素。
+# Zero top edge margin lets concave edge corners render cleanly; sizes and margins are in logical pixels.
 margin_edge = 0
 margin_ends = 114
 radius = 14
@@ -23,7 +23,7 @@ widget_spacing = 8
 font_weight = 700
 capsule_thickness = 0.67
 color = "on_surface"
-# 日期与天气在左，署名、工作区与快捷入口居中，系统状态在右。
+# Clock and weather on the left; label, workspaces, and quick actions centered; system status on the right.
 start = ["clock", "weather"]
 center = ["group:g2", "group:quick"]
 end = ["group:g1", "group:devices"]
@@ -80,6 +80,6 @@ label_source = "id"
 pill_scale = 1.0
 active_pill_size = 2.3
 inactive_pill_size = 0.65
-# 用主题强调色表示当前工作区，空工作区用低对比度的轮廓色。
+# Highlight the active workspace with the theme accent and dim empty ones with outline_variant.
 focused_color = "primary"
 empty_color = "outline_variant"

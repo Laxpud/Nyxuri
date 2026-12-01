@@ -143,6 +143,11 @@ nyxhelp                        # cheat sheet (nyxhelp keys for keybinds)
 | [CLI Reference](https://github.com/ech678/Nyxuri/wiki/CLI-Reference) | All commands |
 | [Troubleshooting](https://github.com/ech678/Nyxuri/wiki/Troubleshooting) | Can't reach the desktop, dual-GPU glitches, themes not applying |
 
+## Other Distributions
+
+- **Ubuntu 26.04**: APT/dpkg backend, core toolchain, Niri session, Fcitx5/Portal merge migration, and Greeter validation are adapted onto the plugin architecture; extra sources (Niri, Noctalia, Quickshell) and manual fonts still need user setup. See [Ubuntu Compatibility](llms-wiki/ubuntu-compatibility.md).
+- **Fedora 42/43**: Traditional mutable `dnf`/`dnf5` systems are adapted (immutable OSTree/bootc variants are refused; Fedora 41 ships Niri 25.08 and is blocked); core RPMs and plugin manifests are wired with manual supply checks (`starship`, `cliphist`, `noctalia`, `qs`, `matugen`, `greeter` unsupported). Verified against repository metadata and unit tests; graphical login-session acceptance is pending. See [Fedora Compatibility](llms-wiki/fedora-compatibility.md).
+
 ## Community
 
 **Chat**: Telegram [@linux_ricing](https://t.me/linux_ricing) · QQ group `631425889` · Author's QQ `2040244628`<br />

@@ -404,7 +404,7 @@ def atomic_replace_item(
     are re-laid by the hook replay; user-modified and user-placed files are
     carried verbatim and reported via ``carried_out``
     ({rel: "modified"|"user"|"unknown"}). ``carry_unknown`` rules the
-    baseline-absent case: True carries (update — 宁可错保), False lets the
+    baseline-absent case: True carries (update — keep unknown files when in doubt), False lets the
     engine claim its payload names (install / ``on`` adoption). Off by
     default: bare calls keep the plain template-swap semantics; workflows
     opt in explicitly.

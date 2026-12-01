@@ -18,13 +18,15 @@ Nyxuri/
 │   │                 engine（部署执行流与安全网）· forms（形态机制）·
 │   │                 manifest · templates · sources · deploy
 │   ├─ state/         状态与快照：store（state.json 状态存储）· backup（快照）· uninstall（清理）
-│   ├─ system/        系统与桌面集成：env（环境+进程锁+日志）· i18n（双语引擎）·
-│   │                 pkg（包管理器与依赖检测）· net（网络与镜像下载）·
-│   │                 compositors（合成器契约）· theme（深浅主题）· shell（切壳网关）·
+│   ├─ system/        系统与桌面集成：env（环境+XDG 布局校验+进程锁+日志）· i18n（双语引擎）·
+│   │                 platform（发行版探针与依赖解析）· pkg（包管理器与依赖检测）·
+│   │                 greeter（Ubuntu Greeter 校验）· net（网络与镜像下载）·
+│   │                 compositors（合成器契约）· theme（深浅主题）· shell（切壳网关与 QML 预检）·
 │   │                 doctor（体检诊断）· clean（缓存清理）
-│   ├─ ui/            终端交互：tui（交互组件与样式）· menus（菜单路由）· workflows（整装编排）
+│   ├─ ui/            终端交互：tui（行式交互组件与样式）· menus（菜单路由）· workflows（整装编排）
+│   ├─ tui/           T2 Textual 全栈界面（隔离在此目录；运行环境不满足时回退 CLI）
 │   └─ cli.py · translations.toml（双语文案）· launcher.sh
-├─ plugins/           蓝图 · 13 目录 = 13 真插件（KM4 + theme 共享模板池；wallpapers/theme 为 merge 共享生活区）
+├─ plugins/           蓝图 · 14 目录 = 14 真插件（含个人图标插件 laxpud-icons；wallpapers/theme/fcitx5-rime/xdg-desktop-portal/laxpud-icons 为 merge 共享生活区）
 ├─ shell/             自研 Quickshell 桌面（契约见 shell/AGENTS.md；`shell/plugins/` 为
 │                     shell 命名空间蓝图，12 个 runtime 插件，KM4）
 ├─ tests/             镜像源码树：deploy/ pkg/ state/ desktop/ installer/

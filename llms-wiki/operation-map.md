@@ -21,9 +21,8 @@
 | `doctor [plugin]` | 插件三态对账（`Synced` / `Drifted` / `Ghost`）；无参时在对账表后附加系统体检段（`sysdoctor`） |
 
 切换前披露、切换后交报告是产品定论：`plan_on` / `plan_off`（只读）供界面披露，
-写入只走 `transaction.plugin_on` / `plugin_off` 唯一事务路径。
-第三方生命周期编排住 `nyxuri/sources.py`（内核外域模块：内核保持四模块不变，
-transaction 是唯一编排层）；`update` 撞名裁决 = 参数分派——带位置参数（插件 id）
+写入只走 `engine.plugin_on` / `plugin_off` 唯一事务路径。
+第三方生命周期编排住 `nyxuri/deploy/sources.py`（`engine` 是唯一部署编排层）；`update` 撞名裁决 = 参数分派——带位置参数（插件 id）
 即第三方插件更新，无参旗标路径仍是引擎自更新。
 
 ## 领域动词（过渡期，退役排期见 plugin-model §7）
@@ -31,7 +30,7 @@ transaction 是唯一编排层）；`update` 撞名裁决 = 参数分派——�
 | 命令 | 干啥 |
 |---|---|
 | `install [full\|config]` | 旧世界整装流水线（配置 + 壁纸插件 + 钩子重放）；后由 `on <plugin>` 接管 |
-| `update [--force\|--no-deploy] [--to <tag\|commit>]` | 拉新版本 + 重新部署（KM5：线性迁移机制已清算，账本即真相）；`--to` 锁到指定版本（system 模式 → 提示 pacman）。部署走所有权 carry（#139）：用户改动与自放文件原样搬入、Ghost 插件冻结并提示 `on` 收编；`--force` = 采纳模板侧（payload 名全部认领 + 账本重登记），不是清剿。**S1 参数分派**：带位置参数（插件 id）时此命令改走第三方插件更新，见插件动词表 |
+| `update [--deploy\|--force\|--no-deploy] [--local\|--to <tag\|commit>]` | 拉新版本 + 重新部署（KM5：线性迁移机制已清算，账本即真相）；`--to` 锁到指定版本（system 模式 → 提示 pacman）；`--local` 跳过 git 拉取/检出，直接基于当前本地仓库检出重部署已启用插件（与 `--to`/`--no-deploy` 互斥）；`--deploy` 非交互按 `carry` 重部署。部署走所有权 carry（#139）：用户改动与自放文件原样搬入、Ghost 插件冻结并提示 `on` 收编；`--force` = 采纳模板侧（payload 名全部认领 + 账本重登记），不是清剿。**S1 参数分派**：带位置参数（插件 id）时此命令改走第三方插件更新，见插件动词表 |
 | `use <plugin> …` | 见上「插件动词」表（形态轴唯一入口） |
 | `theme [toggle\|dark\|light\|sync\|status]` | 原生切换/同步深浅主题（纯 Python 调度 gsettings、GTK settings.ini、Noctalia IPC 与 Kitty 信号） |
 | `shell [get\|set <noctalia\|nyxuri-shell> [bin_path]\|switch [\|bin_path]\|restart\|status]` | 查看或切换桌面外壳运行插槽；`restart` 硬重启当前正在跑的外壳（谁在跑重启谁，锁屏/无图形会话/双端残局拒绝，不改账本偏好）。**[EXPERIMENTAL]** nyxuri-shell 开发中，输出带实验性警告 |

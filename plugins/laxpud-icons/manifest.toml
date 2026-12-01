@@ -1,3 +1,4 @@
+# Personal Niri icon overlay; hooks handle Fcitx Rime tray SVG and dconf/XWayland sync.
 schemaVersion = 1
 id = "laxpud-icons"
 kinds = ["config"]

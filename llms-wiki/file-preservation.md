@@ -75,7 +75,7 @@ niri 的 `monitor.kdl` 曾因"被 `config.kdl` 按名引用、不能改名"而�
 > 恢复前读到仓库默认的空 monitor.kdl 导致闪屏。注入在 rename 前完成，看到的就是最终态。
 
 按键级豁免 `preserve_values`：文件级 preserve 的同族扩展，声明形如
-`preserve_values = { "noctalia-config.toml" = ["enable_ddcutil"] }`。换入新目录前从旧文件
+`preserve_values = { "noctalia-config.toml" = ["enable_ddcutil", "builtin_ids"] }`（支持跨多行 TOML 数组）。换入新目录前从旧文件
 按段读出这些键的原始写法写进暂存新文件，再整体 rename。键按所在段匹配，旧文件里没有的
 键不携带（沿用新模板值），路径越界检查与 preserve 走同一套。preserve_values 目标
 **豁免于 carry**（键级机制比整文件搬运更精确，优先级更高）。
@@ -105,6 +105,10 @@ carry 吞掉按名保留）。
 Nyxuri 元数据只许在 `~/.config/nyxuri/`（backups、用户形态、hooks）。
 `~/.config/<app>/` 里不塞 Nyxuri 自己的东西——`__custom__` 是约定保留名，属 app 配置一部分，
 不算"拉屎"。`manifest.toml` 是仓库元数据，deploy 时被 `_deploy_ignore_factory` 跳过，不进 dest。
+
+## XDG 根目录边界
+
+引擎目前仅支持默认 XDG 用户根目录布局（`nyxuri/system/env.py:validate_xdg_layout()`、`nyxuri/launcher.sh` 与 `install.sh` 均在锁与日志之前执行同一校验）：若环境变量中设置了 `XDG_CONFIG_HOME`、`XDG_CACHE_HOME`、`XDG_DATA_HOME` 或 `XDG_STATE_HOME`，其解析路径必须分别等于 `$HOME/.config`、`$HOME/.cache`、`$HOME/.local/share` 与 `$HOME/.local/state`。遇到指向其他路径的拆分布局时，入口会在产生任何读写副作用前以 `XDGLayoutError` 明确拒绝，不会静默覆写环境变量。
 
 ## 动词语义表（谁传什么立场）
 

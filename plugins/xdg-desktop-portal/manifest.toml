@@ -2,6 +2,7 @@
 schemaVersion = 1
 id = "xdg-desktop-portal"
 kinds = ["config"]
+# Seed Niri and Mango routes; the hook retires only the recorded, unmodified global portals.conf.
 morphology = "merge"
 post_install = "retire-global"
 post_remove = "retire-global"

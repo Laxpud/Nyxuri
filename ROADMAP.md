@@ -22,6 +22,8 @@
 | T4 | Shell 可控性与透明化（开工时立细则） | 待开始 |
 | T5 | 多合成器解耦（门禁触发型） | 待开始 |
 | T2 | TUI Textual 重写：美学定稿 → 实测 → 引擎/界面接缝 → 全动词与单实例居中重构 → 旧界面退役 → 实机验收 | 进行中 |
+| U1 | Ubuntu 26.04 兼容：APT/dpkg 后端、插件平台声明、Shell 运行时预检与 Greeter/Fcitx5/Portal 迁移 | 已完成 |
+| F1 | Fedora 42/43 兼容：DNF/RPM 后端、不可变变体与 F41 Niri 门槛拒绝、手动探针与 Textual 回退 | 待验收 |
 
 ### T4 Shell 可控性与透明化（立项三件套）
 
@@ -121,6 +123,16 @@ S0 的 niri 适配层（`CompositorDriver` + `NiriDriver` 单文件方言）已�
 | M3 全动词 | 无参数启动切到 TUI，同时 launcher 去 `-S`、PKGBUILD `depends` 加 `python-textual`（M1 合入 main 时刻意不带，免得用户先装上用不到的依赖）；主菜单覆盖全部动词：插件（list / on / off / use / add / remove / update / doctor）、整装与自更新、主题、外壳、依赖、包管理、清理、快照 / 回滚、卸载、诊断导出、语言 | 动词对等测试（`COMMANDS` ⊆ TUI 入口 − 例外）绿；各流程 pilot 测试；transaction / forms 现有测试零退化 | 进行中：全动词主菜单 + Textual 提问后端已入 main，仅经 `python3 -m nyxuri.tui` 进入；无参启动切换、launcher 去 `-S`、PKGBUILD 依赖暂缓，旧 TUI 暂不动 |
 | M4 退役 | 删 `nyxuri/ui/tui.py`、`menus.py`，清 i18n 孤儿键；同步 AGENTS 不变量 3、overview、operation-map、tui-charter、PKGBUILD、CHANGELOG | 全量回归 + 沙箱部署 | 待开始 |
 | M5 验收 | 80 / 120 / 200 列逐屏过目，清过渡代码 | 作者实机确认 | 待开始 |
+
+### U1 Ubuntu 26.04 兼容
+
+- **已落地**：APT/dpkg 后端、封闭 `[platforms.ubuntu]` 清单声明、Shell 离屏 QML 预检、默认 XDG 布局门禁、Fcitx5/Portal 合流迁移与 Greeter 包校验（随 P4 收束入 `nyxuri/system/{platform,pkg,greeter,shell}.py` 及插件 `hooks/` 自治）。
+- **边界与契约**：Niri 26.04 多输出截图、手动字体与额外 APT 源仍需用户自行准备；详规见 [Ubuntu 兼容](llms-wiki/ubuntu-compatibility.md)，平台字段见 [manifest-schema](llms-wiki/manifest-schema.md#平台依赖覆盖)。
+
+### F1 Fedora 42/43 兼容
+
+- **已落地**：传统可变 `dnf`/`dnf5` + `rpm` 后端、`[platforms.fedora]` 清单声明、不可变变体（OSTree / Atomic / booted `bootc`）拒绝、Fedora 41 Niri `25.08` 门槛阻断、手动资源探针与 Textual 降级回退。
+- **边界与验证**：不自动开启 COPR / RPM Fusion / Terra，`mango` 与 `greeter` 显式不支持；当前已对照 Fedora 41–43 官方仓库元数据与隔离单测核验，图形登录会话实机验收待补。详规见 [Fedora 兼容](llms-wiki/fedora-compatibility.md)。
 
 ## 分支策略（PR #148 · Ubuntu 支持）
 

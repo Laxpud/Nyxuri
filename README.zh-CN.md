@@ -143,6 +143,11 @@ nyxhelp                        # 速查菜单（nyxhelp keys 看快捷键）
 | [CLI 命令手册](https://github.com/ech678/Nyxuri/wiki/CLI-Reference-zh) | 所有命令 |
 | [故障排除](https://github.com/ech678/Nyxuri/wiki/Troubleshooting-zh) | 进不去桌面、双显卡花屏、主题没生效 |
 
+## 其他发行版
+
+- **Ubuntu 26.04**：已完成 APT/dpkg 后端、核心工具链、Niri 会话、Fcitx5/Portal 合流迁移与 Greeter 校验在插件架构上的适配；额外软件源（Niri、Noctalia、Quickshell）与手动字体仍需自行准备。详见 [Ubuntu 兼容](llms-wiki/ubuntu-compatibility.md)。
+- **Fedora 42/43**：已完成传统可变 `dnf`/`dnf5` 系统的适配（拒绝不可变 OSTree/bootc 变体，Fedora 41 因 Niri 25.08 过旧而阻断）；核心 RPM 与插件清单已接入，`starship`、`cliphist`、`noctalia`、`qs`、`matugen` 走手动资源探针，`greeter` 暂不支持。当前已对照仓库元数据与单测核验，图形登录会话实机验收待补。详见 [Fedora 兼容](llms-wiki/fedora-compatibility.md)。
+
 ## 社区
 
 **交流**：TG 频道 [@linux_ricing](https://t.me/linux_ricing) · QQ 群 `631425889` · 作者 QQ `2040244628`<br />

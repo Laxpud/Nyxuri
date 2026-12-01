@@ -52,6 +52,7 @@ deploy 时根据活动形态选源目录，四条分支 + 一条冻结：
 - **use 流程**（`use_form`）：atomic swap → 模板渲染 → chmod → 槽位重放 →
   落账本 → reload。deploy-then-write。落账失败会报错返回 False——部署已落地、
   形态未记录，下次 update 按 default 重新部署。
+- **继承单叶快切与无操作短路**（`_switch_inherited_leaf`）：当整型轴为仅覆盖单个安全叶文件的继承形态（如 `noctalia` 的 `laxpud` 形态只覆盖 `zz-laxpud-bar.toml`，无槽位轴且无 `include`/`exclude`）时，`use_form` 仅原地切换该叶文件，不重铺无关文件；若目标形态名与文件哈希已与 `state.json` 一致，则直接短路部署，仅执行 `_reload`。`_reload` 在无图形会话/无 `NIRI_SOCKET` 或 `pkill` 未命中存活进程（退出码 1）时视为无操作成功。
 - **dest-missing reset** 是 sanctioned write-before-deploy：dest 已空，reset 后下次自愈。
 - **update 流程**（`_phase_atomic_deployment`）：形态本就正确，只在 dest-missing 时重置
   落账；其余分支不重写。
@@ -113,7 +114,7 @@ default = "default"
   `~/.config/niri/colors.kdl`，不再覆写核心布局 `layout.kdl`；`config.kdl` 中在
   `layout.kdl` 之后通过 `include optional=true "colors.kdl"` 引入。
 
-## CLI（`use` 动词；`preset` 为 deprecated 别名，一版周期后删除）
+## CLI（`use` 动词，唯一形态入口）
 
 ```
 nyxuri use <插件> list                # 列所有形态，* 标当前活动（list 即 status）

@@ -155,7 +155,7 @@ def activate():
         niri.install(state)
         reload_needed = register(state)
         registered = 'fragment' in state.data
-    # Noctalia may wait for its post-hook: never request a render under its lock.
+    # Noctalia may wait for its post-hook: never request a render while holding the state lock.
     if reload_needed:
         reload_noctalia(apply=registered)
 

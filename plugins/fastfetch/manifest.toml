@@ -1,3 +1,4 @@
+# fastfetch system info manifest
 schemaVersion = 1
 id = "fastfetch"
 kinds = ["config"]

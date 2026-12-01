@@ -31,6 +31,7 @@
 | `packages` | `[<目录名>]`（ui 类为 `[]`） | pacman 包名。**显式 `packages = []` 保持为空**（Flatpak/AUR-only 插件防名字泄进 pacman） |
 | `packages_aur` | `[]` | AUR 包名 |
 | `packages_flatpak` | `[]` | Flathub app id——走 `flatpak install`，永不进 pacman/AUR/PKGBUILD |
+| `[platforms.<distro>]` | `{}` | 非 Arch 发行版依赖覆盖（封闭子表：`ubuntu` / `fedora`，见[平台依赖覆盖](#平台依赖覆盖)） |
 | `preserve` | `[]` | 跨部署保留的路径（按名声明，如 `monitor.kdl`；与 Dunder 不同机制）。条目可以是**目录**：整目录归运行时管理（如 fish 的 `functions/`），部署前整树注入、off 入 Vault、目录下所有文件不入账不参与 Drifted。**禁令：preserve 目录不得混铺模板 payload**——声明即承诺"模板不在此目录铺设任何文件"，混居会把 payload 永久冻结在旧版 |
 | `preserve_values` | `{}` | 跨部署保留指定文本配置里的个别键，形如 `{ "noctalia-config.toml" = ["enable_ddcutil"] }`。旧文件里存在的键按原样带入新文件，缺失的键不携带，沿用新模板的值 |
 | `chmod` | `[]` | 部署后设 +x 的 glob（相对插件目录，如 `scripts/*.sh`） |
@@ -40,6 +41,29 @@
 | `post_remove` | `""` | off 侧生命周期钩子：同形态，实机抹白之后执行，负责清理生活区**外**的产物（KM3） |
 | `[privilege]` | 无表 | 特权副作用声明：`requires_root = true` + `system_paths = [...]`（如 greeter 的 `/etc/greetd`）。只声明事实供展示与审计，不改变执行方式 |
 | `dependencies` | `[]` | 依赖的其他 Nyxuri 插件（内核 resolver 的输入） |
+
+### 平台依赖覆盖
+
+Arch 系继续直接读取顶层 `packages`、`packages_aur` 和 `packages_flatpak`，`packaging/gen-deps.py` 也只消费顶层字段生成 AUR 元数据，确保 Debian / RPM 包名不会混进 `PKGBUILD`。Ubuntu 与 Fedora 通过封闭子表 `[platforms.<distro>]` 声明差异，解析与校验在 `nyxuri/deploy/manifest.py` 与 `nyxuri/system/platform.py`：
+
+- **允许的 `<distro>` 键**：仅限 `ubuntu` 与 `fedora`（其余键解析即报错）。
+- **允许的子键（词表封闭）**：
+  - `packages`（非空字符串数组）：对应发行版的原生 APT / DNF 包名；可显式设为空数组 `[]`（仅靠 `manual` 或无系统包的插件）。
+  - `packages_flatpak`（非空字符串数组）：覆盖顶层 `packages_flatpak`；省略时继承顶层声明。
+  - `manual`（非空字符串数组）：需人工准备的命令、字体、Rime 方案或 GTK 主题（由 `manual_resource_installed()` / `DependencyProbe` 探针检测，不交给 `apt-get` / `dnf` 安装）。
+  - `supported`（布尔）：显式声明当前平台是否支持；为 `false` 时阻断安装。
+  - `reason`（字符串）：`supported = false` 的阻断说明，或平台版本前提提示（如 Fedora Niri `>= 26.04`）。
+- **解析边界**：无 `config` 种类且顶层无任何包声明的 `runtime` 插件在非 Arch 上无需供给；其余插件若缺少对应 `[platforms.<distro>]` 表，或 `supported` 为 `true` 却未声明 `packages` / `packages_flatpak` / `manual` 中任何一项，一律判为不支持（绝不猜测或回退 Arch 包名）。缺失 `manual:` 或 `unsupported:` 项时，`supply_blocked()` 会在部署与包安装前直接中止。
+
+```toml
+# plugins/noctalia/manifest.toml 片段
+[platforms.ubuntu]
+packages = ["noctalia", "python3-gi", "gir1.2-gtklayershell-0.1", "wl-clipboard", "python3-cairo", "python3-gi-cairo"]
+
+[platforms.fedora]
+packages = ["python3-gobject", "python3-cairo", "gtk3", "gtk-layer-shell", "wl-clipboard"]
+manual = ["noctalia"]
+```
 
 ## 壳侧声明（ui 类）
 
