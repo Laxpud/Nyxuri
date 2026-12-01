@@ -1,0 +1,247 @@
+/* Nyxuri TUI — the only stylesheet.
+   Full-screen centered layout with transparent ansi_default background. */
+
+Screen,
+ModalScreen {
+    align: center middle;
+    background: $background;
+    padding: 1 1;
+}
+
+Screen.-short,
+Screen.-narrow,
+ModalScreen.-short,
+ModalScreen.-narrow {
+    padding: 0 1;
+}
+
+#column {
+    width: 72;
+    max-width: 100%;
+    height: auto;
+    max-height: 100%;
+}
+
+Wordmark {
+    height: auto;
+    margin-bottom: 1;
+}
+
+#wordmark-art,
+#wordmark-line {
+    width: 100%;
+    text-align: center;
+}
+
+#wordmark-art {
+    color: $accent;
+}
+
+#wordmark-line {
+    color: $nyx-dim;
+}
+
+Screen.-narrow #wordmark-art,
+Screen.-short #wordmark-art,
+ModalScreen.-narrow #wordmark-art,
+ModalScreen.-short #wordmark-art {
+    display: none;
+}
+
+#box {
+    height: auto;
+    border: round $nyx-dim;
+    padding: 0 1;
+}
+
+Screen.-narrow #box,
+ModalScreen.-narrow #box {
+    border: none;
+    padding: 0;
+}
+
+.body {
+    width: 100%;
+    height: auto;
+}
+
+PointerList {
+    height: auto;
+    max-height: 15;
+    border: none;
+    padding: 0;
+    background: $background;
+    scrollbar-size: 0 0;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+Screen.-short PointerList,
+ModalScreen.-short PointerList {
+    max-height: 13;
+}
+
+Screen.-tall PointerList,
+ModalScreen.-tall PointerList {
+    max-height: 22;
+}
+
+PointerList:focus {
+    border: none;
+    background-tint: $foreground 0%;
+}
+
+PointerList > .option-list--option,
+PointerList > .option-list--option-highlighted,
+PointerList:focus > .option-list--option-highlighted {
+    padding: 0;
+    background: $background;
+}
+
+PointerList > .option-list--option-highlighted,
+PointerList:focus > .option-list--option-highlighted {
+    color: $accent;
+    text-style: none;
+}
+
+Input {
+    background: $background;
+    border: none;
+    padding: 0;
+}
+
+Input:focus {
+    border: none;
+}
+
+.input-row {
+    height: auto;
+    width: 100%;
+}
+
+.input-prefix {
+    width: 2;
+    height: 1;
+    color: $accent;
+}
+
+.input-row Input {
+    width: 1fr;
+}
+
+.error-line {
+    height: auto;
+    color: $error;
+    display: none;
+}
+
+.has-error .error-line {
+    display: block;
+}
+
+.status-line {
+    height: auto;
+    color: $nyx-dim;
+    display: none;
+}
+
+.is-verifying .status-line {
+    display: block;
+}
+
+#filter-row {
+    height: auto;
+    width: 100%;
+    display: none;
+    margin-bottom: 1;
+}
+
+.filtering #filter-row {
+    display: block;
+}
+
+#filter-empty {
+    height: auto;
+    color: $nyx-dim;
+    display: none;
+}
+
+.filter-empty #filter-empty {
+    display: block;
+}
+
+#confirm-context {
+    height: auto;
+    max-height: 10;
+    background: $background;
+    scrollbar-size: 0 0;
+    padding: 0;
+    margin-bottom: 1;
+}
+
+.confirm-context-line {
+    height: auto;
+    color: $nyx-dim;
+}
+
+#task-log {
+    height: auto;
+    min-height: 3;
+    max-height: 15;
+    background: $background;
+    scrollbar-size: 0 0;
+    padding: 0;
+}
+
+Screen.-short #task-log {
+    min-height: 2;
+    max-height: 10;
+}
+
+Screen.-tall #task-log {
+    max-height: 20;
+}
+
+#task-tail-title {
+    height: auto;
+    color: $accent;
+    margin-top: 1;
+    display: none;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#task-tail-log {
+    height: auto;
+    color: $nyx-dim;
+    display: none;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+.has-tail #task-tail-title,
+.has-tail #task-tail-log {
+    display: block;
+}
+
+.lead {
+    height: auto;
+    padding: 0 2;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+.detail {
+    height: auto;
+    max-height: 2;
+    padding: 0 2;
+    color: $nyx-dim;
+}
+
+.hint {
+    height: auto;
+    padding: 0 2;
+    color: $nyx-dim;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}

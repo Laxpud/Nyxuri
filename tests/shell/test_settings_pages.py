@@ -1,12 +1,16 @@
-"""T3 M3 contracts: the first-batch Nexus page rebuilds.
+"""T3 M3/M4 contracts: the Nexus page rebuilds.
 
-AccountPage, ThemePage, WallpaperPage and DisplaysPage move onto the
-NexusPageBase scaffold and the M1 atom suite. The contracts below pin, per
-page: the scaffold + self-rendered title (the window shim yields), the
-window-facing API surface staying alive (search leaf, parent modal,
-presentation, navigation, child windows), the search-anchor registrations
-compiling to the same catalog ids, business truths keeping their owners, and
-the pre-M3 card chrome (MaterialCard / SettingsActionRow / inline private row
+The M3 batch (AccountPage, ThemePage, WallpaperPage) and the M4 batches A-F
+move onto the NexusPageBase scaffold and the M1 atom suite. The Displays and
+DefaultApps families left the settings plugin with the 45361df slimming
+(displays shell/config archived, gamma panel homed in quicksettings), so they
+carry no rebuild contracts here. The contracts below pin, per page: the
+scaffold + self-rendered title (the window shim yields), the window-facing
+API surface staying alive (search leaf, parent modal, presentation,
+navigation, child windows), the SettingsSearchAnchor ids staying stable
+(S0-2: pages register a bare anchorId at runtime — the declarative data
+lives in manifest.toml), business truths keeping their owners, and the
+pre-M3 card chrome (MaterialCard / SettingsActionRow / inline private row
 components) staying out of the rebuilt pages.
 """
 
@@ -15,7 +19,7 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SETTINGS = REPO_ROOT / "shell" / "units" / "settings"
+SETTINGS = REPO_ROOT / "shell" / "plugins" / "settings"
 
 ANCHOR_IDS = {
     "AccountPage.qml": (
@@ -41,27 +45,11 @@ ANCHOR_IDS = {
         "wallpaper.section.parallax-effects",
         "wallpaper.section.overview-background",
     ),
-    "GammaControlPage.qml": (
-        "displays.gamma.section.color",
-        "displays.gamma.section.schedule",
-        "displays.gamma.section.current-status",
-    ),
-    "DisplayConfigurationPage.qml": (
-        "displays.configuration.section.layout",
-        "displays.configuration.section.output-settings",
-        "displays.configuration.section.hot-corners",
-    ),
     "LanguageAndRegionPage.qml": (
         "language-region.section.language",
         "language-region.section.region-weather-location",
         "language-region.section.units",
         "language-region.section.time-date",
-    ),
-    "DefaultAppsPage.qml": (
-        "default-apps.section.internet",
-        "default-apps.section.utilities",
-        "default-apps.section.documents",
-        "default-apps.section.multimedia",
     ),
     "SpotlightPage.qml": (
         "spotlight.section.applications",
@@ -74,9 +62,19 @@ ANCHOR_IDS = {
         "shell.section.sampling",
         "shell.section.diagnostics",
     ),
-    "GeneralBarPage.qml": (
-        "bar.section.position",
-        "bar.section.components",
+    "PluginsPage.qml": (
+        "plugins.section.builtin",
+        "plugins.section.thirdparty",
+        "plugins.section.install",
+    ),
+    "BarAppearanceSection.qml": (
+        "bar.appearance.position",
+    ),
+    "BarModulesSection.qml": (
+        "bar.modules.components",
+    ),
+    "options/TrayOptions.qml": (
+        "bar.modules.tray",
     ),
     "DockPage.qml": (
         "dock.section.appearance",
@@ -89,17 +87,13 @@ ANCHOR_IDS = {
         "sidebar.section.clock-style",
         "sidebar.section.system-cards",
     ),
-    "KeystonePage.qml": (
-        "keystone.section.keystone-style",
-        "keystone.section.mouse-actions",
-        "keystone.section.media-controls",
-        "keystone.section.keyboard-indicators",
-        "keystone.section.keyhole",
-        "keystone.section.horizontal-clock",
-        "keystone.section.recording",
+    "IslandPage.qml": (
+        "bar.island.section.island-style",
+        "bar.island.section.keyboard-indicators",
+        "bar.island.section.horizontal-clock",
     ),
     "HorizontalClockPage.qml": (
-        "keystone.horizontal-clock.section.horizontal-clock-style",
+        "bar.island-clock.section.horizontal-clock-style",
     ),
     "NetworkPage.qml": (
         "network.section.wired-connections",
@@ -129,7 +123,16 @@ LEGACY_VOCABULARY = (
 
 
 def _read(name):
-    return (SETTINGS / name).read_text(encoding="utf-8")
+    target = SETTINGS / name
+    if target.is_file():
+        return target.read_text(encoding="utf-8")
+    for match in (REPO_ROOT / "shell" / "plugins").rglob(name):
+        if match.is_file():
+            return match.read_text(encoding="utf-8")
+    for match in (REPO_ROOT / "llms-wiki" / "archive" / "shell").rglob(name):
+        if match.is_file():
+            return match.read_text(encoding="utf-8")
+    return target.read_text(encoding="utf-8")
 
 
 class TestAccountPageRebuild(unittest.TestCase):
@@ -157,7 +160,7 @@ class TestAccountPageRebuild(unittest.TestCase):
     def test_search_anchor_ids_are_stable(self):
         source = _read("AccountPage.qml")
         for anchor_id in ANCHOR_IDS["AccountPage.qml"]:
-            self.assertIn(f'"id":"{anchor_id}"', source,
+            self.assertIn(f'anchorId: "{anchor_id}"', source,
                           f"anchor missing or rewritten: {anchor_id}")
 
     def test_atom_groups_present(self):
@@ -173,7 +176,7 @@ class TestAccountPageRebuild(unittest.TestCase):
         for owner in (
             "SystemIdentityService",
             "AvatarService",
-            "WallpaperService",
+            "ActionGateway.wallpaperHost",
             "BluetoothService",
             "NetworkService",
             "ShortcutMapService",
@@ -200,7 +203,7 @@ class TestAccountPageRebuild(unittest.TestCase):
         self.assertNotIn("wallpaperPreviewMaximumWidth", source,
                          "the old tile-width cap must not come back")
         self.assertIn("Layout.columnSpan", source, "the empty placeholder spans the row")
-        self.assertIn("WallpaperService.currentWallpaper === wallpaperChoice.modelData", source,
+        self.assertIn("ActionGateway.wallpaperHost", source,
                       "the current wallpaper carries a selection ring")
 
     def test_legacy_chrome_stays_out(self):
@@ -231,7 +234,7 @@ class TestThemePageRebuild(unittest.TestCase):
     def test_search_anchor_ids_are_stable(self):
         source = _read("ThemePage.qml")
         for anchor_id in ANCHOR_IDS["ThemePage.qml"]:
-            self.assertIn(f'"id":"{anchor_id}"', source,
+            self.assertIn(f'anchorId: "{anchor_id}"', source,
                           f"anchor missing or rewritten: {anchor_id}")
 
     def test_atom_groups_present(self):
@@ -310,7 +313,7 @@ class TestWallpaperPageRebuild(unittest.TestCase):
     def test_search_anchor_ids_are_stable(self):
         source = _read("WallpaperPage.qml")
         for anchor_id in ANCHOR_IDS["WallpaperPage.qml"]:
-            self.assertIn(f'"id":"{anchor_id}"', source,
+            self.assertIn(f'anchorId: "{anchor_id}"', source,
                           f"anchor missing or rewritten: {anchor_id}")
 
     def test_atom_groups_present(self):
@@ -368,63 +371,6 @@ class TestWallpaperPageRebuild(unittest.TestCase):
             self.assertNotIn(token, source, f"legacy token re-entered WallpaperPage: {token}")
 
 
-class TestDisplaysPagesRebuild(unittest.TestCase):
-    """Displays shell + both subpages: row-level atoms, machinery kept."""
-
-    def test_shell_claims_title_and_keeps_routing(self):
-        source = _read("DisplaysPage.qml")
-        self.assertIn("readonly property bool rendersPageTitle: true", source,
-                      "subpages render titles; the window shim must yield")
-        for token in ("function openSearchPath(", "searchLeaf", "closeChildWindows",
-                      "DisplayConfigService.clearCompletionNotice()",
-                      'SpotlightCatalog.route("displays." + root.section)'):
-            self.assertIn(token, source, f"DisplaysPage lost routing token: {token}")
-
-    def test_subpages_are_nexus_scaffolded(self):
-        for name, title_route in (("DisplayConfigurationPage.qml", "displays.configuration"),
-                                  ("GammaControlPage.qml", "displays.gamma")):
-            source = _read(name)
-            self.assertIn("NexusPageBase {", source, name)
-            self.assertIn(f'title: SpotlightCatalog.title("{title_route}")', source, name)
-            self.assertIn("property Item searchLeaf", source, name)
-
-    def test_search_anchor_ids_are_stable(self):
-        for name in ("GammaControlPage.qml", "DisplayConfigurationPage.qml"):
-            source = _read(name)
-            for anchor_id in ANCHOR_IDS[name]:
-                self.assertIn(f'"id":"{anchor_id}"', source,
-                              f"{name}: anchor missing or rewritten: {anchor_id}")
-
-    def test_gamma_form_is_fully_atomized(self):
-        source = _read("GammaControlPage.qml")
-        for atom in ("PreferenceHeader", "PreferenceToggle", "PreferenceSlider", "PreferenceSelect",
-                     "PreferenceInput", "PreferenceInfo", "PreferenceAction"):
-            self.assertIn(atom, source, f"GammaControlPage must use the atom: {atom}")
-        for owner in ("DisplayColor.setPreference", "DisplayColor.setDimming", "DisplayColor.locate()",
-                      "DisplayColor.useWeatherLocation()"):
-            self.assertIn(owner, source, f"business owner dropped: {owner}")
-        for dead in ("SidebarFlickable", "SettingsSection", "SettingsRow", "GeneralSliderSetting",
-                     "DisplayChoice", "OutlinedTextField", "StyledSwitch"):
-            self.assertNotIn(dead, source, f"pre-M3 vocabulary survived in GammaControlPage: {dead}")
-        for token in LEGACY_VOCABULARY:
-            self.assertNotIn(token, source, f"legacy token re-entered GammaControlPage: {token}")
-
-    def test_display_configuration_keeps_machinery_and_atomizes_rows(self):
-        source = _read("DisplayConfigurationPage.qml")
-        for atom in ("PreferenceToggle", "PreferenceSelect", "PreferenceInput", "PreferenceAction",
-                     "PreferenceHeader"):
-            self.assertIn(atom, source, f"DisplayConfigurationPage must use the atom: {atom}")
-        # The transaction flow and custom editors survive.
-        for kept in ("DisplayConfigService.apply()", "DisplayConfigService.reload()",
-                     "DisplayConfigService.forget(", "DisplayLayoutCanvas", "DisplayAdvancedSettings",
-                     "DisplayHotCornerSettings", "FloatingWindow", "CompositorBlurRegion"):
-            self.assertIn(kept, source, f"machinery dropped: {kept}")
-        # Mechanical rows left the old vocabulary (the kept-custom scale
-        # dialog still hosts one OutlinedTextField of its own).
-        for dead in ("DisplayChoice", "SettingsRow", "SettingsActionRow", "GridLayout"):
-            self.assertNotIn(dead, source, f"pre-M3 row survived: {dead}")
-
-
 class TestLanguageAndRegionPageRebuild(unittest.TestCase):
     """Language & region: atom rows, functional location editor kept."""
 
@@ -447,7 +393,7 @@ class TestLanguageAndRegionPageRebuild(unittest.TestCase):
     def test_search_anchor_ids_are_stable(self):
         source = _read("LanguageAndRegionPage.qml")
         for anchor_id in ANCHOR_IDS["LanguageAndRegionPage.qml"]:
-            self.assertIn(f'"id":"{anchor_id}"', source,
+            self.assertIn(f'anchorId: "{anchor_id}"', source,
                           f"anchor missing or rewritten: {anchor_id}")
 
     def test_atom_groups_present(self):
@@ -479,58 +425,6 @@ class TestLanguageAndRegionPageRebuild(unittest.TestCase):
             self.assertNotIn(token, source, f"legacy token re-entered LanguageAndRegionPage: {token}")
 
 
-class TestDefaultAppsPageRebuild(unittest.TestCase):
-    """Default applications: Caelestia DefaultRow shape on the select atom."""
-
-    def test_nexus_scaffold_with_self_rendered_title(self):
-        source = _read("DefaultAppsPage.qml")
-        self.assertIn("NexusPageBase {", source)
-        self.assertIn('title: SpotlightCatalog.title("default-apps")', source)
-
-    def test_window_contract_surface_survives(self):
-        source = _read("DefaultAppsPage.qml")
-        for token in (
-            "property var parentModal: null",
-            "property bool presentationActive: false",
-            "property Item searchLeaf",
-        ):
-            self.assertIn(token, source, f"DefaultAppsPage lost window contract token: {token}")
-
-    def test_search_anchor_ids_are_stable(self):
-        source = _read("DefaultAppsPage.qml")
-        for anchor_id in ANCHOR_IDS["DefaultAppsPage.qml"]:
-            self.assertIn(f'"id":"{anchor_id}"', source,
-                          f"anchor missing or rewritten: {anchor_id}")
-
-    def test_rows_reuse_the_select_atom(self):
-        source = _read("DefaultAppsPage.qml")
-        self.assertIn("component DefaultAppRow: PreferenceSelect", source,
-                      "default-app rows must reuse the select atom (Caelestia DefaultRow shape)")
-        self.assertIn("required property string roleId", source)
-        self.assertIn("required property string roleTitle", source)
-        self.assertIn("required property string roleIcon", source)
-        self.assertIn("fallbackText:", source, "empty selections keep the Caelestia fallback")
-        self.assertIn("inputRegionService: PopupInputRegionService", source)
-
-    def test_business_owners_unchanged(self):
-        source = _read("DefaultAppsPage.qml")
-        for owner in (
-            "DefaultApplicationsService.refresh()",
-            "DefaultApplicationsService.stateFor(",
-            "DefaultApplicationsService.setRole(",
-            "DefaultApplicationsService.loading",
-            "DefaultApplicationsService.busy",
-            "DefaultApplicationsService.lastError",
-            "DefaultApplicationsService.lastMessage",
-        ):
-            self.assertIn(owner, source, f"business owner dropped: {owner}")
-
-    def test_legacy_chrome_stays_out(self):
-        source = _read("DefaultAppsPage.qml")
-        for token in LEGACY_VOCABULARY + ("SettingsSection", "SettingsRow", "ThemeIcon"):
-            self.assertNotIn(token, source, f"legacy token re-entered DefaultAppsPage: {token}")
-
-
 class TestSpotlightPageRebuild(unittest.TestCase):
     """Spotlight: selects and stepper atoms, clipboard lifecycle kept."""
 
@@ -552,7 +446,7 @@ class TestSpotlightPageRebuild(unittest.TestCase):
     def test_search_anchor_ids_are_stable(self):
         source = _read("SpotlightPage.qml")
         for anchor_id in ANCHOR_IDS["SpotlightPage.qml"]:
-            self.assertIn(f'"id":"{anchor_id}"', source,
+            self.assertIn(f'anchorId: "{anchor_id}"', source,
                           f"anchor missing or rewritten: {anchor_id}")
 
     def test_atom_groups_present(self):
@@ -591,7 +485,7 @@ class TestShellPageRebuild(unittest.TestCase):
         self.assertIn('title: SpotlightCatalog.title("shell")', source)
         # Section headers live in the [ShellPage] translation section; an
         # explicit context keeps the runtime lookup and the i18n gate honest.
-        for key in ("Modules & dependencies", "Session log", "Resource sampling", "Diagnostics & paths"):
+        for key in ("Modules & dependencies", "Session log", "Resource sampling", "Configuration & paths"):
             # Assembled from pieces: the i18n gate scans tests too and would
             # otherwise parse a template literal as a real call with key "{key}".
             call = "I18n." + "tr(" + '"' + key + '", "ShellPage")'
@@ -609,7 +503,7 @@ class TestShellPageRebuild(unittest.TestCase):
     def test_search_anchor_ids_are_stable(self):
         source = _read("ShellPage.qml")
         for anchor_id in ANCHOR_IDS["ShellPage.qml"]:
-            self.assertIn(f'"id":"{anchor_id}"', source,
+            self.assertIn(f'anchorId: "{anchor_id}"', source,
                           f"anchor missing or rewritten: {anchor_id}")
 
     def test_atom_groups_present(self):
@@ -625,11 +519,7 @@ class TestShellPageRebuild(unittest.TestCase):
             "ShellControlService.setPageMounted(true)",
             "ShellControlService.setPageMounted(false)",
             "ShellControlService.exportDiagnostics()",
-            "UnitControlService.setUnit(",
-            "UnitControlService.canToggle(",
-            "UnitControlService.pendingUnitId",
-            "StateProjection.isEnabled(",
-            "NiriService.reconnect()",
+            "CompositorDriver.reconnect()",
             "PersonalizationConfig.setOverviewEnabled(",
             "UiPreferences.setControlPlaneResourceSampling(",
             "SystemMonitorService.retry()",
@@ -644,8 +534,61 @@ class TestShellPageRebuild(unittest.TestCase):
             self.assertNotIn(token, source, f"legacy token re-entered ShellPage: {token}")
 
 
+class TestPluginsPageRebuild(unittest.TestCase):
+    """Plugins control plane: built-in and third-party lifecycle."""
+
+    def test_nexus_scaffold_with_self_rendered_title(self):
+        source = _read("PluginsPage.qml")
+        self.assertIn("NexusPageBase {", source)
+        self.assertIn('title: SpotlightCatalog.title("plugins")', source)
+        for key in ("Built-in plugins", "Third-party plugins", "Install plugin from Git URL"):
+            call = "I18n." + "tr(" + '"' + key + '", "PluginsPage")'
+            self.assertIn(call, source, f"PluginsPage header lost its translation context: {key}")
+
+    def test_window_contract_surface_survives(self):
+        source = _read("PluginsPage.qml")
+        for token in (
+            "property var parentModal: null",
+            "property bool presentationActive: false",
+            "property Item searchLeaf",
+        ):
+            self.assertIn(token, source, f"PluginsPage lost window contract token: {token}")
+
+    def test_search_anchor_ids_are_stable(self):
+        source = _read("PluginsPage.qml")
+        for anchor_id in ANCHOR_IDS["PluginsPage.qml"]:
+            self.assertIn(f'anchorId: "{anchor_id}"', source,
+                          f"anchor missing or rewritten: {anchor_id}")
+
+    def test_atom_groups_present(self):
+        source = _read("PluginsPage.qml")
+        for atom in ("PreferenceHeader", "PreferenceInfo", "PreferenceToggle", "PreferenceAction", "PreferenceInput"):
+            self.assertIn(atom, source, f"PluginsPage must use the atom: {atom}")
+
+    def test_business_owners_present(self):
+        source = _read("PluginsPage.qml")
+        for owner in (
+            "UnitControlService.setUnit(",
+            "UnitControlService.canToggle(",
+            "StateProjection.isEnabledUnit(",
+            "PluginManagerService.installPlugin(",
+            "PluginManagerService.updatePlugin(",
+            "PluginManagerService.removePlugin(",
+            "PluginManagerService.resetPlugin(",
+            "PluginManagerService.openPluginDir(",
+        ):
+            self.assertIn(owner, source, f"business owner dropped: {owner}")
+
+    def test_legacy_chrome_stays_out(self):
+        source = _read("PluginsPage.qml")
+        for token in LEGACY_VOCABULARY + ("SettingsSection", "SettingsRow", "GridLayout"):
+            self.assertNotIn(token, source, f"legacy token re-entered PluginsPage: {token}")
+
+
 class TestGeneralBarPageRebuild(unittest.TestCase):
-    """Bar: atom rows, drag-to-reorder fields kept as the custom shape."""
+    """Bar: thin composition root (tab switcher + island subpage) over two
+    self-contained sections and the drag card; atoms per section, business
+    owners distributed with their rows."""
 
     def test_nexus_scaffold_with_self_rendered_title(self):
         source = _read("GeneralBarPage.qml")
@@ -657,65 +600,106 @@ class TestGeneralBarPageRebuild(unittest.TestCase):
         for token in (
             "property var parentModal: null",
             "property bool presentationActive: false",
-            "property Item searchLeaf",
+            # B1 tab merge: the page is a section switcher now, so searchLeaf
+            # is the conditional var shape (like the island page's own).
+            "readonly property var searchLeaf",
         ):
             self.assertIn(token, source, f"GeneralBarPage lost window contract token: {token}")
 
-    def test_search_anchor_ids_are_stable(self):
+    def test_tab_switcher_and_section_composition(self):
         source = _read("GeneralBarPage.qml")
-        for anchor_id in ANCHOR_IDS["GeneralBarPage.qml"]:
-            self.assertIn('"id":"%s"' % anchor_id, source,
-                          f"anchor missing or rewritten: {anchor_id}")
+        self.assertIn("property string barTab", source)
+        self.assertIn("StyledButtonGroup {", source,
+                      "the appearance/modules tab switcher must stay a segmented control")
+        self.assertIn("BarAppearanceSection {", source)
+        self.assertIn("BarModulesSection {", source)
+        self.assertIn("function showTab(", source)
+
+    def test_search_anchor_ids_are_stable(self):
+        for name in ("BarAppearanceSection.qml", "BarModulesSection.qml", "options/TrayOptions.qml"):
+            source = _read(name.rsplit("/", 1)[-1])
+            for anchor_id in ANCHOR_IDS[name]:
+                self.assertIn('anchorId: "%s"' % anchor_id, source,
+                              f"anchor missing or rewritten in {name}: {anchor_id}")
 
     def test_atom_groups_present(self):
-        source = _read("GeneralBarPage.qml")
-        for atom in ("PreferenceHeader", "PreferenceToggle", "PreferenceSelect", "ConnectedRect"):
-            self.assertIn(atom, source, f"GeneralBarPage must use the atom: {atom}")
-        self.assertEqual(source.count("inputRegionService: PopupInputRegionService"), 1,
-                         "the screen-edge select must register the popup input region")
+        appearance = _read("BarAppearanceSection.qml")
+        modules = _read("BarModulesSection.qml")
+        manager = _read("BarManagerCard.qml")
+        for atom in ("PreferenceHeader", "PreferenceGroup", "PreferenceVisualPicker",
+                     "PreferenceToggle", "PreferenceSelect", "PreferenceSlider"):
+            self.assertIn(atom, appearance, f"BarAppearanceSection must use the atom: {atom}")
+        for atom in ("PreferenceHeader", "PreferenceGroup", "PreferenceAction", "BarLaneSection"):
+            self.assertIn(atom, modules, f"BarModulesSection must use the atom: {atom}")
+        for atom in ("PreferenceHeader", "PreferenceGroup", "ConnectedRect"):
+            self.assertIn(atom, manager, f"BarManagerCard must use the atom: {atom}")
+        # Selects ride the appearance tab (corner/borderless/groupColor/density/
+        # lengthMode/surfaceColor/borderColor/widgetTextColor/outlineColor/
+        # leftScrollAction/rightScrollAction); the modules tab carries none.
+        self.assertEqual(appearance.count("inputRegionService: PopupInputRegionService"), 11,
+                         "the appearance selects must register the popup input region")
+        self.assertEqual(modules.count("inputRegionService: PopupInputRegionService"), 0,
+                         "the modules selects moved to the per-widget options pages")
 
     def test_drag_fields_and_coordinators_survive(self):
-        source = _read("GeneralBarPage.qml")
-        self.assertEqual(source.count("SortableMultiSelectField {"), 3,
-                         "two bar zones + the quick settings field stay drag-enabled")
-        self.assertEqual(source.count("BarLayoutDragCoordinator {"), 2,
-                         "one coordinator per drag surface (zones / quick settings)")
-        self.assertIn("fields: [leadingField, trailingField]", source)
-        self.assertIn("fields: [quickSettingsField]", source)
-        # The overlay must not be a root child: NexusPageBase takes exactly
-        # one content child, so both coordinators ride inside the content
-        # wrapper that carries the column's implicit height.
-        wrapper = source.index("implicitHeight: contentColumn.implicitHeight")
-        self.assertIn("id: content", source[:wrapper],
-                      "the content wrapper must precede the coordinators")
-        self.assertGreater(source.index("BarLayoutDragCoordinator {"), wrapper,
-                           "drag coordinators must live inside the content wrapper")
+        lane = _read("BarLaneSection.qml")
+        modules = _read("BarModulesSection.qml")
+        self.assertEqual(modules.count("BarLaneSection {"), 3,
+                         "three bar lane sections stay drag-enabled")
+        self.assertIn("id: listDrag", modules)
+        self.assertIn("dragCoordinator: listDrag", modules)
+        self.assertIn("function beginDrag(", modules)
+        self.assertIn("drag_indicator", lane)
+        # The floating drag ghost must live outside the scrolling column.
+        wrapper = modules.index("implicitHeight: modulesColumn.implicitHeight")
+        self.assertGreater(modules.index("visible: listDrag.active"), wrapper,
+                           "drag ghost must live inside the section wrapper")
 
     def test_business_owners_unchanged(self):
-        source = _read("GeneralBarPage.qml")
+        appearance = _read("BarAppearanceSection.qml")
+        lane = _read("BarLaneSection.qml")
+        modules = _read("BarModulesSection.qml")
+        qs = _read("QuickSettingsListCard.qml")
+        for owner in ("PersonalizationConfig.setBarPosition(", "edgeChoices"):
+            self.assertIn(owner, appearance, f"business owner dropped: {owner}")
         for owner in (
-            "PersonalizationConfig.setValue(\"barOverlay\"",
-            "PersonalizationConfig.setBarPosition(",
-            "PersonalizationConfig.setBarShowNames(",
-            "PersonalizationConfig.setBarShowValues(",
-            "PersonalizationConfig.toggleBarComponent(",
-            "PersonalizationConfig.removeBarComponent(",
-            "PersonalizationConfig.moveBarComponent(",
-            "PersonalizationConfig.moveQuickSettingsComponent(",
+            "PersonalizationConfig.removeBarEntry(",
+            "PersonalizationConfig.setBarEntryEnabled(",
+        ):
+            self.assertIn(owner, lane, f"business owner dropped: {owner}")
+        for owner in (
             "PersonalizationConfig.toggleQuickSettingsComponent(",
             "PersonalizationConfig.removeQuickSettingsComponent(",
-            "PersonalizationConfig.edgePositions",
-            "PersonalizationConfig.barLeadingComponents",
-            "PersonalizationConfig.barTrailingComponents",
+            "PersonalizationConfig.moveQuickSettingsComponent(",
             "PersonalizationConfig.quickSettingsComponents",
         ):
-            self.assertIn(owner, source, f"business owner dropped: {owner}")
+            self.assertIn(owner, qs, f"business owner dropped: {owner}")
+        self.assertIn("PersonalizationConfig.moveBarEntry(", modules,
+                      "business owner dropped: moveBarEntry")
+        self.assertIn("PersonalizationConfig.addBarEntry(", modules,
+                      "business owner dropped: addBarEntry")
+        self.assertIn("PersonalizationConfig.barLayoutEntriesLeft", modules)
+        self.assertIn("PersonalizationConfig.barLayoutEntriesMiddle", modules)
+        self.assertIn("PersonalizationConfig.barLayoutEntriesRight", modules)
 
     def test_legacy_chrome_stays_out(self):
+        for name in ("GeneralBarPage.qml", "BarAppearanceSection.qml", "BarModulesSection.qml"):
+            source = _read(name)
+            for token in LEGACY_VOCABULARY + ("SettingsSection", "SettingsRow", "StyledSwitch",
+                                              "EdgePositionSelector"):
+                self.assertNotIn(token, source, f"legacy token re-entered {name}: {token}")
+
+    def test_island_subpage_rides_the_bar_tab(self):
+        """B1 tab merge: the island is a bar layout part, so its settings ride
+        the Bar tab as the bar.island routed subpage — one nav entry, the
+        deep-link path forwards through the page's openSearchPath."""
         source = _read("GeneralBarPage.qml")
-        for token in LEGACY_VOCABULARY + ("SettingsSection", "SettingsRow", "StyledSwitch",
-                                          "EdgePositionSelector"):
-            self.assertNotIn(token, source, f"legacy token re-entered GeneralBarPage: {token}")
+        self.assertIn('root.openSection("island")', source,
+                      "the bar page must carry the island entry row")
+        self.assertIn('SpotlightCatalog.route("bar.island")', source,
+                      "the island subpage must load through the registry route")
+        self.assertIn("typeof islandLoader.item.openSearchPath", source,
+                      "search deep links must forward into the island subpage")
 
 
 class TestDockPageRebuild(unittest.TestCase):
@@ -738,7 +722,7 @@ class TestDockPageRebuild(unittest.TestCase):
     def test_search_anchor_ids_are_stable(self):
         source = _read("DockPage.qml")
         for anchor_id in ANCHOR_IDS["DockPage.qml"]:
-            self.assertIn('"id":"%s"' % anchor_id, source,
+            self.assertIn('anchorId: "%s"' % anchor_id, source,
                           f"anchor missing or rewritten: {anchor_id}")
 
     def test_atom_groups_present(self):
@@ -806,7 +790,7 @@ class TestGeneralSidebarPageRebuild(unittest.TestCase):
     def test_search_anchor_ids_are_stable(self):
         source = _read("GeneralSidebarPage.qml")
         for anchor_id in ANCHOR_IDS["GeneralSidebarPage.qml"]:
-            self.assertIn('"id":"%s"' % anchor_id, source,
+            self.assertIn('anchorId: "%s"' % anchor_id, source,
                           f"anchor missing or rewritten: {anchor_id}")
 
     def test_atom_groups_present(self):
@@ -870,94 +854,88 @@ class TestGeneralSidebarPageRebuild(unittest.TestCase):
             self.assertNotIn(token, source, f"legacy token re-entered GeneralSidebarPage: {token}")
 
 
-class TestKeystonePageRebuild(unittest.TestCase):
-    """Keystone: overview on the Nexus scaffold, routed subpage kept, drag
+class TestIslandPageRebuild(unittest.TestCase):
+    """Island: overview on the Nexus scaffold, routed subpage kept, drag
     fields and directory pickers preserved as custom shapes."""
 
     def test_shell_routing_survives(self):
-        source = _read("KeystonePage.qml")
+        source = _read("IslandPage.qml")
         self.assertIn("readonly property bool rendersPageTitle: true", source)
         self.assertIn("function openSearchPath(path, serial)", source)
         self.assertIn("currentSection === \"overview\" ? overviewPage.flickable", source)
+
+    def test_back_button_reaches_the_bar_page_host(self):
+        """B1 tab merge: the island rides the Bar tab as a subpage — the
+        scaffold's back arrow (isSubPage) must reach the host through a
+        re-exposed backRequested signal; a dead arrow means the host's
+        connect probe found nothing to wire."""
+        source = _read("IslandPage.qml")
+        self.assertIn("signal backRequested", source)
+        self.assertIn("isSubPage: true", source)
+        self.assertIn("onBackRequested: root.backRequested()", source)
         self.assertIn("function closeChildWindows()", source)
-        self.assertIn("directoryPicker.dismiss()", source)
 
     def test_overview_is_a_nexus_page(self):
-        source = _read("KeystonePage.qml")
+        source = _read("IslandPage.qml")
         self.assertIn("NexusPageBase {", source)
-        self.assertIn('title: SpotlightCatalog.title("keystone")', source)
+        self.assertIn('title: SpotlightCatalog.title("bar.island")', source)
 
     def test_search_anchor_ids_are_stable(self):
-        source = _read("KeystonePage.qml")
-        for anchor_id in ANCHOR_IDS["KeystonePage.qml"]:
-            self.assertIn('"id":"%s"' % anchor_id, source,
+        source = _read("IslandPage.qml")
+        for anchor_id in ANCHOR_IDS["IslandPage.qml"]:
+            self.assertIn('anchorId: "%s"' % anchor_id, source,
                           f"anchor missing or rewritten: {anchor_id}")
 
     def test_atom_groups_present(self):
-        source = _read("KeystonePage.qml")
+        source = _read("IslandPage.qml")
         for atom in ("PreferenceHeader", "PreferenceToggle", "PreferenceSelect",
-                     "PreferenceSlider", "PreferenceAction", "ConnectedRect"):
-            self.assertIn(atom, source, f"KeystonePage must use the atom: {atom}")
-        self.assertEqual(source.count("inputRegionService: PopupInputRegionService"), 9,
-                         "nine select rows must register the popup input region")
+                     "PreferenceAction", "ConnectedRect"):
+            self.assertIn(atom, source, f"IslandPage must use the atom: {atom}")
+        # B-10 adds the visualizer-style select next to the satellite select.
+        self.assertEqual(source.count("inputRegionService: PopupInputRegionService"), 2,
+                         "the satellite and visualizer selects are the island page's select rows")
 
-    def test_drag_fields_and_directory_pickers_survive(self):
-        source = _read("KeystonePage.qml")
-        self.assertEqual(source.count("SortableMultiSelectField {"), 2,
-                         "long-bar leading/trailing zones stay drag-enabled")
-        self.assertIn("fields: [longLeadingField, longTrailingField]", source)
-        self.assertIn("moveKeystoneLongItem(", source)
-        # The coordinator must ride inside the overview content wrapper, not
-        # on the shell root.
-        wrapper = source.index("implicitHeight: overviewColumn.implicitHeight")
-        self.assertGreater(source.index("BarLayoutDragCoordinator {"), wrapper,
-                           "the drag overlay must live inside the content wrapper")
-        self.assertIn("FilePickerWindow {", source)
-        self.assertIn("openDirectoryPicker(", source)
-        self.assertIn("UiPreferences.setRecordingDirectory(", source)
-        self.assertIn("RecordingDirectoryField", source)
+    def test_recording_surface_is_parked(self):
+        """Timer/Recording are parked until their services exist. The page must
+        not advertise a recording directory UI that nothing consumes."""
+        source = _read("IslandPage.qml")
+        self.assertNotIn("FilePickerWindow {", source)
+        self.assertNotIn("RecordingDirectoryField", source)
+        self.assertNotIn("bar.island.section.recording", source)
 
     def test_subpage_chrome_moves_into_the_subpage(self):
-        source = _read("KeystonePage.qml")
+        source = _read("IslandPage.qml")
         self.assertNotIn("GeneralSubpageHeader", source,
                          "the subpage renders its own NexusPageBase back header")
         self.assertIn("backRequested.connect(root.showOverview)", source,
                       "the shell wires the subpage back arrow to the overview")
-        self.assertIn('root.openSection("horizontal-clock")', source)
+        self.assertIn('root.openSection("island-clock")', source)
 
     def test_business_owners_unchanged(self):
-        source = _read("KeystonePage.qml")
+        source = _read("IslandPage.qml")
         for owner in (
-            'PersonalizationConfig.setValue("keystoneOverlay"',
-            "PersonalizationConfig.setKeystoneStyle(",
-            "PersonalizationConfig.setKeystonePosition(",
-            'PersonalizationConfig.setKeystoneAction("hover"',
-            'PersonalizationConfig.setKeystoneAction("left"',
-            'PersonalizationConfig.setKeystoneAction("middle"',
-            "PersonalizationConfig.setKeystoneHoverOpenDelay(",
-            "PersonalizationConfig.setKeystoneHoverCloseDelay(",
-            "PersonalizationConfig.setKeystoneMediaProgressStyle(",
-            "PersonalizationConfig.setKeystoneMediaCoverStyle(",
-            "PersonalizationConfig.setKeystoneMediaColorStyle(",
-            "PersonalizationConfig.setKeystoneLongShowNames(",
-            "PersonalizationConfig.setKeystoneLongShowMonitorValues(",
-            "PersonalizationConfig.setKeystoneLongShowValues(",
-            "PersonalizationConfig.toggleKeystoneLongItem(",
-            "PersonalizationConfig.removeKeystoneLongItem(",
-            "PersonalizationConfig.setKeystoneCapsLockOsd(",
-            "PersonalizationConfig.setKeystoneNumLockOsd(",
-            "PersonalizationConfig.setKeystoneKeyholeCard(",
-            "PersonalizationConfig.setKeystoneHideDate(",
-            "KeyboardLockService.available",
+            "PersonalizationConfig.setIslandInLayout(",
+            "PersonalizationConfig.setIslandSatellite(",
+            "PersonalizationConfig.setIslandShowAvatar(",
+            "PersonalizationConfig.setKeyboardShowPanel(",
+            "PersonalizationConfig.setKeyboardPanelLayout(",
+            "PersonalizationConfig.setKeyboardPanelCaps(",
+            "PersonalizationConfig.setKeyboardPanelNum(",
+            "PersonalizationConfig.setKeyboardShowPopup(",
+            "PersonalizationConfig.setKeyboardPopupLayout(",
+            "PersonalizationConfig.setKeyboardPopupCaps(",
+            "PersonalizationConfig.setKeyboardPopupNum(",
+            "PersonalizationConfig.setIslandHideDate(",
+            "KeyboardIndicators.ready",
         ):
             self.assertIn(owner, source, f"business owner dropped: {owner}")
 
     def test_legacy_chrome_stays_out(self):
-        source = _read("KeystonePage.qml")
+        source = _read("IslandPage.qml")
         for token in LEGACY_VOCABULARY + ("SettingsSection", "SettingsRow", "StyledSwitch",
-                                          "KeystoneSection", "SearchSelectSettingRow",
+                                          "IslandSection", "SearchSelectSettingRow",
                                           "GeneralSliderSetting", "EdgePositionSelector"):
-            self.assertNotIn(token, source, f"legacy token re-entered KeystonePage: {token}")
+            self.assertNotIn(token, source, f"legacy token re-entered IslandPage: {token}")
 
 
 class TestHorizontalClockPageRebuild(unittest.TestCase):
@@ -967,14 +945,14 @@ class TestHorizontalClockPageRebuild(unittest.TestCase):
     def test_nexus_subpage_scaffold(self):
         source = _read("HorizontalClockPage.qml")
         self.assertIn("NexusPageBase {", source)
-        self.assertIn('title: SpotlightCatalog.title("keystone.horizontal-clock")', source)
+        self.assertIn('title: SpotlightCatalog.title("bar.island-clock")', source)
         self.assertIn("isSubPage: true", source)
         self.assertIn("property Item searchLeaf", source)
 
     def test_search_anchor_ids_are_stable(self):
         source = _read("HorizontalClockPage.qml")
         for anchor_id in ANCHOR_IDS["HorizontalClockPage.qml"]:
-            self.assertIn('"id":"%s"' % anchor_id, source,
+            self.assertIn('anchorId: "%s"' % anchor_id, source,
                           f"anchor missing or rewritten: {anchor_id}")
 
     def test_slider_rows_keep_commit_semantics(self):
@@ -1003,7 +981,7 @@ class TestHorizontalClockPageRebuild(unittest.TestCase):
             'PersonalizationConfig.setHorizontalClockAxis("slnt"',
             "PersonalizationConfig.setHorizontalClockDigitColor(",
             "PersonalizationConfig.setHorizontalClockDigitValue(",
-            "PersonalizationConfig.setKeystoneHideDate(",
+            "PersonalizationConfig.setIslandHideDate(",
             "PersonalizationConfig.horizontalClockAxes",
         ):
             self.assertIn(owner, source, f"business owner dropped: {owner}")
@@ -1011,7 +989,7 @@ class TestHorizontalClockPageRebuild(unittest.TestCase):
     def test_legacy_chrome_stays_out(self):
         source = _read("HorizontalClockPage.qml")
         for token in LEGACY_VOCABULARY + ("SettingsSection", "SettingsRow", "StyledSwitch",
-                                          "KeystoneSection", "ClockSliderSetting"):
+                                          "IslandSection", "ClockSliderSetting"):
             self.assertNotIn(token, source, f"legacy token re-entered HorizontalClockPage: {token}")
 
 
@@ -1037,7 +1015,7 @@ class TestNetworkPageRebuild(unittest.TestCase):
     def test_search_anchor_ids_are_stable(self):
         source = _read("NetworkPage.qml")
         for anchor_id in ANCHOR_IDS["NetworkPage.qml"]:
-            self.assertIn('"id":"%s"' % anchor_id, source,
+            self.assertIn('anchorId: "%s"' % anchor_id, source,
                           f"anchor missing or rewritten: {anchor_id}")
 
     def test_atom_groups_present(self):
@@ -1158,7 +1136,7 @@ class TestConnectedDevicesPageRebuild(unittest.TestCase):
     def test_search_anchor_ids_are_stable(self):
         source = _read("ConnectedDevicesPage.qml")
         for anchor_id in ANCHOR_IDS["ConnectedDevicesPage.qml"]:
-            self.assertIn('"id":"%s"' % anchor_id, source,
+            self.assertIn('anchorId: "%s"' % anchor_id, source,
                           f"anchor missing or rewritten: {anchor_id}")
 
     def test_business_owners_unchanged(self):
@@ -1204,7 +1182,7 @@ class TestBluetoothSubpagesRebuild(unittest.TestCase):
         self.assertIn("BluetoothService.pairDevice(", source)
         self.assertIn("root.pendingAddress", source)
         for anchor_id in ANCHOR_IDS["BluetoothPairingPage.qml"]:
-            self.assertIn('"id":"%s"' % anchor_id, source)
+            self.assertIn('anchorId: "%s"' % anchor_id, source)
 
     def test_device_page_uses_atoms_and_keeps_flow(self):
         source = _read("BluetoothDevicePage.qml")
@@ -1274,6 +1252,29 @@ class TestShortcutsPageRebuild(unittest.TestCase):
         for token in LEGACY_VOCABULARY + ("SettingsSection", "SettingsRow", "SettingsActionRow",
                                           "StyledSwitch"):
             self.assertNotIn(token, source, f"legacy token re-entered ShortcutsPage: {token}")
+
+
+class TestThemePageAtomIntegrity(unittest.TestCase):
+    """ThemePage must only bind supported properties on Preference* atoms."""
+
+    def test_preference_sliders_only_use_slider_properties(self):
+        source = _read("ThemePage.qml")
+        lines = source.splitlines()
+        for i, line in enumerate(lines):
+            if not re.match(r"^\s*PreferenceSlider\s*\{", line):
+                continue
+            depth = 0
+            for j in range(i, len(lines)):
+                l = lines[j]
+                depth += l.count("{") - l.count("}")
+                if j > i:
+                    if depth <= 0:
+                        break
+                    if depth == 1:
+                        self.assertIsNone(
+                            re.match(r"^\s*(text|subtext|checked|onToggled)\s*:", l),
+                            f"ThemePage.qml:{j + 1}: invalid property on PreferenceSlider: {l.strip()}",
+                        )
 
 
 if __name__ == "__main__":

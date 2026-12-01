@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Nyxuri CLI 的永久入口，用户与系统包的 nyxuri 命令均指向此处。
-# install.sh 只负责首次引导；-I 隔离 PYTHON* 注入，-S 跳过 sitecustomize。
-# 在加载 CLI 前只读校验 XDG 布局，尚不支持的路径直接拒绝。
+# Nyxuri CLI launcher — the permanent entry point. `~/.local/bin/nyxuri` and
+# `/usr/bin/nyxuri` (system package) symlink here; KM5 demoted install.sh to a
+# one-time bootstrap. Hardening: -I ignores PYTHON* env injection, -S skips
+# sitecustomize. Validate storage roots before loading any CLI surface.
 # ==============================================================================
 set -euo pipefail
-
-# XDG 布局由下方 Python 公共校验器只读检查；不静默改写调用者的环境。
 
 # Repo root = parent of this file's directory (launcher lives at <repo>/nyxuri/).
 self="${BASH_SOURCE[0]}"
@@ -26,7 +25,7 @@ if sys.version_info < (3, 11):
 target = sys.argv.pop(1)
 sys.path.insert(0, target)
 sys.argv[0] = "nyxuri"
-from nyxuri.core import XDGLayoutError, validate_xdg_layout
+from nyxuri.system.env import XDGLayoutError, validate_xdg_layout
 try:
     validate_xdg_layout()
 except XDGLayoutError as exc:

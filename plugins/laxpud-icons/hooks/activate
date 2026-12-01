@@ -1,0 +1,8 @@
+#!/usr/bin/env python3
+"""Activate the icon overlay without changing global desktop settings."""
+import sys
+
+sys.dont_write_bytecode = True
+from icons import activate
+
+activate()

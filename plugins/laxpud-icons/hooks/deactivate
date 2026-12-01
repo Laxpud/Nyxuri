@@ -1,0 +1,8 @@
+#!/usr/bin/env python3
+"""Withdraw the overlay while the service helper can still restore its session."""
+import sys
+
+sys.dont_write_bytecode = True
+from icons import deactivate
+
+deactivate()

@@ -1,25 +1,26 @@
-"""先保全恢复点，再按账本统一停用并执行用户选择的自身清理。"""
+"""Disable recorded plugins before removing user-selected Nyxuri data."""
 
 import sys
+import tempfile
 from pathlib import Path
 
-from nyxuri.core import CLI_CMD, PROJECT_NAME, STORAGE_NAME
-from nyxuri.core import (
-    get_env,
-    get_pics_dir,
-    log_msg,
-    copy_path,
-    remove_path,
-    is_nyxuri_cli_symlink,
-    clear_nyxuri_cli_symlink_marker,
+from nyxuri.state import store
+from nyxuri.state.backup import (
+    backup_configs, checked_path, get_all_backups, rollback_configs, validate_snapshot,
 )
-from nyxuri.core import msg
-from nyxuri.tui import CheckboxEntry, CheckboxList, drain_stdin, prompt_confirm
-from nyxuri.state.backup import backup_configs, get_all_backups, rollback_configs
+from nyxuri.system import ask
+from nyxuri.system.ask import CheckboxEntry, CheckboxList, drain as drain_stdin, prompt_confirm
+from nyxuri.system.env import (
+    CLI_CMD, PROJECT_NAME, STORAGE_NAME, clear_nyxuri_cli_symlink_marker, copy_path,
+    get_env, is_nyxuri_cli_symlink, log_msg, remove_path,
+)
+from nyxuri.system.i18n import msg
+from nyxuri.system.platform import current_platform
 
 
 def _rm_report(path: Path) -> bool:
     """Remove a path and print a result line ([✓] removed / [!] skipped)."""
+    checked_path(path)
     if path.is_symlink() or path.exists():
         remove_path(path)
         if path.exists() or path.is_symlink():
@@ -31,20 +32,26 @@ def _rm_report(path: Path) -> bool:
     return True
 
 
-def _uninstall_nyxuri(mode: str = "") -> bool:
-    """解析卸载范围，强制备份后撤回单元；失败时保留状态供重试。
+def _clean(path: Path, survivors: set[Path]) -> bool:
+    """A bulk cleanup may remove an ancestor, but never a surviving living area."""
+    checked_path(path)
+    if any(path.is_relative_to(root) for root in survivors):
+        print(msg("uninstall_skip_unmanaged", str(path)))
+        return True
+    if any(root.is_relative_to(path) for root in survivors) and path.is_dir() and not path.is_symlink():
+        for child in path.iterdir():
+            if not _clean(child, survivors):
+                return False
+        if any(path.iterdir()):
+            return True
+    return _rm_report(path)
 
-    非交互模式使用默认勾选范围；all 选择全部可选清理，但仍保留本轮保险。
-    restore 兼容别名直接返回历史快照回滚结果。
-    """
-    from nyxuri.kernel import ledger, transaction
+
+def _uninstall_nyxuri(mode: str = "") -> bool:
+    """Complete both recovery copies before the first hook can change anything."""
+    from nyxuri.deploy import catalog, engine
 
     env = get_env()
-    records = ledger.all_units()
-    managed = [uid for uid, record in records.items()
-               if record.get("state") == "enabled" or ledger.get_deployment(uid).get("pending")]
-    items = [uid for uid in managed if ledger.get_deployment(uid).get("shape") != "runtime"]
-
     # --- Legacy mode aliases ---
     if mode in ("1", "safe", "--safe", "standard"):
         mode = ""  # interactive checkbox (or all+archive when non-TTY)
@@ -62,33 +69,33 @@ def _uninstall_nyxuri(mode: str = "") -> bool:
     elif mode in ("3", "--purge", "purge", "--all", "all"):
         mode = "all"
 
-    # 账本是唯一归属依据；蓝图存在或旧 marker 本身都不能证明用户文件可删除。
-    enabled_hooked = managed
+    checked_path(env.state_dir, directory=True)
+    records = store.all_plugins()
+    managed = {uid for uid, record in records.items()
+               if record.get("state") == "enabled" or record.get("files")}
 
     # --- Build checkbox entries (defaults = standard scope) ---
     entries = [
         CheckboxEntry(key="__sep_user__", label=msg("uninstall_group_user"), is_separator=True),
-        CheckboxEntry(key="configs", label=msg("uninstall_item_configs", len(items)), checked=True),
         CheckboxEntry(key="nyx_dir", label=msg("uninstall_item_nyx_dir"), checked=False),
         CheckboxEntry(key="archives", label=msg("uninstall_item_archives"), checked=False),
-        CheckboxEntry(key="wallpapers", label=msg("uninstall_item_wallpapers"), checked=False),
         CheckboxEntry(key="__sep_self__", label=msg("uninstall_group_self"), is_separator=True),
         CheckboxEntry(key="cli", label=msg("uninstall_item_cli"), checked=True),
         CheckboxEntry(key="state", label=msg("uninstall_item_state"), checked=False),
         CheckboxEntry(key="cache", label=msg("uninstall_item_cache"), checked=False),
     ]
-    unit_entries = [
-        CheckboxEntry(key=f"unit:{uid}", label=msg("uninstall_item_unit", uid), checked=True)
-        for uid in enabled_hooked
+    plugin_entries = [
+        CheckboxEntry(key=f"plugin:{uid}", label=msg("uninstall_item_plugin", uid), checked=True)
+        for uid in sorted(managed)
     ]
-    if unit_entries:
-        entries.append(CheckboxEntry(key="__sep_mod__", label=msg("uninstall_group_units"), is_separator=True))
-        entries.extend(unit_entries)
+    if plugin_entries:
+        entries.append(CheckboxEntry(key="__sep_mod__", label=msg("uninstall_group_plugins"), is_separator=True))
+        entries.extend(plugin_entries)
 
     all_keys = [e.key for e in entries if not e.is_separator]
     default_keys = [e.key for e in entries if not e.is_separator and e.checked]
 
-    # --- Resolve the selected key set + whether configs are archived ---
+    # A pipe uses standard defaults, not the destructive purge scope.
     if mode == "all":
         selected = set(all_keys)
         if sys.stdin.isatty():
@@ -109,7 +116,7 @@ def _uninstall_nyxuri(mode: str = "") -> bool:
             return False
         selected = set(chosen)
 
-    # 只对执行前已有的旧归档应用清理选项，本轮保险使用独立的状态目录。
+    # Purge only historical archives, never the recovery copy made by this run.
     existing_archives = sorted(
         set(env.config_dir.glob(f"{PROJECT_NAME}_archive_*"))
         | set(env.config_dir.glob(f"{STORAGE_NAME}_archive_*"))
@@ -122,67 +129,74 @@ def _uninstall_nyxuri(mode: str = "") -> bool:
     # read_key), so stale \r would feed its password prompt as bad input.
     drain_stdin()
 
-    # 1. 所有撤回动作之前先保存完整快照。失败时不进入任何删除步骤。
-    selected_units = {uid for uid in managed if f"unit:{uid}" in selected}
-    if "configs" in selected:
-        selected_units.update(items)
-    if "wallpapers" in selected and "wallpapers" in managed:
-        selected_units.add("wallpapers")
-    if "state" in selected or "nyx_dir" in selected:
-        # 删除归属域之前必须统一停用，不能留下仍 enabled 的假状态。
-        selected_units.update(managed)
+    if not selected:
+        return False
+    selected_plugins = {uid for uid in managed if f"plugin:{uid}" in selected}
+    if selected & {"state", "nyx_dir"} and selected_plugins != managed:
+        print(msg("uninstall_failed", "cannot remove state while keeping enabled plugins"))
+        return False
     safety = backup_configs(note="pre-uninstall safety snapshot", interactive=False)
     if safety is None:
         print(msg("uninstall_failed", "safety snapshot"))
         return False
-    # 自身目录清理也不得删除本轮保险。恢复目录保留在状态域，供手工或 rollback 使用。
-    recovery = env.state_dir / "uninstall-backups" / safety.name
-    recovery.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        copy_path(safety, recovery)
-    except OSError as exc:
-        log_msg("ERROR", f"Uninstall safety backup failed: {exc}")
-        return False
+    original = validate_snapshot(safety)
+    recovery_base = checked_path(env.state_dir / "uninstall-backups", directory=True)
+    recovery_base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    recovery = recovery_base / safety.name
+    with tempfile.TemporaryDirectory(prefix=".uninstall.", dir=recovery_base) as tmp:
+        staged = Path(tmp) / "copy"
+        copy_path(safety, staged)
+        if validate_snapshot(staged) != original or recovery.exists() or recovery.is_symlink():
+            raise ValueError(f"Could not verify protected backup: {recovery}")
+        staged.rename(recovery)
     print(msg("uninstall_archived", str(recovery)))
-    for uid in sorted(selected_units):
+    manifests = [catalog.load_plugin(uid) for uid in sorted(selected_plugins)]
+    if any(m.requires_root or m.system_paths for m in manifests) and not ask.ensure_sudo():
+        print(msg("err_sudo_aborted"))
+        return False
+    completed = set()
+    for uid in sorted(selected_plugins):
+        if uid in completed:
+            continue
         try:
-            # 上一个 cascade 可能已停用依赖者，重复 off 按幂等语义处理。
-            steps = transaction.unit_off(uid, cascade=True)
-            if not all(step.ok for step in steps):
-                print(msg("uninstall_failed", uid))
-                return False
-            print(msg("uninstall_module_done", uid))
+            steps = engine.plugin_off(uid, cascade=selected_plugins == managed)
         except Exception as exc:
-            log_msg("WARN", f"unit off failed for {uid}: {exc}")
+            log_msg("ERROR", f"Cannot disable {uid}: {exc}")
             print(msg("uninstall_failed", uid))
             return False
+        if not steps or not any(step.plugin == uid for step in steps) or not all(step.ok and "hook-failed:" not in step.detail for step in steps):
+            print(msg("uninstall_failed", uid))
+            return False
+        completed.update(step.plugin for step in steps)
+        print(msg("uninstall_module_done", uid))
 
-    # 3. nyx_dir (~/.config/nyxuri/: snapshots, presets, active state, hooks) + legacy snapshots.
+    # A shared living area can sit *inside* nyx_dir. The plugin off step has
+    # already withdrawn its own leaves; removing its parent would eat survivors.
+    living = {env.home / entry["target"] for key, entry in original[1].items()
+              if key.startswith("living/")}
+    survivors = {p for p in living if p.exists() or p.is_symlink()} | {recovery_base}
     if "nyx_dir" in selected:
         for backup in get_all_backups():
-            if backup != recovery:
-                if not _rm_report(backup):
-                    return False
-        if not _rm_report(env.nyx_dir):
+            if not backup.is_relative_to(recovery_base) and not _rm_report(backup):
+                return False
+        if not _clean(env.nyx_dir, survivors):
             return False
         # Clean historical namespaces as well (zero residue)
         for legacy_name in ("NyxNiri", "nyxniri"):
             legacy_config = env.config_dir / legacy_name
             if legacy_config.exists() and legacy_config != env.nyx_dir:
-                if not _rm_report(legacy_config):
+                if not _clean(legacy_config, survivors):
                     return False
 
-    # 4. Archives (~/.config/Nyxuri_archive_* / NyxNiri_archive_*)
+    # Historical config archives are separate from protected recovery copies.
     if "archives" in selected:
         for p in existing_archives:
-            if not _rm_report(p):
+            if not _clean(p, survivors):
                 return False
 
-    # 5. 壁纸由账本单元的 off 统一撤回；旧 marker 不再授予删除权限。
-
-    # 6. CLI entry.
+    # The launcher may share its name with an unrelated executable.
     if "cli" in selected:
-        target_bin = env.home / ".local/bin" / CLI_CMD
+        target_bin = checked_path(env.home / ".local/bin" / CLI_CMD)
         if is_nyxuri_cli_symlink(target_bin):
             target_bin.unlink(missing_ok=True)
             clear_nyxuri_cli_symlink_marker()
@@ -203,7 +217,7 @@ def _uninstall_nyxuri(mode: str = "") -> bool:
                 shell_bin.unlink(missing_ok=True)
                 print(msg("uninstall_removed", str(shell_bin)))
 
-    # 7. state_dir — AFTER module uninstallers (.prev lives here). §8.6
+    # Hooks have finished reading their state; all protected copies survive.
     if "state" in selected:
         for child in env.state_dir.iterdir():
             if child.name != "uninstall-backups":
@@ -212,21 +226,20 @@ def _uninstall_nyxuri(mode: str = "") -> bool:
         for legacy_name in ("NyxNiri", "nyxniri"):
             legacy_state = env.home / ".local" / "state" / legacy_name
             if legacy_state.exists() and legacy_state != env.state_dir:
-                if not _rm_report(legacy_state):
+                if not _clean(legacy_state, survivors):
                     return False
 
-    # 8. cache_dir.
+    # Cache and previous storage names are deleted only on explicit selection.
     if "cache" in selected:
-        if not _rm_report(env.cache_dir):
+        if not _clean(env.cache_dir, survivors):
             return False
         for legacy_name in ("NyxNiri", "nyxniri"):
             legacy_cache = env.home / ".cache" / legacy_name
             if legacy_cache.exists() and legacy_cache != env.cache_dir:
-                if not _rm_report(legacy_cache):
+                if not _clean(legacy_cache, survivors):
                     return False
 
     if env.run_mode == "system":
-        from nyxuri.pkg.platform import current_platform
         print(msg("uninstall_system_hint" if current_platform() == "arch" else "uninstall_system_package_generic"))
 
     print(msg("uninstall_done"))
@@ -234,12 +247,11 @@ def _uninstall_nyxuri(mode: str = "") -> bool:
     return True
 
 
-
 def uninstall_nyxuri(mode: str = "") -> bool:
-    """将清理阶段的异常转为失败结果，保留保险路径与已完成阶段供重试。"""
+    """Leave recovery material intact and report incomplete removal to callers."""
     try:
         return _uninstall_nyxuri(mode)
-    except (OSError, RuntimeError, ValueError) as exc:
+    except (KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
         log_msg("ERROR", f"Uninstall incomplete: {exc}")
         print(msg("uninstall_failed", str(exc)), file=sys.stderr)
         return False

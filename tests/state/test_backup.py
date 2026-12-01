@@ -1,94 +1,14 @@
-"""Behavior contracts for backup/uninstall: non-interactive no-op, interactive flag, mode aliases.
+"""File-only compatibility, P4 recovery and failure isolation in disposable homes."""
 
-Safety: all tests run inside TempEnv which isolates HOME to a temp directory.
-No test may call real fcitx_uninstall, greeter_uninstall, or touch real ~/.config.
-"""
-
-import sys
+import hashlib
 import json
+import os
 import shutil
 import unittest
-from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
+from nyxuri.state import backup, store
 from tests.utils import TempEnv
-from nyxuri.core import remove_path
-
-
-class TestUninstallNonInteractive(unittest.TestCase):
-    """Non-interactive uninstall: no mode → standard scope + archive (§8.5)."""
-
-    def setUp(self):
-        self._ctx = TempEnv()
-        self._ctx.__enter__()
-        self.env = self._ctx.env
-        (self.env.config_dir / "niri").mkdir(parents=True, exist_ok=True)
-        (self.env.config_dir / "niri" / "config.kdl").write_text("test")
-
-    def tearDown(self):
-        self._ctx.__exit__()
-
-    def test_non_interactive_uninstall_uses_standard_scope_and_archives(self):
-        """Non-interactive uninstall archives configs without removing user data."""
-        from nyxuri.state.uninstall import uninstall_nyxuri
-        from nyxuri.state.backup import get_all_backups
-
-        with patch("sys.stdin.isatty", return_value=False), patch("builtins.print"):
-            result = uninstall_nyxuri("")
-
-        self.assertTrue(result, "Non-interactive uninstall uses standard scope")
-        # 没有账本的同名目录属于来源不明配置；卸载只备份，不擅自接管删除。
-        self.assertTrue(get_all_backups())
-        self.assertEqual((self.env.config_dir / "niri" / "config.kdl").read_text(), "test")
-
-    def test_non_interactive_uninstall_purge_still_works(self):
-        """Explicit purge mode should still execute even non-interactively."""
-        from nyxuri.state.uninstall import uninstall_nyxuri
-
-        with patch("sys.stdin.isatty", return_value=False):
-            with patch("builtins.print"):
-                with patch("nyxuri.state.uninstall.prompt_confirm", return_value=True):
-                    with patch("nyxuri.state.uninstall.get_all_backups", return_value=[]):
-                        with patch("nyxuri.state.uninstall.remove_path", wraps=remove_path):
-                            with patch("nyxuri.state.uninstall.get_pics_dir", return_value=self.env.home / "Pictures"):
-                                result = uninstall_nyxuri("purge")
-
-        self.assertTrue(result)
-
-
-class TestModeAliases(unittest.TestCase):
-    """Legacy mode aliases (1/safe/--safe/2/--restore/3/--purge) are accepted."""
-
-    def setUp(self):
-        self._ctx = TempEnv()
-        self._ctx.__enter__()
-        self.env = self._ctx.env
-
-    def tearDown(self):
-        self._ctx.__exit__()
-
-    def test_alias_safe_accepted(self):
-        """Alias 'safe' is accepted and runs the standard path (non-TTY)."""
-        from nyxuri.state.uninstall import uninstall_nyxuri
-
-        with patch("sys.stdin.isatty", return_value=False), patch("builtins.print"), \
-             patch("nyxuri.state.uninstall.copy_path"), patch("nyxuri.state.uninstall.remove_path", wraps=remove_path):
-            result = uninstall_nyxuri("safe")
-
-        self.assertTrue(result)
-
-    def test_alias_purge_maps_correctly(self):
-        """Alias '3' should map to purge."""
-        from nyxuri.state.uninstall import uninstall_nyxuri
-
-        with patch("sys.stdin.isatty", return_value=False):
-            with patch("builtins.print"):
-                with patch("nyxuri.state.uninstall.prompt_confirm", return_value=True):
-                    with patch("nyxuri.state.uninstall.get_all_backups", return_value=[]):
-                        with patch("nyxuri.state.uninstall.remove_path", wraps=remove_path):
-                            with patch("nyxuri.state.uninstall.get_pics_dir", return_value=self.env.home / "Pictures"):
-                                result = uninstall_nyxuri("3")
-                                self.assertTrue(result)
 
 
 class TestBackupInteractiveFlag(unittest.TestCase):
@@ -109,9 +29,7 @@ class TestBackupInteractiveFlag(unittest.TestCase):
             with patch("nyxuri.deploy.deploy.discover_config_items", return_value=[]):
                 backup_configs(note="test", interactive=False)
 
-        printed = " ".join(str(c) for c in mock_print.call_args_list)
-        self.assertNotIn("backing_up", printed.lower(),
-                         "interactive=False should not print backing_up message")
+        mock_print.assert_not_called()
 
     def test_interactive_true_prints_output(self):
         """backup_configs with interactive=True should print."""
@@ -227,6 +145,25 @@ class TestRollbackSafety(unittest.TestCase):
         self.assertEqual((current / "__custom__.kdl").read_text(), "historical custom")
         self.assertEqual((current / "__custom__" / "rule.kdl").read_text(), "historical rule")
 
+    def test_rollback_with_keep_custom_preserves_current_custom_bytes(self):
+        """#56: rollback with keep_custom=True explicitly retains current custom files."""
+        from nyxuri.state.backup import rollback_configs
+
+        snapshot = self.base_dir / "snapshot_20260101_000000"
+        (snapshot / "niri").mkdir(parents=True)
+        (snapshot / "niri" / "__custom__.kdl").write_text("historical custom")
+        (snapshot / "niri" / "config.kdl").write_text("historical main")
+        current = self.env.config_dir / "niri"
+        current.mkdir()
+        (current / "__custom__.kdl").write_text("current custom")
+        (current / "config.kdl").write_text("current main")
+
+        with patch("nyxuri.deploy.deploy.discover_config_items", return_value=["niri"]):
+            self.assertTrue(rollback_configs(str(snapshot), keep_custom=True))
+
+        self.assertEqual((current / "config.kdl").read_text(), "historical main")
+        self.assertEqual((current / "__custom__.kdl").read_text(), "current custom")
+
     def test_rollback_fails_when_selected_source_disappears(self):
         """A selected snapshot removed during the safety backup is a hard failure."""
         from nyxuri.state.backup import rollback_configs
@@ -303,143 +240,259 @@ class TestRollbackSafety(unittest.TestCase):
             self.assertFalse(rollback_configs(str(snapshot)))
 
 
-class TestManagedSnapshotLifecycle(unittest.TestCase):
-    """覆盖已确认的快照、个人修改、新增单元与回滚对账场景。"""
-
+class TestPluginSnapshots(unittest.TestCase):
     def setUp(self):
-        self.ctx = TempEnv()
-        self.ctx.__enter__()
-        self.env = self.ctx.env
+        self.env = self.enterContext(TempEnv()).env
+        self.enterContext(patch('builtins.print'))
+        self.env.plugins_src = self.env.home / 'blueprints'
+        self.env.plugins_src.mkdir()
 
-    def tearDown(self):
-        self.ctx.__exit__()
+    def plugin(self, uid, declaration='', files=None, state='enabled'):
+        src = self.env.plugins_src / uid
+        src.mkdir()
+        (src / 'manifest.toml').write_text(f'schemaVersion=1\nid="{uid}"\nkinds=["config"]\n' + declaration)
+        (src / 'config').write_bytes(b'source')
+        return store.set_plugin(uid, state=state, files=files or {})
 
-    def stage(self, uid, content):
-        from nyxuri.kernel import ledger
-        import hashlib
-        dest = self.env.config_dir / uid
-        dest.mkdir(parents=True, exist_ok=True)
-        (dest / "config").write_text(content)
-        ledger.set_unit(uid, state="enabled", preset="default",
-                        files={"config": hashlib.sha256(content.encode()).hexdigest()})
-        ledger.set_deployment(uid, target=str(dest), shape="directory", preserve=[], pending=None)
-        return dest
+    def take(self):
+        snapshot = backup.backup_configs(interactive=False)
+        self.assertIsNotNone(snapshot)
+        self.assertEqual(snapshot.parent, self.env.nyx_dir / 'backups')
+        return snapshot
 
-    def test_rollback_restores_unit_state_with_content_and_disables_new_unit(self):
-        from nyxuri.state.backup import backup_configs, rollback_configs, get_all_backups
-        from nyxuri.kernel import ledger, transaction
-        dest = self.stage("kitty", "baseline")
-        ledger.update_ledger(active_shell="noctalia", unrelated={"keep": 1},
-                             presets={"kitty": "default"}, parts={"kitty:colors": "old", "other:slot": "old"})
-        with patch("builtins.print"):
-            snap = backup_configs(interactive=False)
-        self.assertIsNotNone(snap)
-        (dest / "config").write_text("personal edit")
-        (dest / "foreign").write_text("new personal file")
-        newer = self.stage("snapshot-new", "new payload")
-        ledger.update_ledger(active_shell="nyxuri-shell", unrelated={"keep": 2},
-                             parts={"kitty:colors": "new", "other:slot": "new"})
-        with patch("builtins.print"):
-            self.assertTrue(rollback_configs(str(snap)))
-        self.assertEqual((dest / "config").read_text(), "baseline")
-        self.assertEqual((dest / "foreign").read_text(), "new personal file")
-        self.assertFalse((newer / "config").exists())
-        self.assertEqual(ledger.get_unit("snapshot-new")["state"], "disabled")
-        self.assertEqual(ledger.read_ledger()["unrelated"], {"keep": 2})
-        self.assertEqual(ledger.active_shell(), "nyxuri-shell")
-        self.assertEqual(ledger.read_ledger()["parts"], {"kitty:colors": "old", "other:slot": "new"})
-        self.assertEqual(transaction.audit_units("kitty"), {"kitty": "Synced"})
-        safety = next(p for p in get_all_backups() if p != snap)
-        self.assertEqual((safety / "units" / "0" / "config").read_text(), "personal edit")
+    def test_roundtrip_state_slots_vault_and_insurance(self):
+        digest = hashlib.sha256(b'baseline').hexdigest()
+        record = self.plugin('kitty', files={'config': digest, 'missing': digest})
+        dest = self.env.config_dir / 'kitty'
+        dest.mkdir()
+        (dest / 'config').write_bytes(b'baseline')
+        (dest / 'config').chmod(0o751)
+        stored = self.env.state_dir / 'vault/kitty/archived'
+        stored.parent.mkdir(parents=True)
+        stored.write_bytes(b'personal archive')
+        form = self.env.forms_dir / 'kitty/my-form/config'
+        form.parent.mkdir(parents=True)
+        form.write_bytes(b'my settings')
+        store.update_state(active_shell='noctalia', forms={'kitty': {'colors': 'light'}, 'other': {'size': 'old'}})
+        store.set_source('third-party', url='first', ref='main', commit='old')
+        snap = self.take()
 
-    def test_failed_safety_backup_blocks_rollback_before_content_changes(self):
-        from nyxuri.state.backup import backup_configs, rollback_configs
-        dest = self.stage("kitty", "baseline")
-        with patch("builtins.print"):
-            snap = backup_configs(interactive=False)
-        (dest / "config").write_text("personal edit")
-        with patch("builtins.print"), patch("nyxuri.state.backup.backup_configs", return_value=None):
-            self.assertFalse(rollback_configs(str(snap)))
-        self.assertEqual((dest / "config").read_text(), "personal edit")
+        (dest / 'config').write_bytes(b'edited')
+        (dest / 'missing').write_bytes(b'recreated')
+        (dest / 'new personal').write_bytes(b'foreign')
+        stored.unlink()
+        (stored.parent / 'stale').write_bytes(b'archived since snapshot')
+        form.unlink()
+        self.plugin('added', files={'config': digest})
+        newer = self.env.config_dir / 'added'
+        newer.mkdir()
+        (newer / 'config').write_bytes(b'baseline')
+        (newer / 'personal').write_bytes(b'later')
+        store.set_plugin('kitty', state='disabled')
+        store.update_state(active_shell='nyxuri-shell', unrelated={'keep': True},
+                           forms={'kitty': {'colors': 'dark', 'new': 'extra'}, 'other': {'size': 'new'}})
+        store.set_source('third-party', url='second', ref='main', commit='new')
+        self.assertTrue(backup.rollback_configs(str(snap)))
+        self.assertEqual(store.get_plugin('kitty'), record)
+        self.assertEqual(store.get_form_slots('kitty'), {'colors': 'light'})
+        self.assertEqual(store.get_form_slots('other'), {'size': 'new'})
+        self.assertEqual(store.get_source('third-party')['commit'], 'new')
+        self.assertEqual(store.active_shell(), 'nyxuri-shell')
+        self.assertEqual(store.read_state()['unrelated'], {'keep': True})
+        self.assertEqual((dest / 'config').read_bytes(), b'baseline')
+        self.assertEqual((dest / 'config').stat().st_mode & 0o777, 0o751)
+        self.assertFalse((dest / 'missing').exists())
+        self.assertEqual((dest / 'new personal').read_bytes(), b'foreign')
+        self.assertFalse((newer / 'config').exists())
+        self.assertEqual((newer / 'personal').read_bytes(), b'later')
+        self.assertEqual(store.get_plugin('added')['state'], 'disabled')
+        self.assertEqual(stored.read_bytes(), b'personal archive')
+        self.assertFalse((stored.parent / 'stale').exists())
+        self.assertEqual(form.read_bytes(), b'my settings')
+        insurance, = snap.parent.glob('pre_rollback_*')
+        self.assertEqual((insurance / 'living/kitty/config').read_bytes(), b'edited')
+        self.assertEqual((insurance / 'vault/kitty/stale').read_bytes(), b'archived since snapshot')
 
-    def test_snapshot_restores_protected_ownership_without_claiming_foreign_paths(self):
-        """快照带回来源集合；同目录个人保留文件仍无撤回权限。"""
-        from nyxuri.kernel import ledger, transaction
-        from nyxuri.state.backup import backup_configs, rollback_configs
-        dest = self.stage("app", "baseline")
-        (dest / "owned__custom__.conf").write_text("personal owned")
-        (dest / "foreign__custom__.conf").write_text("personal foreign")
-        ledger.set_deployment("app", protected_paths=["owned__custom__.conf"])
-        with patch("builtins.print"):
-            snap = backup_configs(interactive=False)
-            self.assertTrue(transaction.unit_off("app")[0].ok)
-            self.assertTrue(rollback_configs(str(snap)))
-        self.assertEqual(ledger.get_deployment("app")["protected_paths"], ["owned__custom__.conf"])
-        self.assertTrue(transaction.unit_off("app")[0].ok)
-        self.assertFalse((dest / "owned__custom__.conf").exists())
-        self.assertEqual((dest / "foreign__custom__.conf").read_text(), "personal foreign")
+    def test_unclaimed_edits_and_modified_later_deployments_stay_in_place(self):
+        self.plugin('demo')
+        self.plugin('unclaimed')
+        store.forget_plugin('unclaimed')
+        foreign = self.env.config_dir / 'unclaimed/config'
+        foreign.parent.mkdir()
+        foreign.write_bytes(b'before')
+        snap = self.take()
+        foreign.write_bytes(b'never adopted')
+        self.plugin('later', files={'config': hashlib.sha256(b'new template').hexdigest()})
+        edited = self.env.config_dir / 'later/config'
+        edited.parent.mkdir()
+        edited.write_bytes(b'changed by user')
+        self.assertTrue(backup.rollback_configs(str(snap)))
+        self.assertEqual(foreign.read_bytes(), b'never adopted')
+        self.assertEqual(edited.read_bytes(), b'changed by user')
+        self.assertEqual(store.get_plugin('later')['state'], 'disabled')
 
-    def test_snapshot_rejects_unsafe_protected_paths_before_withdrawal(self):
-        """撤回现状之前验证来源字段，防止非法路径到写账本阶段才被拒绝。"""
-        from nyxuri.kernel import ledger
-        from nyxuri.state.backup import backup_configs, rollback_configs
-        dest = self.stage("app", "baseline")
-        with patch("builtins.print"):
-            snap = backup_configs(interactive=False)
-        metadata = json.loads((snap / "snapshot.json").read_text())
-        metadata["deployments"]["app"]["protected_paths"] = ["../foreign"]
-        (snap / "snapshot.json").write_text(json.dumps(metadata))
-        with patch("builtins.print"), patch("sys.stderr"):
-            self.assertFalse(rollback_configs(str(snap)))
-        self.assertEqual((dest / "config").read_text(), "baseline")
-        self.assertEqual(ledger.get_unit("app")["state"], "enabled")
+    def test_recorded_atomic_plugin_does_not_adopt_foreign_siblings(self):
+        digest = hashlib.sha256(b'history').hexdigest()
+        self.plugin('partial', 'preserve=["settings", "monitor.conf"]', {'owned': digest}, state='disabled')
+        dest = self.env.config_dir / 'partial'
+        (dest / 'settings').mkdir(parents=True)
+        names = ('owned', '__custom__.conf', 'settings/choice', 'monitor.conf', 'foreign')
+        for name in names:
+            (dest / name).write_bytes(b'history')
+        snap = self.take()
+        for name in names:
+            (dest / name).write_bytes(b'today')
+        self.assertTrue(backup.rollback_configs(str(snap)))
+        for name in names[:-1]:
+            self.assertEqual((dest / name).read_bytes(), b'history', name)
+        self.assertEqual((dest / 'foreign').read_bytes(), b'today')
+        self.assertEqual(store.get_plugin('partial')['state'], 'disabled')
 
-    def legacy_rime_state(self):
-        """模拟旧钩子写入 seed 后，Rime 正常构建更新同一运行时文件。"""
-        from nyxuri.desktop import owned_outputs
-        path = self.env.home / ".local/share/fcitx5/rime/user.yaml"
-        owned_outputs.write_output("fcitx5-rime", "fcitx5-rime", path,
-                                   b"var:\n  previously_selected_schema: rime_ice\n")
-        claim = json.loads(owned_outputs.metadata_path().read_text())["outputs"][str(path)]
-        path.write_bytes(b"var:\n  last_build_time: 1793089092\n  previously_selected_schema: rime_ice")
-        return path, claim
+    def test_file_only_fcitx_and_portal_use_old_paths_and_reversible_insurance(self):
+        self.plugin('fcitx5-rime', 'morphology="merge"\ntarget="fcitx5"')
+        self.plugin('xdg-desktop-portal', 'morphology="merge"')
+        legacy = backup.get_backup_base_dir() / 'dotfiles_backup_old'
+        old_fcitx = self.env.config_dir / 'fcitx5-rime'
+        new_fcitx = self.env.config_dir / 'fcitx5'
+        portal = self.env.config_dir / 'xdg-desktop-portal'
+        old_fcitx.mkdir()
+        (old_fcitx / 'config').write_bytes(b'pre-rollback')
+        new_fcitx.mkdir()
+        (new_fcitx / 'config').write_bytes(b'new real fcitx config')
+        for uid in ('fcitx5-rime', 'xdg-desktop-portal'):
+            (legacy / uid).mkdir(parents=True)
+            (legacy / uid / 'config').write_bytes(b'old')
+        self.assertTrue(backup.rollback_configs(str(legacy)))
+        self.assertEqual((new_fcitx / 'config').read_bytes(), b'new real fcitx config')
+        self.assertEqual((old_fcitx / 'config').read_bytes(), b'old')
+        self.assertEqual((portal / 'config').read_bytes(), b'old')
+        insurance, = legacy.parent.glob('pre_rollback_*')
+        (portal / 'new personal').touch()
+        self.assertTrue(backup.rollback_configs(str(insurance)))
+        self.assertEqual((old_fcitx / 'config').read_bytes(), b'pre-rollback')
+        self.assertFalse((portal / 'config').exists())
+        self.assertTrue((portal / 'new personal').is_file())
+        self.assertEqual((new_fcitx / 'config').read_bytes(), b'new real fcitx config')
 
-    def test_rollback_accepts_unchanged_rime_runtime_and_keeps_legacy_baseline(self):
-        from nyxuri.desktop import owned_outputs
-        from nyxuri.state.backup import backup_configs, rollback_configs
-        dest = self.stage("kitty", "baseline")
-        runtime, claim = self.legacy_rime_state()
-        runtime_bytes = runtime.read_bytes()
-        with patch("builtins.print"):
-            snap = backup_configs(interactive=False)
-        (dest / "config").write_text("personal edit")
-        self.stage("snapshot-new", "new payload")
+    def test_single_file_merge_home_and_localized_xdg_targets(self):
+        digest = hashlib.sha256(b'old').hexdigest()
+        self.plugin('prompt', 'target="prompt.toml"', {'prompt.toml': digest})
+        home_target = self.env.home / 'share/templates'
+        pictures = self.env.home / '图片'
+        xdg_target = pictures / 'collection'
+        self.enterContext(patch('nyxuri.system.env.get_pics_dir', return_value=pictures))
+        self.plugin('themes', 'morphology="merge"\ntarget="~/share/templates"', {'owned': digest})
+        self.plugin('images', 'morphology="merge"\ntarget="xdg:PICTURES/collection"', {'owned': digest})
+        single = self.env.config_dir / 'prompt.toml'
+        single.write_bytes(b'old')
+        for dest in (home_target, xdg_target):
+            dest.mkdir(parents=True)
+            (dest / 'owned').write_bytes(b'old')
+            (dest / 'other').write_bytes(b'foreign')
+        snap = self.take()
+        single.unlink()
+        for dest in (home_target, xdg_target):
+            (dest / 'owned').unlink()
+            (dest / 'other').write_bytes(b'new personal edit')
+            (dest / 'addition').touch()
+        self.assertTrue(backup.rollback_configs(str(snap)))
+        self.assertEqual(single.read_bytes(), b'old')
+        for dest in (home_target, xdg_target):
+            self.assertEqual((dest / 'owned').read_bytes(), b'old')
+            self.assertEqual((dest / 'other').read_bytes(), b'new personal edit')
+            self.assertTrue((dest / 'addition').is_file())
 
-        with patch("builtins.print"):
-            self.assertTrue(rollback_configs(str(snap)))
+    def test_snapshot_records_absent_single_and_empty_directories(self):
+        digest = hashlib.sha256(b'new').hexdigest()
+        self.plugin('single', 'target="absent.toml"', {'absent.toml': digest})
+        self.plugin('folder')
+        empty = self.env.config_dir / 'folder/empty'
+        empty.mkdir(parents=True)
+        snap = self.take()
+        path = self.env.config_dir / 'absent.toml'
+        path.write_bytes(b'new')
+        empty.rmdir()
+        self.assertTrue(backup.rollback_configs(str(snap)))
+        self.assertFalse(path.exists())
+        self.assertTrue(empty.is_dir())
 
-        self.assertEqual((dest / "config").read_text(), "baseline")
-        self.assertEqual(runtime.read_bytes(), runtime_bytes)
-        # 无写入恢复不能把 Rime 更新后的内容重基成 Nyxuri 的最后写入身份。
-        self.assertEqual(json.loads(owned_outputs.metadata_path().read_text())["outputs"][str(runtime)], claim)
+    def test_root_directory_and_broken_links_are_saved_as_links(self):
+        self.plugin('single', 'target="link.toml"')
+        single = self.env.config_dir / 'link.toml'
+        outside = self.env.home / 'outside-config'
+        outside.mkdir()
+        (outside / 'private').write_bytes(b'private')
+        single.symlink_to(outside / 'private')
+        self.plugin('folder')
+        folder = self.env.config_dir / 'folder'
+        folder.mkdir()
+        (folder / 'link').symlink_to(outside, target_is_directory=True)
+        (folder / 'dangling').symlink_to('../missing')
+        snap = self.take()
+        self.assertTrue((snap / 'living/folder/link').is_symlink())
+        self.assertTrue((snap / 'living/single').is_symlink())
+        for path in (single, folder / 'link', folder / 'dangling'):
+            path.unlink()
+        self.assertTrue(backup.rollback_configs(str(snap)))
+        self.assertEqual(os.readlink(single), str(outside / 'private'))
+        self.assertEqual(os.readlink(folder / 'link'), str(outside))
+        self.assertEqual(os.readlink(folder / 'dangling'), '../missing')
+        self.assertEqual((outside / 'private').read_bytes(), b'private')
 
-    def test_rollback_still_preserves_rime_changes_after_snapshot(self):
-        from nyxuri.state.backup import backup_configs, rollback_configs, get_all_backups
-        self.stage("kitty", "baseline")
-        runtime, _claim = self.legacy_rime_state()
-        with patch("builtins.print"):
-            snap = backup_configs(interactive=False)
-        personal = b"var:\n  previously_selected_schema: personal\n"
-        runtime.write_bytes(personal)
+    def test_linked_destination_parent_cannot_redirect_rollback(self):
+        self.plugin('folder')
+        dest = self.env.config_dir / 'folder/sub'
+        dest.mkdir(parents=True)
+        (dest / 'file').write_bytes(b'original')
+        snap = self.take()
+        dest.rename(dest.with_name('moved'))
+        outside = self.env.home / 'not-managed'
+        outside.mkdir()
+        (outside / 'file').write_bytes(b'untouched')
+        dest.symlink_to(outside, target_is_directory=True)
+        self.assertFalse(backup.rollback_configs(str(snap)))
+        self.assertEqual((outside / 'file').read_bytes(), b'untouched')
+        self.assertTrue(dest.is_symlink())
 
-        with patch("builtins.print"), patch("sys.stderr"):
-            self.assertFalse(rollback_configs(str(snap)))
+    def test_tampering_and_failed_insurance_are_non_mutating(self):
+        self.plugin('demo')
+        dest = self.env.config_dir / 'demo'
+        dest.mkdir()
+        (dest / 'file').write_bytes(b'history')
+        snap = self.take()
+        (dest / 'file').write_bytes(b'today')
+        with patch.object(backup, 'backup_configs', return_value=None):
+            self.assertFalse(backup.rollback_configs(str(snap)))
+        meta = snap / 'snapshot.json'
+        data = json.loads(meta.read_bytes())
+        for change in ('version', 'target', 'unsafe leaf', 'payload', 'state'):
+            with self.subTest(change=change):
+                meta.write_text(json.dumps(data))
+                altered = json.loads(meta.read_bytes())
+                if change == 'version':
+                    altered['version'] = 99
+                elif change == 'target':
+                    altered['paths']['living/demo']['target'] = '../escape'
+                elif change == 'unsafe leaf':
+                    altered['paths']['living/demo']['nodes']['../escape'] = 'dir'
+                elif change == 'payload':
+                    (snap / 'living/demo/file').write_bytes(b'corrupt')
+                else:
+                    (snap / 'living/demo/file').write_bytes(b'history')
+                    (snap / 'state.json').write_text('{}')
+                meta.write_text(json.dumps(altered))
+                with patch.object(backup, 'backup_configs') as create:
+                    self.assertFalse(backup.rollback_configs(str(snap)))
+                    create.assert_not_called()
+                self.assertEqual((dest / 'file').read_bytes(), b'today')
 
-        self.assertEqual(runtime.read_bytes(), personal)
-        safety = next(path for path in get_all_backups() if path != snap)
-        external = json.loads((safety / "external/outputs.json").read_text())
-        import base64
-        self.assertEqual(base64.b64decode(external["targets"][str(runtime)]["value"]), personal)
+    def test_refuses_linked_backup_base_without_writing_through_it(self):
+        external = self.env.home / 'elsewhere'
+        external.mkdir()
+        self.env.nyx_dir.mkdir()
+        backup.get_backup_base_dir().symlink_to(external, target_is_directory=True)
+        self.assertIsNone(backup.backup_configs(interactive=False))
+        self.assertEqual(list(external.iterdir()), [])
 
 
 if __name__ == "__main__":

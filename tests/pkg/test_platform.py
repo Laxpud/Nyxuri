@@ -1,284 +1,124 @@
-"""Ubuntu 与 Arch 的发行版和原生包数据库契约。"""
+"""Platform selection, native databases and portable resource contracts."""
 
 import subprocess
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
+from nyxuri.deploy.manifest import load_manifest
+from nyxuri.system import platform
+from nyxuri.system.env import AUR_DEPS, CORE_DEPS
 from tests.utils import TempEnv
 
 
-class TestPlatformDetection(unittest.TestCase):
+class TestPlatform(unittest.TestCase):
     def setUp(self):
-        self.env = TempEnv()
-        self.env.__enter__()
-        self.addCleanup(self.env.__exit__, None, None, None)
+        self.ctx = self.enterContext(TempEnv())
 
-    def test_known_ubuntu_ids_and_ubuntu_id_like(self):
-        from nyxuri.pkg import platform
-
-        for release in (
-            {"ID": "ubuntu"}, {"ID": "kubuntu"}, {"ID": "xubuntu"},
-            {"ID": "lubuntu"}, {"ID": "ubuntustudio"},
-            {"ID": "pop", "ID_LIKE": "ubuntu debian"},
-        ):
-            with self.subTest(release=release), \
-                 patch.object(platform, "_os_release", return_value=release), \
-                 patch.object(Path, "is_file", return_value=False), \
-                 patch("nyxuri.pkg.platform.shutil.which", return_value="/usr/bin/pacman"):
-                self.assertEqual(platform.current_platform(), "ubuntu")
-
-    def test_os_release_parser_reads_only_id_fields_and_unquotes_values(self):
-        from nyxuri.pkg import platform
-
-        content = (
-            'NAME="Ubuntu Example"\n'
-            'ID="Ubuntu"\n'
-            'ID_LIKE="Debian ubuntu"\n'
-            'VERSION_ID="26.04"\n'
-        )
-        with patch.object(Path, "read_text", return_value=content):
-            self.assertEqual(platform._os_release(), {
-                "ID": "ubuntu", "ID_LIKE": "debian ubuntu",
-            })
-
-    def test_ubuntu_never_becomes_arch_because_pacman_is_on_path(self):
-        from nyxuri.pkg import platform
-
-        with patch.object(platform, "_os_release", return_value={"ID": "ubuntu"}), \
-             patch.object(Path, "is_file", return_value=False), \
-             patch("nyxuri.pkg.platform.shutil.which", return_value="/usr/bin/pacman"):
-            self.assertEqual(platform.current_platform(), "ubuntu")
-
-    def test_arch_cachyos_and_unknown_fallbacks(self):
-        from nyxuri.pkg import platform
-
-        cases = [
-            ({"ID": "arch"}, False, None, "arch"),
-            ({"ID": "cachyos"}, False, None, "arch"),
-            ({"ID": "manjaro", "ID_LIKE": "arch"}, False, None, "arch"),
-            ({"ID": "mystery"}, False, "/usr/bin/pacman", "unsupported"),
-            ({}, False, "/usr/bin/pacman", "arch"),
-            ({}, False, None, "unsupported"),
-        ]
-        for release, cachyos_file, pacman, expected in cases:
-            with self.subTest(release=release, pacman=pacman), \
-                 patch.object(platform, "_os_release", return_value=release), \
-                 patch.object(Path, "is_file", return_value=cachyos_file), \
-                 patch("nyxuri.pkg.platform.shutil.which", return_value=pacman):
+    def test_release_precedes_incidental_tools(self):
+        for release, expected in (("ID=kubuntu", "ubuntu"), ('ID=mint\nID_LIKE="debian ubuntu"', "ubuntu"),
+                                  ("ID=cachyos", "arch"), ('ID=x\nID_LIKE="arch"', "arch"),
+                                  ("ID=rhel\nID_LIKE=fedora", "unsupported"), ("", "arch")):
+            with self.subTest(release=release), patch("shutil.which", return_value="/bin/pacman"), \
+                 patch("pathlib.Path.exists", return_value=False):
+                self.ctx.release.write_text(release)
                 self.assertEqual(platform.current_platform(), expected)
+        self.ctx.release.write_text("ID=custom")
+        with patch("pathlib.Path.exists", return_value=True):
+            self.assertEqual(platform.current_platform(), "arch")
 
-    def test_backend_availability_requires_platform_commands(self):
-        from nyxuri.pkg import platform
+    def test_fedora_static_immutable_markers_skip_bootc(self):
+        for variant in ("silverblue", "kinoite", "sericea", "onyx", "sway-atomic", "budgie-atomic",
+                        "cosmic-atomic", "iot", "coreos", "workstation"):
+            with self.subTest(variant=variant), patch("pathlib.Path.exists", return_value=variant == "workstation"), \
+                 patch.object(platform, "_query") as query:
+                self.ctx.release.write_text(f"ID=fedora\nVARIANT_ID={variant}\n")
+                self.assertEqual(platform.current_platform(), "unsupported")
+                self.assertIn("rpm-ostree or bootc", platform.unsupported_platform_reason())
+                query.assert_not_called()
 
-        with patch.object(platform, "current_platform", return_value="ubuntu"), \
-             patch("nyxuri.pkg.platform.shutil.which", side_effect=lambda name: {
-                 "apt-get": "/usr/bin/apt-get", "dpkg-query": "/usr/bin/dpkg-query",
-             }.get(name)):
-            self.assertTrue(platform.backend_available())
-        with patch.object(platform, "current_platform", return_value="ubuntu"), \
-             patch("nyxuri.pkg.platform.shutil.which", side_effect=lambda name: {
-                 "apt-get": "/usr/bin/apt-get",
-             }.get(name)):
-            self.assertFalse(platform.backend_available())
-        with patch.object(platform, "current_platform", return_value="unsupported"), \
-             patch("nyxuri.pkg.platform.shutil.which", return_value="/usr/bin/apt-get"):
-            self.assertFalse(platform.backend_available())
+    def test_installed_bootc_does_not_imply_booted(self):
+        self.ctx.release.write_text("ID=fedora\nVARIANT_ID=workstation\n")
+        for booted, expected in (("{}", "unsupported"), ("null", "fedora")):
+            result = subprocess.CompletedProcess([], 0, '{"status":{"booted":' + booted + '}}', "")
+            with self.subTest(booted=booted), patch("pathlib.Path.exists", return_value=False), \
+                 patch("shutil.which", return_value="/bin/bootc"), patch.object(platform, "_query", return_value=result) as query:
+                self.assertEqual(platform.current_platform(), expected)
+                query.assert_called_once_with(["bootc", "status", "--json"], 5)
 
+    def test_native_database_names(self):
+        with patch.object(platform, "_query", side_effect=[
+            subprocess.CompletedProcess([], 0, "ii  alpha:amd64\nii  beta:i386\nrc  gone\nii  fish\niF  broken\n"),
+            subprocess.CompletedProcess([], 0, "amd64\n"),
+        ]) as query:
+            self.assertEqual(platform.installed_package_names("ubuntu"), {"alpha", "alpha:amd64", "beta:i386", "fish"})
+            self.assertEqual([call.args[0] for call in query.call_args_list], [
+                ["dpkg-query", "-W", "-f=${db:Status-Abbrev} ${binary:Package}\\n"], ["dpkg", "--print-architecture"]])
+        for distro, argv in (("arch", ["pacman", "-Qq"]), ("fedora", ["rpm", "-qa", "--qf", "%{NAME}\\n"])):
+            with patch.object(platform, "_query", return_value=subprocess.CompletedProcess([], 0, "fish\n\nfish\n")) as query:
+                self.assertEqual(platform.installed_package_names(distro), {"fish"})
+                self.assertEqual(query.call_args.args[0], argv)
 
-class TestDpkgDatabase(unittest.TestCase):
-    def setUp(self):
-        self.env = TempEnv()
-        self.env.__enter__()
-        self.addCleanup(self.env.__exit__, None, None, None)
+    def test_mapping_does_not_guess_native_or_flatpak_support(self):
+        from dataclasses import replace
+        manifest = replace(load_manifest(self.ctx.env.plugins_src / "fish"), platforms={},
+                           packages_repo=["arch-name"], packages_aur=["aur-name"], packages_flatpak=["org.Example"])
+        for mapping in ({}, {"reason": "notes"}, {"supported": True}, {"supported": False, "packages": ["fish"]}):
+            m = replace(manifest, platforms={"fedora": mapping})
+            self.assertFalse(platform.resolve_requirements(m, "fedora").supported)
+        self.assertFalse(platform.resolve_requirements(manifest, "ubuntu").supported)
+        m = replace(manifest, platforms={"ubuntu": {"packages": []}, "fedora": {"manual": ["fish"], "packages_flatpak": []}})
+        self.assertEqual(platform.resolve_requirements(m, "ubuntu").packages_flatpak, ["org.Example"])
+        self.assertEqual(platform.resolve_requirements(m, "fedora").description(), ["manual: fish"])
+        self.assertEqual(platform.resolve_requirements(m, "arch").description(), ["arch-name", "aur-name", "org.Example"])
 
-    def test_normalizes_only_installed_native_architecture_aliases(self):
-        from nyxuri.pkg.platform import normalize_dpkg_package_names
+    def test_core_and_optional_shell_runtime_stay_distinct(self):
+        arch = platform.core_requirements("arch")
+        self.assertEqual(arch.packages_repo, [name for name in CORE_DEPS if name not in AUR_DEPS])
+        self.assertEqual(arch.packages_aur, AUR_DEPS)
+        for distro in ("ubuntu", "fedora"):
+            core = platform.core_requirements(distro)
+            self.assertNotIn("mpvpaper", core.description())
+            self.assertNotIn("matugen", core.packages_repo)
+            self.assertIn("JetBrainsMono Nerd Font", core.manual)
+            self.assertIn("Material Symbols Outlined", platform.shell_runtime_requirements(distro).manual)
+        self.assertIn("ffmpeg-free", platform.core_requirements("fedora").packages_repo)
+        self.assertIn("qs", platform.shell_runtime_requirements("fedora").manual)
 
-        output = (
-            "ii  libc6:amd64\n"
-            "ii  libc6:i386\n"
-            "rc  old-package:amd64\n"
-            "un  absent-package\n"
-            "malformed\n"
-        )
-        with patch("nyxuri.pkg.platform._native_architecture", return_value="amd64"):
-            self.assertEqual(
-                normalize_dpkg_package_names(output),
-                {"libc6:amd64", "libc6", "libc6:i386"},
-            )
+    def test_fonts_require_exact_installed_family(self):
+        families = "Some Font,Material Symbols Outlined\nJetBrainsMono Nerd Font Mono\nMaterial Symbols Rounded Extra\n"
+        with patch.object(platform, "_query", return_value=subprocess.CompletedProcess([], 0, families)) as query:
+            self.assertTrue(platform.manual_resource_installed("Material Symbols Outlined"))
+            self.assertFalse(platform.manual_resource_installed("JetBrainsMono Nerd Font"))
+            self.assertFalse(platform.manual_resource_installed("Material Symbols Rounded"))
+            self.assertEqual({tuple(call.args[0]) for call in query.call_args_list}, {("fc-list", ":", "family")})
 
-        # Foreign-architecture-only package must not satisfy a manifest's
-        # unqualified native package requirement.
-        with patch("nyxuri.pkg.platform._native_architecture", return_value="amd64"):
-            self.assertEqual(
-                normalize_dpkg_package_names("ii  libc6:i386\n"),
-                {"libc6:i386"},
-            )
+    def test_user_supplied_schema_theme_and_executable(self):
+        schema = self.ctx.home / ".local/share/fcitx5/rime/rime_ice.schema.yaml"
+        schema.parent.mkdir(parents=True)
+        schema.touch()
+        (self.ctx.home / ".local/share/themes/adw-gtk3-dark").mkdir(parents=True)
+        binary = self.ctx.home / ".local/bin/nyx-sample"
+        binary.touch(mode=0o755)
+        for name in ("rime-ice", "adw-gtk3", "nyx-sample"):
+            self.assertTrue(platform.manual_resource_installed(name))
+        binary.chmod(0o644)
+        self.assertFalse(platform.manual_resource_installed("nyx-sample"))
 
-    def test_installed_packages_query_uses_dpkg_and_locale_c(self):
-        from nyxuri.pkg import platform
+    def test_fedora_41_niri_is_not_offered_even_before_package_install(self):
+        niri = load_manifest(self.ctx.env.plugins_src / "niri")
+        self.ctx.release.write_text("ID=fedora\nVERSION_ID=41\n")
+        requirements = platform.resolve_requirements(niri, "fedora")
+        self.assertFalse(requirements.supported)
+        self.assertIn("25.08", requirements.reason)
 
-        result = subprocess.CompletedProcess(
-            [], 0, "ii  libc6:amd64\nii  libc6:i386\nrc  removed\n", "")
-        with patch.object(platform, "current_platform", return_value="ubuntu"), \
-             patch("nyxuri.pkg.platform.shutil.which", return_value="/usr/bin/dpkg-query"), \
-             patch("nyxuri.pkg.platform._native_architecture", return_value="amd64"), \
-             patch("nyxuri.pkg.platform.subprocess.run", return_value=result) as run:
-            names = platform.installed_package_names()
-
-        self.assertEqual(names, {"libc6:amd64", "libc6", "libc6:i386"})
-        self.assertEqual(run.call_args.args[0], [
-            "dpkg-query", "-W", "-f=${db:Status-Abbrev} ${binary:Package}\\n",
-        ])
-        self.assertFalse(run.call_args.kwargs["check"])
-        self.assertEqual(run.call_args.kwargs["timeout"], 30)
-        self.assertEqual(run.call_args.kwargs["env"]["LC_ALL"], "C")
-
-    def test_package_version_requires_installed_native_architecture(self):
-        from nyxuri.pkg import platform
-
-        output = "ii\tlibc6:amd64\t2.39\n ii\tlibc6:i386\t2.39\n"
-        with patch.object(platform, "current_platform", return_value="ubuntu"), \
-             patch("nyxuri.pkg.platform.shutil.which", return_value="/usr/bin/dpkg-query"), \
-             patch("nyxuri.pkg.platform._native_architecture", return_value="amd64"), \
-             patch("nyxuri.pkg.platform.subprocess.run",
-                   return_value=subprocess.CompletedProcess([], 0, output, "")) as run:
-            self.assertEqual(platform.native_package_version("libc6"), "2.39")
-            self.assertIsNone(platform.native_package_version("not-installed"))
-        self.assertEqual(run.call_count, 2)
-        self.assertEqual(run.call_args.args[0], [
-            "dpkg-query", "-W", "-f=${db:Status-Abbrev}\\t${binary:Package}\\t${Version}\\n",
-            "--", "not-installed",
-        ])
-
-    def test_rc_package_state_never_counts_as_installed_or_versioned(self):
-        from nyxuri.pkg import platform
-
-        listing = "rc  old-package:amd64\n"
-        version = "rc\told-package:amd64\t1.0\n"
-        with patch.object(platform, "current_platform", return_value="ubuntu"), \
-             patch("nyxuri.pkg.platform.shutil.which", return_value="/usr/bin/dpkg-query"), \
-             patch("nyxuri.pkg.platform._native_architecture", return_value="amd64"), \
-             patch("nyxuri.pkg.platform.subprocess.run", side_effect=(
-                 subprocess.CompletedProcess([], 0, listing, ""),
-                 subprocess.CompletedProcess([], 0, version, ""),
-             )):
-            self.assertEqual(platform.installed_package_names(), set())
-            self.assertIsNone(platform.native_package_version("old-package"))
-
-    def test_package_database_errors_and_timeouts_fail_closed(self):
-        from nyxuri.pkg import platform
-
-        for failure in (
-            subprocess.CompletedProcess([], 1, "", "dpkg-query failed"),
-            subprocess.TimeoutExpired(["dpkg-query"], 30),
-            FileNotFoundError("dpkg-query"),
-        ):
-            with self.subTest(failure=failure), \
-                 patch.object(platform, "current_platform", return_value="ubuntu"), \
-                 patch("nyxuri.pkg.platform.shutil.which", return_value="/usr/bin/dpkg-query"), \
-                 patch("nyxuri.pkg.platform.subprocess.run", side_effect=(failure,)):
-                self.assertEqual(platform.installed_package_names(), set())
-
-        with patch.object(platform, "current_platform", return_value="ubuntu"), \
-             patch("nyxuri.pkg.platform.shutil.which", return_value="/usr/bin/dpkg-query"), \
-             patch("nyxuri.pkg.platform.subprocess.run",
-                   side_effect=subprocess.TimeoutExpired(["dpkg-query"], 15)):
-            self.assertIsNone(platform.native_package_version("kitty"))
-
-
-class TestAptCandidateQueries(unittest.TestCase):
-    def setUp(self):
-        self.env = TempEnv()
-        self.env.__enter__()
-        self.addCleanup(self.env.__exit__, None, None, None)
-
-    def test_package_indexes_require_a_configured_index_source(self):
-        from nyxuri.pkg import platform
-
-        with patch.object(platform, "current_platform", return_value="ubuntu"), \
-             patch("nyxuri.pkg.platform.shutil.which", return_value="/usr/bin/apt-cache"), \
-             patch("nyxuri.pkg.platform.subprocess.run", return_value=subprocess.CompletedProcess(
-                 [], 0, "Package files:\n 100 /var/lib/dpkg/status\n 500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages\n", "")) as run:
-            self.assertTrue(platform.package_indexes_available())
-        self.assertEqual(run.call_args.args[0], ["apt-cache", "policy"])
-        self.assertEqual(run.call_args.kwargs["timeout"], 30)
-        self.assertEqual(run.call_args.kwargs["env"]["LC_ALL"], "C")
-
-        with patch.object(platform, "current_platform", return_value="ubuntu"), \
-             patch("nyxuri.pkg.platform.shutil.which", return_value="/usr/bin/apt-cache"), \
-             patch("nyxuri.pkg.platform.subprocess.run", return_value=subprocess.CompletedProcess(
-                 [], 0, "Package files:\n 100 /var/lib/dpkg/status\n", "")):
-            self.assertFalse(platform.package_indexes_available())
-
-    def test_candidate_requires_repository_origin_and_requested_version(self):
-        from nyxuri.pkg import platform
-
-        sourced = """niri:
-  Installed: 26.04
-  Candidate: 26.04
-  Version table:
- *** 26.04 100
-        100 /var/lib/dpkg/status
-     500 http://example.invalid stable/main amd64 Packages
-    26.03 500
-     500 http://example.invalid old/main amd64 Packages
-"""
-        with patch.object(platform, "current_platform", return_value="ubuntu"), \
-             patch("nyxuri.pkg.platform.shutil.which", return_value="/usr/bin/apt-cache"), \
-             patch("nyxuri.pkg.platform.subprocess.run", return_value=subprocess.CompletedProcess(
-                 [], 0, sourced, "")) as run:
-            # Ubuntu 渐进更新只给版本行追加提示，仍必须核对候选与实际索引来源。
-            for output in (sourced, sourced.replace("26.04 100", "26.04 100 (phased 80%)")):
-                run.return_value = subprocess.CompletedProcess([], 0, output, "")
-                self.assertTrue(platform.package_candidate_available("niri"))
-                self.assertTrue(platform.package_candidate_available("niri=26.03"))
-                self.assertFalse(platform.package_candidate_available("niri=25.00"))
-        self.assertEqual(run.call_count, 6)
-        self.assertEqual(run.call_args.args[0], ["apt-cache", "policy", "niri"])
-        self.assertEqual(run.call_args.kwargs["timeout"], 15)
-
-    def test_candidate_is_false_when_policy_has_only_installed_status(self):
-        from nyxuri.pkg import platform
-
-        installed_only = """kitty:
-  Installed: 0.42.2
-  Candidate: 0.42.2
-  Version table:
- *** 0.42.2 100
-        100 /var/lib/dpkg/status
-"""
-        with patch.object(platform, "current_platform", return_value="ubuntu"), \
-             patch("nyxuri.pkg.platform.shutil.which", return_value="/usr/bin/apt-cache"), \
-             patch("nyxuri.pkg.platform.subprocess.run", return_value=subprocess.CompletedProcess(
-                 [], 0, installed_only, "")) as run:
-            self.assertFalse(platform.package_candidate_available("kitty"))
-        self.assertEqual(run.call_args.args[0], ["apt-cache", "policy", "kitty"])
-
-    def test_candidate_fails_closed_for_invalid_names_missing_tools_and_errors(self):
-        from nyxuri.pkg import platform
-
-        with patch.object(platform, "current_platform", return_value="ubuntu"), \
-             patch("nyxuri.pkg.platform.shutil.which", return_value="/usr/bin/apt-cache"), \
-             patch("nyxuri.pkg.platform.subprocess.run") as run:
-            for name in ("", "-o=bad", "niri something"):
-                with self.subTest(name=name):
-                    self.assertFalse(platform.package_candidate_available(name))
-            run.assert_not_called()
-
-        for result in (
-            subprocess.CompletedProcess([], 1, "", "error"),
-            subprocess.CompletedProcess([], 0, "Candidate: (none)\n", ""),
-        ):
-            with patch.object(platform, "current_platform", return_value="ubuntu"), \
-                 patch("nyxuri.pkg.platform.shutil.which", return_value="/usr/bin/apt-cache"), \
-                 patch("nyxuri.pkg.platform.subprocess.run", return_value=result):
-                self.assertFalse(platform.package_candidate_available("missing"))
-
-        with patch.object(platform, "current_platform", return_value="ubuntu"), \
-             patch("nyxuri.pkg.platform.shutil.which", return_value=None), \
-             patch("nyxuri.pkg.platform.subprocess.run") as run:
-            self.assertFalse(platform.package_candidate_available("niri"))
-            self.assertFalse(platform.package_indexes_available())
-            run.assert_not_called()
+    def test_niri_uses_installed_validator_and_version(self):
+        path = self.ctx.home / "config.kdl"
+        self.ctx.release.write_text("ID=fedora\nVERSION_ID=42\n")
+        with patch("shutil.which", return_value="/usr/bin/niri"), patch.object(platform, "_query", side_effect=[
+            subprocess.CompletedProcess([], 0, "", ""), subprocess.CompletedProcess([], 0, "niri 25.08"),
+        ]) as query:
+            self.assertIn("26.04", platform.check_niri_config_compat(path))
+            self.assertEqual([call.args[0] for call in query.call_args_list], [["niri", "validate", "-c", str(path)], ["niri", "--version"]])
+        with patch("shutil.which", return_value=None), patch.object(platform, "_query") as query:
+            self.assertEqual(platform.check_niri_config_compat(path), "")
+            query.assert_not_called()

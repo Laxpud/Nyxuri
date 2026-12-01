@@ -2,12 +2,12 @@
 
 ## 当前架构与调试入口
 
-Nyxuri Shell 现已完成全面去 C++ 化与架构收敛（R4-C），整体为 **纯 QML / JavaScript / 外部轻量脚本** 架构，零 CMake / 零 C++ 编译依赖，启动与开发极小、极快、可解释。
+Nyxuri Shell 在 R4-C 阶段移除了自有 C++ 代码和 CMake 构建链，目前使用 **QML、JavaScript 和外部脚本**。
 统一运行入口位于 `shell/nyxuri-shell`（与 `shell.qml` 并列位于根目录）。
 
-日常调试支持三层递进方式，兼顾极速验证与真实会话测试：
+按改动选择下面的检查方式：
 
-### 1. 自动化秒级校验（无图形会话，零副作用）
+### 1. 静态检查与测试（无图形会话）
 
 ```bash
 # 语法与编译检查
@@ -23,20 +23,31 @@ python3 shell/scripts/dev/run-tests.py --all
 python3 shell/scripts/dev/audit-lifecycle.py --root shell --scope all --check
 ```
 
-### 2. 独立进程预览与 IPC 交互
-
-独立进程不等于独立桌面：直接运行会使用当前用户配置、写入主题模板和 Noctalia 色板，
-还会参与通知服务注册。当前运行 Noctalia 时，先用临时 HOME/XDG 目录和私有 D-Bus 会话
-隔离这些写入与服务；Wayland 和 Niri 仍是当前桌面，面板占位、窗口和用户触发的桌面动作仍可见。
+资源探针只在一次性隔离容器内运行。它把 `/proc` 进程树采样与 QML/JS 静态资源
+清单分开记录；宿主机不要直接调用 Shell、`qs`、Weston 或其它桌面入口。容器内的
+入口示例（`/workspace` 为只读仓库挂载，`/results` 为独立结果挂载）：
 
 ```bash
-# 从仓库根目录启动预览；保留真实 XDG_RUNTIME_DIR 以连接当前 Wayland
-preview_root=$(mktemp -d /tmp/nyxuri-shell-preview.XXXXXX)
-env HOME="$preview_root" \
-    XDG_CONFIG_HOME="$preview_root/.config" XDG_DATA_HOME="$preview_root/.local/share" \
-    XDG_STATE_HOME="$preview_root/.local/state" XDG_CACHE_HOME="$preview_root/.cache" \
-    NYXURI_SHELL_RUNTIME_HOME="$preview_root/runtime" \
-    dbus-run-session -- shell/nyxuri-shell -v
+python3 /workspace/shell/scripts/dev/resource_probe.py \
+  --pid "$SHELL_PID" --qml-root /workspace/shell --samples 6 --interval 1 \
+  --output /results/resource-probe.json
+python3 /workspace/shell/scripts/dev/resource_report.py \
+  /results/resource-probe.json --output /results/resource-report
+```
+
+`resource-probe.json` 的 `runtime.samples` 是容器内实时观察（RSS/PSS/Private、进程、
+线程、fd、CPU ticks、page fault、I/O 和 cgroup memory）；`static_qml` 仅是源码计数，
+不能替代 Loader/Timer/Process 的运行态证据。`resource-summary.json` 保留首末样本与
+增量，缺失值为 `null`，不会伪装成零；`resource-summary.md` 供人工审阅。长稳态和
+100 次开关循环应在同一容器中多次调用探针，并保留原始 JSON 与日志。
+
+### 2. 容器内启动与 IPC 交互
+
+性能调查期间不在宿主桌面启动调试实例。以下命令仅在私有 Wayland/D-Bus 容器会话内执行：
+
+```bash
+# 隔离前台启动（详细日志流，自动挂载 fallback QML 桩）
+shell/nyxuri-shell -v
 
 # 观察实时日志流（另一终端）
 qs log --path ./shell --follow
@@ -47,96 +58,80 @@ qs ipc --path ./shell show
 # 向调试实例派发动作（观察面板弹起与按需析构）
 qs ipc --path ./shell call power-menu toggle
 qs ipc --path ./shell call spotlight toggle
+qs ipc --path ./shell call lock open
 
 # 结束调试实例
 qs kill --path ./shell
 ```
 
-预览前检查没有同路径的 Nyxuri Shell 实例：wrapper 使用 `--no-duplicate`，重复调用会复用
-现有实例。上例未覆盖主动设置的 `NYXURI_SHELL_*` 路径变量，若会话设置过这些变量，先核对
-并将它们指向临时目录。锁屏单独人工验收，确认 PAM 认证与恢复手段后再执行 `lock open`。
+### 2.5 Bar 运行态探针（布局 NaN / compiled empty 专用）
 
-wrapper 使用 Qt 官方支持的 [QML_DISK_CACHE_PATH](https://doc.qt.io/qt-6.10/qmldiskcache.html)
-把编译缓存放入 `<用户缓存根>/nyxuri-shell/quickshell/qmlcache`，不更改 `XDG_CACHE_HOME`。
-派生的 Python 引擎 API、CLI 和外部工具继承真实用户目录；不靠特殊标记绕过引擎的布局校验。
-wrapper 只在真实启动路径（含锁屏补启动）清空这个专属 QML 缓存；`--status`、`--check-ready`、
-普通 `--ipc` 和 `--stop` 不清缓存。`shell isReady` 只表示宿主 IPC 阶段已到达，不能代替
-单元装载、Niri 连接、视觉及认证验收；结合 `shell diagnostics`、`shell log` 和实际窗口检查。
+字符串断言拦不住布局求值问题。Bar 改动须在隔离容器的 Wayland 会话内跑探针；下面的 `--session` 指容器会话，不是宿主桌面：
 
-剪贴板和系统监测的工具后端是独立的 `key-cli`（默认命令 `key`，也可由
-`NYXURI_KEY` 指向实际绝对路径），不在本仓库中；这项供给边界见
-[已知问题](../../shell/KNOWN-ISSUES.md)。`wl-copy`、`wl-paste`、`cliphist` 可用
-不能代替 `key clipboard` 的 JSON 接口，系统监测还要求 `key sysmon stream`。
-后端未返回合法探测结果时，剪贴板依赖在诊断中为 `probed=false`、设置页显示 `?`，
-不能把默认值误报为三个工具均未安装。启动失败可从 `shell log` 和 `qs log` 读取，
-默认持久日志为 `~/.local/state/nyxuri/logs/shell.log`；设置了
-`NYXURI_SHELL_STATE_HOME` 时使用覆盖路径。缺少这个外部可选后端时只降级相应能力，
-Shell 的其他功能仍可使用。
+```bash
+shell/scripts/dev/probe-bar.sh --json                 # 自动：weston > 当前 Wayland 会话
+shell/scripts/dev/probe-bar.sh --json --session       # 现有图形会话，无窗口，私有 HOME/XDG
+python3 -m unittest tests.shell.test_bar_runtime             # 无 Wayland 时显式 SKIP
+```
 
-### 3. 真实会话双 Shell 平滑热切换（全桌面接管与即时切回）
+探针把 `BarContent` 装进隔离 shell，逐档 cornerStyle 1/3/4/5 重建，断言 active
+`Loader.Ready`、无 pending/failed、几何有限且中段居中、岛可见，并扫描
+TypeError/ReferenceError/compiled empty。退出码 2 = 环境跳过，不是通过。
 
-通过 Python 状态机实现有界探测与自动回滚安全接管：
+### 3. 用户实机验收：双 Shell 切换
+
+以下操作改变当前桌面，仅供用户主动验收时执行。自动性能调查不得在宿主执行：
 
 ```bash
 # 检查当前双轨状态
 nyxuri shell status
 
-# 先确认仓库自带 wrapper 需要的运行时已在 PATH
-command -v qs
-qs --version
+# 硬重启当前正在跑的外壳（谁在跑重启谁；锁屏与无图形会话拒绝；快捷键 Mod+Alt+R）
+nyxuri shell restart
 
-# 平滑切换（停止旧端 -> 启动新端 -> 按目标预算探测就绪 -> 失败回滚）
-nyxuri shell switch nyxuri-shell "$PWD/shell/nyxuri-shell"
+# 平滑切换至 Nyxuri Shell（停止旧端 -> 启动新端 -> 3.0s 探测就绪 -> 失败回滚）
+nyxuri shell set custom "$PWD/shell/nyxuri-shell"
+nyxuri shell switch nyxuri-shell
 
 # 验证六大标准动作（快捷键或命令行）
 nyxuri-shell --action session        # 呼出会话菜单
 nyxuri-shell --action launcher       # 呼出应用搜索
 nyxuri-shell --action lock           # 锁屏
+nyxuri-shell --action restart        # 硬重启当前外壳（与 Mod+Alt+R 同一入口）
 
 # 随时一键平滑切回 Noctalia
 nyxuri shell switch noctalia
 ```
 
-`shell set` 与 `shell switch` 使用同一切换流程：有 `WAYLAND_DISPLAY` 时都会立即切换，
-没有 Wayland 会话时才只记录偏好。不要用 `set` 登记路径后再执行一次 `switch`。
-切换前先验证入口及其 `--runtime-path` 查询返回的实际 `qs` executable，再按
-`catalog.toml` 的 Quickshell 平台声明检查依赖及两套 Material Symbols 字体。
-入口需属于含 `shell.qml` 的 Shell 目录，并支持该查询；不能把任意可执行文件
-登记为已就绪的 Nyxuri Shell。wrapper 的查询、IPC 与实际启动使用同一运行时路径。
+## 性能基准
 
-预检随后用真实 `qs -p <临时目录>` 加载无窗口的外部 QML 导入探针，导入范围来自
-`shell.qml` 与 app、units、shared，包含预热代码的必需模块和 M3Shapes。探针使用
-临时 HOME/XDG、离屏 Qt 平台及不可连接的会话 bus；不会实例化现有 app 或业务域。
-只有 FileView 写出明确的组件完成标记才通过，日志中的源码文字不能作为就绪证据。
-导入探针最多等待 8 秒，结束后回收其独立进程组；缺运行时、依赖、字体、QML 或
-超时均在停止旧实例之前返回失败。此预检证明基础加载能力，真实业务行为及视觉仍需
-会话验收。实际启动后的就绪预算为 Nyxuri Shell 4 秒、Noctalia 30 秒；Noctalia 的
-D-Bus 服务初始化可能等待单次约 25 秒，预算另留启动余量。失败回滚
-恢复旧 Shell 时使用它自己的同一预算。只有真实 IPC 回应才算就绪，进程存活不能
-代替就绪探测。
-等待使用单调时钟；每次 IPC 超时及轮询间隔都不超过总预算剩余时间，预算耗尽
-明确返回失败。切换及回滚报告显示实际采用的预算。
+宿主只编排 Podman，不启动图形进程：
 
-`--runtime-path` 纯查询及所有预检不清理现有 Shell 的缓存。wrapper 的 IPC 与启动
-使用该查询解析出的同一个 `qs`；独立的 Orbit 工具不要求 Quickshell。
+```bash
+python3 shell/scripts/dev/benchmark-shell.py \
+  --runs 10 --ipc-runs 20 --steady-seconds 600 --reclaim-cycles 100 \
+  --profile default-full --output /tmp/nyxuri-benchmark
+```
+
+runner 使用 Sway headless/pixman；默认 Bar 需要 layer-shell，Weston headless 不能代替这项验证。代码只读挂载，HOME、XDG、Wayland 和 D-Bus 均在容器内隔离。热启动仍经过生产 wrapper，并复用 run-0 的预热缓存；不再绕过 wrapper 直接调用 `qs`。源码静态计数、已登记对象的 live census 和 `/proc` 采样必须分开报告。
 
 ## 日常开发循环
 
 每轮回答：现在什么能用，这一轮证明什么，失败回到哪里。
 
 1. 查看工作区与 `git status`，确认基线绿再动工。
-2. 选择一个功能域，遵守 `app/`、`units/`、`shared/` 三层分层契约（一单元一目录，`manifest.toml` 与代码同目录）（参见 [架构边界矩阵](architecture-matrix.md)）。
-3. 修改 QML/JS，通过 `run-tests.py` 本地验证；必要时拉起 Tier 2 隔离进程预览视觉。
-4. 维护全树清晰度，更新 ROADMAP 与对应 Wiki。
+2. 选择一个功能域，遵守 `shell.qml`、`commons/`、`ui/`、`services/`、`plugins/` 五层结构；插件的 `manifest.toml` 与代码同目录（参见 [架构边界矩阵](architecture-matrix.md)）。
+3. 修改 QML/JS，按影响选择定向测试；真实启动和预览仅在第 2 节的隔离容器中进行。
+4. 更新 ROADMAP 与受影响的 Wiki 页面。
 
 ## 国际化与字典更新
 
-Nyxuri Shell 采用纯净 TOML 字典组织多语言文案，免去臃肿 XML 困扰：
+Nyxuri Shell 使用 TOML 字典保存多语言文案：
 
 ```bash
 # 扫描源码并生成语言包（TS 输出仅作审阅，运行时只读 TOML 词典）
 python3 shell/scripts/dev/compile-i18n.py \
-  --input-dir shell/app/i18n --output-dir /tmp/nyxuri-i18n
+  --input-dir shell/commons/i18n --output-dir /tmp/nyxuri-i18n
 ```
 
 ## 调试层次与检查
@@ -145,14 +140,14 @@ python3 shell/scripts/dev/compile-i18n.py \
 | --- | --- | --- |
 | QML 布局/动画/文案 | 真实 Niri 预览、日志、保存热重载 | 对照上游几何与动画；只格式化改动文件 |
 | 跨层引用/边界违规 | `audit-lifecycle.py --check` | 严禁 shared 层包含副作用，严禁 units 交叉越界 |
-| Niri IPC 与通信 | `test_display_preview.py` / `NiriService.qml` | 必须通过单一运行时入口 NiriService，禁止直接连接底层 Socket |
+| Niri IPC 与通信 | `test_display_preview.py` / `NiriDriver.qml` | 必须通过 `CompositorDriver` → `NiriDriver` 单一运行时入口，禁止直接连接底层 Socket（`niri` argv 字面量仅许存在于 `NiriDriver.qml`；配置域 Python 工具 `niri_config.py`/`display_preview.py` 为登记例外） |
 | 后台/关闭/切换 | 完整退出/重启、进程与连接观察 | 退出限时 2.5s 优雅终止，停用必须真实销毁 Process / Timer |
 | 锁屏/多屏/通知 | 真实原版 Niri 会话验收 | 遵循 Wayland 安全锁屏与会话互斥契约 |
 | 宿主命令/部署 | TempEnv 行为测试、参数数组断言、沙箱部署 | 不写真实 ~/.config，不通过源码字面匹配冒充行为测试 |
 
 ## 生命周期与副作用治理规范
 
-为保障 Shell 在长时间运行和高频开关下的秩序感与整洁度，所有 QML/JS 资源必须遵守生命周期与副作用治理契约：
+持有后台任务的 QML/JS 组件须遵守以下创建、运行和释放规则：
 
 | 代号 | 检查项 | 治理契约与修复要求 |
 |---|---|---|

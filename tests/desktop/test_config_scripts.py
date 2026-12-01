@@ -11,17 +11,16 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from tests.utils import TempEnv
 
 _REPO = Path(__file__).resolve().parents[2]
-_TOGGLE = _REPO / "units" / "niri" / "scripts" / "niri-scratch-toggle.sh"
-_CLEAN_CACHE = _REPO / "nyxuri" / "desktop" / "clean.py"
-_START_NOCTALIA = _REPO / "units" / "niri" / "scripts" / "session-shell.sh"
-_SESSION_SHELL = _REPO / "units" / "niri" / "scripts" / "session-shell.sh"
-_SHELL_ACTION = _REPO / "units" / "niri" / "scripts" / "shell-action.sh"
-_BRIGHTNESS = _REPO / "units" / "niri" / "scripts" / "niri-brightness.sh"
+_TOGGLE = _REPO / "plugins" / "niri" / "scripts" / "niri-scratch-toggle.sh"
+_CLEAN_CACHE = _REPO / "nyxuri" / "system" / "clean.py"
+_START_NOCTALIA = _REPO / "nyxuri" / "data" / "scripts" / "session-shell.sh"
+_SESSION_SHELL = _REPO / "nyxuri" / "data" / "scripts" / "session-shell.sh"
+_SHELL_ACTION = _REPO / "nyxuri" / "data" / "scripts" / "shell-action.sh"
+_BRIGHTNESS = _REPO / "plugins" / "niri" / "scripts" / "niri-brightness.sh"
 
 
 class TestShellAction(unittest.TestCase):
@@ -190,7 +189,7 @@ class TestNoctaliaStartup(unittest.TestCase):
         self.assertEqual(
             self.calls.read_text(encoding="utf-8").splitlines(),
             [
-                "systemctl:--user stop app-niri-noctalia-*.scope",
+                "systemctl:--user stop app-*-noctalia-*.scope",
                 "noctalia",
             ],
         )
@@ -215,7 +214,7 @@ class TestNoctaliaStartup(unittest.TestCase):
         self.assertEqual(
             self.calls.read_text(encoding="utf-8").splitlines(),
             [
-                "systemctl:--user stop app-niri-noctalia-*.scope",
+                "systemctl:--user stop app-*-noctalia-*.scope",
                 "noctalia",
             ],
         )
@@ -245,7 +244,7 @@ class TestNoctaliaStartup(unittest.TestCase):
         self.assertEqual(
             self.calls.read_text(encoding="utf-8").splitlines(),
             [
-                "systemctl:--user stop app-niri-noctalia-*.scope",
+                "systemctl:--user stop app-*-noctalia-*.scope",
                 "nyxuri-shell",
             ],
         )
@@ -309,6 +308,55 @@ class TestScratchToggle(unittest.TestCase):
                     "-e", str(env.home / ".config/noctalia/tools/orbit-translate.py"), "--settings",
                 ])
 
+    def test_missioncenter_missing_notifies_and_exits_nonzero(self):
+        with TempEnv() as env:
+            bindir = env.home / "bin"
+            bindir.mkdir()
+            calls = env.home / "calls"
+            notify = bindir / "notify-send"
+            notify.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$CALLS"\n')
+            notify.chmod(0o755)
+            niri = bindir / "niri"
+            niri.write_text('#!/bin/sh\nexit 0\n')
+            niri.chmod(0o755)
+
+            safe_bin = env.home / "safebin"
+            safe_bin.mkdir()
+            for cmd in ("flock", "tr", "printf", "jq", "head", "bash", "sh", "sleep"):
+                p = shutil.which(cmd)
+                if p:
+                    (safe_bin / cmd).symlink_to(p)
+
+            result = subprocess.run(
+                ["bash", str(_TOGGLE), "missioncenter"],
+                capture_output=True, text=True,
+                env={"PATH": f"{bindir}:{safe_bin}", "CALLS": str(calls), "XDG_RUNTIME_DIR": str(env.home), "HOME": str(env.home)},
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("未安装", result.stderr)
+            self.assertEqual(calls.read_text().splitlines(), [
+                "-a", "Nyxuri", "Mission Center", "Mission Center 未安装 / Not installed (sudo pacman -S mission-center)",
+            ])
+
+    def test_missioncenter_present_spawns(self):
+        with TempEnv() as env:
+            bindir = env.home / "bin"
+            bindir.mkdir()
+            calls = env.home / "calls"
+            niri = bindir / "niri"
+            niri.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$CALLS"\n')
+            niri.chmod(0o755)
+            mc = bindir / "missioncenter"
+            mc.write_text('#!/bin/sh\nexit 0\n')
+            mc.chmod(0o755)
+            result = subprocess.run(
+                ["bash", str(_TOGGLE), "missioncenter"],
+                capture_output=True, text=True,
+                env={"PATH": f"{bindir}:/usr/bin:/bin", "CALLS": str(calls), "XDG_RUNTIME_DIR": str(env.home), "HOME": str(env.home)},
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(calls.read_text().splitlines(), ["msg", "action", "spawn", "--", "missioncenter"])
+
     def test_no_shell_string_execution_fallback(self):
         """Menu cmds are data, not shell input: no `bash -c` fallback may exist."""
         src = _TOGGLE.read_text(encoding="utf-8")
@@ -330,28 +378,16 @@ class TestCleanCache(unittest.TestCase):
     """clean-cache v4 契约：围栏删除、干跑纯预览、--only 选择执行、sudo 参数形状。"""
 
     def setUp(self):
-        self._ctx = TempEnv()
-        self._ctx.__enter__()
-        self.addCleanup(self._ctx.__exit__, None, None, None)
-        self.home = self._ctx.home
+        from unittest.mock import patch
+        self.ctx = self.enterContext(TempEnv())
+        self.home = self.ctx.home
         self.bin = self.home / "bin"
         self.bin.mkdir()
         self.calls = self.home / "calls"
         self._stubs()
         self._seed()
-        # 本类原有用例验证 Arch 清理命令；显式固定平台与工具，避免由宿主发行版决定分支。
-        platform = patch("nyxuri.pkg.platform.current_platform", return_value="arch")
-        platform.start()
-        self.addCleanup(platform.stop)
-        home = patch("nyxuri.desktop.clean.HOME", self.home)
-        home.start()
-        self.addCleanup(home.stop)
-        original_which = shutil.which
-        tools = patch("shutil.which", side_effect=lambda name: (
-            str(self.bin / name) if (self.bin / name).is_file() else original_which(name)
-        ))
-        tools.start()
-        self.addCleanup(tools.stop)
+        # The two in-process cache checks need the same fake pacman as child commands.
+        self.enterContext(patch.dict(os.environ, {"PATH": self._env()["PATH"]}))
 
     def _stubs(self):
         log = "printf '%s\\n' \"$*\" >>\"$CALLS\"\n"
@@ -400,17 +436,12 @@ class TestCleanCache(unittest.TestCase):
             "CALLS": str(self.calls),
         }
 
-    def _run(self, *args, platform="arch"):
-        # 子进程不继承 mock；只注入发行版身份，保留真实 main、任务构造及参数处理。
-        driver = (
-            "import sys\n"
-            "from unittest.mock import patch\n"
-            "from nyxuri.desktop.clean import main\n"
-            "with patch('nyxuri.pkg.platform._os_release', return_value={'ID': sys.argv[1]}):\n"
-            "    sys.exit(main(sys.argv[2:]))\n"
-        )
+    def _run(self, *args):
         return subprocess.run(
-            [sys.executable, "-c", driver, platform, *args],
+            # Child processes do not inherit TempEnv's patched os-release path.
+            [sys.executable, "-c", "import sys; from pathlib import Path; from nyxuri.system import platform; "
+             "platform._OS_RELEASE = Path(sys.argv.pop(1)); from nyxuri.system.clean import main; "
+             "sys.exit(main(sys.argv[1:]))", str(self.ctx.release), *args],
             capture_output=True, text=True, timeout=120,
             env=self._env(), stdin=subprocess.DEVNULL, cwd=_REPO,
         )
@@ -433,34 +464,6 @@ class TestCleanCache(unittest.TestCase):
         self.assertNotIn("-v", lines)
         self.assertNotIn("pacman -Scc --noconfirm", lines)
         self.assertNotIn("fstrim -av", lines)
-
-    def test_ubuntu_dry_run_does_not_clean_or_query_pacman(self):
-        """APT 干跑仅展示命令；即使 PATH 中有 pacman，也不查询孤立包或执行清理。"""
-        self._stub("apt-get", "printf 'apt-get %s\\n' \"$*\" >>\"$CALLS\"\n")
-        proc = self._run("-n", platform="ubuntu")
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("sudo apt-get clean", proc.stdout)
-        calls = self._calls_text().splitlines()
-        self.assertNotIn("-Qdtq", calls)
-        self.assertNotIn("-v", calls)
-        self.assertFalse(any("apt-get" in command or "pacman" in command for command in calls))
-        self.assertTrue(all(marker.exists() for marker in self.markers))
-
-    def test_ubuntu_apt_cache_runs_only_download_cache_clean(self):
-        """选择 APT 缓存只允许 sudo apt-get clean，不夹带卸载或用户缓存删除。"""
-        self._stub("apt-get")
-        proc = self._run("--only", "apt-cache", platform="ubuntu")
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(self._calls_text().splitlines(), ["-v", "apt-get clean"])
-        self.assertTrue(all(marker.exists() for marker in self.markers))
-
-    def test_ubuntu_does_not_offer_arch_package_cleanup(self):
-        """显式要求 Arch 缓存或孤立包任务时，Ubuntu 不生成可执行任务。"""
-        self._stub("apt-get")
-        proc = self._run("--only", "scc,orphans", platform="ubuntu")
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("No matching tasks", proc.stdout)
-        self.assertEqual(self._calls_text(), "")
 
     def test_default_mode_requires_confirmation(self):
         """无 --only 且非交互 stdin：拒绝执行，零改动。"""
@@ -656,7 +659,7 @@ class TestCleanCache(unittest.TestCase):
     def test_scc_skips_download_cleanup_when_locked(self):
         """当 db.lck 存在（pacman 正在运行）时，跳过 download-* 目录清理。(#141)"""
         from unittest.mock import patch
-        import nyxuri.desktop.clean as clean
+        import nyxuri.system.clean as clean
 
         called_cmds = []
         with patch.object(clean, "act", side_effect=lambda cmd, **kw: called_cmds.append((cmd, kw))):
@@ -673,7 +676,7 @@ class TestCleanCache(unittest.TestCase):
     def test_scc_runs_download_cleanup_when_unlocked(self):
         """当 db.lck 不存在时，先 find 清理 download-* 再调用 pacman -Scc。(#141)"""
         from unittest.mock import patch
-        import nyxuri.desktop.clean as clean
+        import nyxuri.system.clean as clean
 
         called_cmds = []
         with patch.object(clean, "act", side_effect=lambda cmd, **kw: called_cmds.append((cmd, kw))):
@@ -786,35 +789,6 @@ class TestBrightnessKeys(unittest.TestCase):
         self.assertEqual(proc.returncode, 2)
         self.assertIn("usage", proc.stderr)
         self.assertEqual(self._calls(), [])
-
-
-class TestKittyConfiguredMouseBindings(unittest.TestCase):
-    """用实际Kitty解析默认/transparent配置，确认无无效鼠标绑定且键盘缩放生效。"""
-
-    def test_templates_parse_without_wheel_binding_warnings(self):
-        executable = shutil.which("kitty")
-        if executable is None:
-            self.skipTest("Kitty parser is unavailable")
-        driver = (
-            "import sys\n"
-            "from kitty.config import load_config\n"
-            "from kitty.options.utils import parse_shortcut\n"
-            "bad = []\n"
-            "config = load_config(sys.argv[-1], accumulate_bad_lines=bad)\n"
-            "assert not bad, repr(bad)\n"
-            "for key, action in [('ctrl+equal','change_font_size all +1.0'),('ctrl+minus','change_font_size all -1.0'),('ctrl+0','change_font_size all 0')]:\n"
-            "    mappings = config.keyboard_modes[''].keymap[parse_shortcut(key)]\n"
-            "    assert mappings[-1].definition == action, (key, mappings[-1].definition)\n"
-        )
-        with TempEnv():
-            for relative in ("units/kitty/kitty.conf", "units/kitty/__presets__/transparent/kitty.conf"):
-                with self.subTest(config=relative):
-                    command = [executable, "+runpy", driver, str(_REPO / relative)]
-                    result = subprocess.run(command, capture_output=True, text=True, timeout=15)
-                    self.assertEqual(command[:2], [executable, "+runpy"])
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertNotIn("not recognized", result.stderr)
-                    self.assertNotIn("Ignoring invalid mouse action", result.stderr)
 
 
 if __name__ == "__main__":

@@ -1,95 +1,99 @@
 # State Ops — 快照生命周期与勾选式卸载
 
-> 本页是快照、回滚与卸载的行为契约，以 `nyxuri/state/backup.py`、
-> `nyxuri/state/uninstall.py` 及对应定向测试为准；CLI 动词见
+> 状态域三件事：store（fail-closed 状态存储 `state.json`）、snapshot（30 个滚动快照，防灾回滚点）与 uninstall（受保护备份 + 勾选式清理）。
+> 源码：`nyxuri/state/store.py`、`nyxuri/state/backup.py`、`nyxuri/state/uninstall.py`；CLI 动词见
 > [operation-map](operation-map.md)。
 
-## 快照存储与版本
+---
 
-普通快照位于 `~/.config/nyxuri/backups/snapshot_<timestamp>/`。
-每次成功发布后最多保留 30 个普通快照，按名称时间排序修剪；正在恢复的目标快照受保护。
-创建过程先写临时目录，全部复制成功后才发布；失败不返回可用快照路径。
+# 状态存储（store）
 
-版本 2 的 `snapshot.json` 将以下内容绑定到同一份恢复点：
+`nyxuri/state/store.py` 采用 **fail-closed** 契约：
 
-- 已登记单元的五字段记录，以及独立版本化的历史部署目标、形状和未完成阶段。
-- 单元生效目标的实际内容与缺失状态，包括当时的个人修改；目录逐文件保存。
-- 相应 Vault、active 预设文件与账本预设、零件映射，以及单位钩子的恢复辅助记录。
-- 外部产物清单、覆盖前原值、最后写入身份与登记目标内容。
+- `store_path()` 拒绝带符号链接父目录的路径；`_read_raw()` 拒绝符号链接或非普通文件形式的 `state.json`。
+- 每次读取后经 `validate_state()` 校验 `plugins` / `forms` / `sources` 结构、合法插件 id、形态名与受管相对路径。
+- 若 `state.json` 为损坏 JSON 或校验失败，引擎将原始字节以 `0o600` 权限抢救保留为 `state.json.corrupt-<sha256>`（`O_CREAT | O_EXCL`），随后抛出 `StateError` 中止流程，绝不静默返回空字典覆写现有状态。
 
-首次安装前尚无单元账本时，快照仍保存已发现的配置目录，但不将这些文件登记为受管文件。
-旧布局的顶层配置副本继续保留，供兼容工具或手工恢复使用；版本 2 的自动恢复以元数据为准。
-不会恢复整份 `state.json`，因此当前 Shell 选择、自定义 Shell 可执行文件等全局无关状态保留。
+---
 
-没有 `snapshot.json` 的旧快照在列表中标为 `files only (legacy)`，只恢复当时的文件，
-不推断其缺失的账本、历史归属、Vault 或预设状态；版本 2 标为 `state+files`。
-不支持的版本、缺失的载荷与越出当前 HOME 的目标在撤回前拒绝恢复。
+# 快照（snapshot / rollback）
 
-## 回滚顺序与保护
+## 快照存储拓扑
 
-1. 校验选中快照的全部文件与目标路径，强制创建当前状态的安全快照；失败则零撤回。
-2. 再次校验源快照，按账本逐个停用当前启用或待重试的单元，撤回阶段沿用单元事务。
-   快照后新增的单元也停用；有历史目标的 orphan 可以撤回，缺少足够归属信息则拒绝。
-3. 逐文件恢复快照内容；调用 `atomic_replace_item(..., preserve_custom=False)`，
-   将快照字节作为恢复值。当前不在受管集合中的新增个人文件保留原位。
-4. 恢复快照中的 Vault、active 预设与外部产物，再原子提交对应的单位域账本映射。
-   快照后新增单元保留其已停用记录，当前全局设置不被旧快照覆盖。
-   零件选择与其单位文件一起恢复，其他单位的零件键保持当前值。
-5. 按恢复后的开关状态刷新外部模板消费者，避免已停用消费者被守护进程重新写入。
+所有状态信息放在 Nyxuri 自己的目录内，不在 `~/.config/` 根目录散放元数据：
 
-安全快照保存回滚前的个人修改；快照内容覆盖同名当前文件时也有恢复依据。
-中途失败返回失败并显示安全快照位置，不打印完整恢复成功。已经完成的撤回步骤可能保留，
-使用相同快照重试；不会把一部分文件恢复解释成整个事务成功。
-撤回后仍保留的外部产物与快照目标完全相同（包括类型与权限）时，无需写入即可恢复对应清单；
-即使旧清单的最后写入身份已经过期，也保留快照中的原值与身份，不将当前内容重新认领为模板输出。
-若撤回后仍有漂移的归属项，且内容不同于快照目标，仍按外部产物冲突保留原位并返回失败。
-回滚不执行任意单元安装钩子，也不代替真实桌面服务或系统级资源的重新激活验收。
-
-Fcitx 的 Rime 集成只声明 `default.custom.yaml` 中的可用方案，不创建或认领 `user.yaml`。
-后者的最近方案、开关与构建时间由 Rime 维护，不进入新的预声明产物恢复集合。
-已有旧清单仍按其快照与实际内容校验，不因文件名是 `user.yaml` 而放宽个人修改保护。
-此边界对应 librime 的[构建时间更新](https://github.com/rime/librime/blob/master/src/rime/lever/deployment_tasks.cc)
-与[方案和开关状态保存](https://github.com/rime/librime/blob/master/src/rime/switcher.cc)。
-
-```bash
-nyxuri snapshot [note]
-nyxuri snapshot delete [index]
-nyxuri list
-nyxuri rollback [index]
+```
+~/.config/nyxuri/backups/
+├── snapshot_20260912_140000/
+│   ├── niri/
+│   ├── kitty/
+│   └── noctalia/
+└── pre_rollback_20260912_143000/
 ```
 
-## 卸载候选范围
+## 核心机制
 
-交互清单沿用用户配置、Nyxuri 自身、单元三组；配置项计数与单元项来自账本中
-启用或待重试的单元，不以蓝图存在、目录同名或旧 marker 推断归属。
-单元项不再限制为四个带钩子的单元，普通配置、共享目录和 runtime 单元使用同一停用事务。
+### 1. 自动容量修剪 (Prune)
+- **硬限制**：`MAX_SNAPSHOTS = 30`。
+- 每次创建新快照后，按时间戳升序排序，自动删除最旧的历史快照，防止磁盘无限膨胀。
+- **保护机制**：支持传入 `protected_snapshot`，当前正在操作的目标快照绝不被意外 prune。
 
-默认勾选配置、CLI 与账本确认的单元，快照、归档、状态和缓存的删除仍需对应选择。
-非 TTY 使用相同默认范围；`purge` / `uninstall --all` 选择全部，TTY 下仍有破坏性确认。
-选择 `configs` 停用其计数内的配置单元，选择 `unit:<id>` 停用该单元及启用依赖者；
-选择 `state` 或 `nyx_dir` 时，必须先成功停用全部当前单元，不能删除归属后留下假启用状态。
+### 2. 回滚前自保 (Pre-rollback Safety)
+执行 `rollback_configs()` 从历史快照还原配置之前，引擎会**强制为当前实机配置生成一份 `pre_rollback_` 快照**。回滚错版本时，可以从这份快照恢复回滚前的配置。
 
-## 卸载执行顺序
+### 3. 精确恢复与参数化保留模式 (Preserve Custom Contract, #56)
+调用 `atomic_replace_item` 执行回滚还原时，默认传入 `preserve_custom=False`：
+- 回滚默认还原快照当时的状态，不混入之后新增的自定义文件，确保还原一致性。
+- 参数化显式保留（#56）：若用户显式指定 `--keep-custom`，则保留当前实机侧产生的 `*__custom__*` 自定义文件并在终端明确提示，兼顾灵活性与安全性。
+- 回滚同样不走所有权 carry（#139）：裸调用默认 `carry=False`，受管文件精确还原快照内容，不保留实机侧偏离快照的改动（回滚前已有 `pre_rollback_` 快照兜底）。
 
-1. 在任何停用或清理前创建安全快照，再将其保全到
-   `~/.local/state/nyxuri/uninstall-backups/<snapshot>/`；任一步失败立即停止。
-   强制保险不能由 purge 或普通备份选项关闭。
-2. 对选中的账本单元调用 `transaction.unit_off(..., cascade=True)`，归档修改、撤回受管文件、
-   执行移除钩子并记账。任一阶段失败停止后续清理，保留状态供重试。
-3. 按选择删除 Nyxuri 配置区、预存归档和有归属证明的 CLI 入口，再清理状态及缓存。
-   本轮 `uninstall-backups` 保险始终保留，可由 `nyxuri list` / `rollback` 发现，
-   完全卸载也不会静默销毁最后恢复点。
+### 4. 版本化快照与路径校验（`SNAPSHOT_VERSION = 3`）
+`backup.py` 生成带 `snapshot.json` 清单的 v3 快照（按文件权限+SHA-256、符号链接目标与目录记录指纹），并通过 `checked_path()` 拒绝带符号链接父目录或越界路径；历史无清单快照继续保持只读兼容。回滚前会先后校验目标快照与刚创建的 `pre_rollback_` 安全快照，并确认准备期间快照未被篡改。
 
-配置清理不再整目录移动或删除 `~/.config/<app>`。不属于账本的同名目录和外来文件保留原位；
-壁纸只由 `wallpapers` 单元的账本路径撤回，`.nyxuri-managed.json` / `.nyxniri-managed.json`
-不能单独授予删除权限。系统软件包由原包管理器维护，卸载只提示，不自动删除软件包。
-旧 `restore` 卸载别名仍转入最早快照的回滚，失败如实返回失败。
-
-## 定向验证
-
-使用 `TempEnv` 隔离 HOME，覆盖快照后修改与新增单元的回滚对账、无关全局状态保留、
-安全备份失败零撤回、受管卸载与个人文件保留、旧壁纸 marker 不授予删除权限。
+## CLI 接口
 
 ```bash
-python3 -m unittest tests/state/test_backup.py tests/state/test_uninstall.py
+nyxuri snapshot [note]                  # 创建新快照
+nyxuri snapshot list                    # 列出所有可用快照（带序号与时间）
+nyxuri snapshot delete [index]          # 删除指定序号的快照
+nyxuri rollback [index] [--keep-custom] # 回滚到指定快照（默认精确恢复，可选显式保留自定义配置）
 ```
+
+
+---
+
+# 卸载（uninstall）
+
+## 勾选清单
+
+默认勾选 = `cli` 与已登记/有受管文件的插件（`plugin:<uid>`，对应原 standard 范围）。其余默认不勾。
+
+```
+用户配置                 Nyxuri 自身              插件（已登记且活跃或有受管文件）
+[ ] nyx_dir              [✓] cli                  [✓] <plugin_id>
+[ ] archives             [ ] state
+                         [ ] cache
+```
+
+## CLI 适配
+
+- `nyxuri uninstall`（无参）→ 交互勾选清单（默认 standard 范围）
+- `nyxuri uninstall --all`（或 `purge` / `--purge` 参数）→ 跳过勾选、全选 + 确认
+- 非交互式（管道，非 TTY）→ 使用 standard 默认勾选范围
+- 检测到 system 模式 → 清单末尾提示通过包管理器卸载系统包（Arch 提示 `sudo pacman -R nyxuri-git`）
+
+## 受保护卸载备份（`uninstall-backups`）与执行顺序
+
+卸载前若勾选了 `state` 或 `nyx_dir`，引擎要求同步选中全部已管理插件（避免卸载后遗留孤立启用状态）。开始执行前，`uninstall_nyxuri()` 会先创建 `pre-uninstall safety snapshot`，校验后复制到 `~/.local/state/nyxuri/uninstall-backups/<快照名>`（`0o700` 目录）并二次校验；随后所有勾选插件统一走 `engine.plugin_off(uid, cascade=...)` 停用并运行各自的 `post_remove` 钩子。即便用户勾选了删除 `nyx_dir` 与 `state`，`uninstall-backups/` 目录也会被保留在恢复路径保护集内，不会被一并清空。
+
+```
+1. 安全快照与保护副本    创建 pre-uninstall 快照并校验拷贝至 ~/.local/state/nyxuri/uninstall-backups/
+2. 插件停用 FIRST       selected_plugins 统一执行 engine.plugin_off（先归档与抹白，再跑 post_remove 钩子）
+3. nyx_dir              ~/.config/nyxuri/（跳过受保护的共享生活区与 uninstall-backups；清理历史 NyxNiri/nyxniri）
+4. archives             只删预存的 *_archive_* 历史归档
+5. cli                  ~/.local/bin/nyxuri（及匹配的 nyxniri / nyxuri-shell 符号链接）
+6. state                ~/.local/state/nyxuri/（保留 uninstall-backups/；在所有插件钩子完成之后执行）
+7. cache                ~/.cache/nyxuri/（连带清理历史小写目录 ~/.cache/nyxniri）
+```
+
+**核心时序**：插件钩子先于 `nyx_dir` 与 `state` 删除——`fcitx5-rime`、`greeter` 等插件的 `post_remove` 需要读取状态目录或备份记录，因此 `state_dir` 必须存活到插件停用全部完成之后；而 `uninstall-backups/` 在整个卸载完成后仍然保留，作为事后人工恢复的最后保险。

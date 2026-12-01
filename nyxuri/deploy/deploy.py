@@ -2,25 +2,27 @@
 services, completion screen, fisher uninstall, and the deploy/test entry points.
 
 Coordinates the deploy/ siblings: atomic (swap+preserve), templates (render),
-assets (wallpapers), manifest (app discovery), preset
+assets (wallpapers), manifest (app discovery), forms
 (active variant). Modules/state/deps are lazy-imported to avoid cycles.
 """
 
 import os
 import shutil
 import sys
-import time
-from contextlib import ExitStack
-from typing import List, Optional
+from pathlib import Path
+from typing import Dict, List, Optional
 
-from nyxuri.core import Colors, REPO_URL, THEME_ENGINE
-from nyxuri.core import get_env, log_msg, timed_run
-from nyxuri.core import msg
-from nyxuri.tui import read_key, responsive_hint, show_logo, raw_input_mode, _drain_pending
+from nyxuri.system.env import Colors, THEME_ENGINE, get_env, log_msg, timed_run
+from nyxuri.system.i18n import msg
+from nyxuri.system import ask
+from nyxuri.system.ask import banner as show_logo
 
 from nyxuri.deploy.atomic import (
     CarryPolicy,
     atomic_replace_item,
+    has_link_parent,
+    _path_identity,
+    recover_interrupted_swaps,
 )
 from nyxuri.deploy.manifest import (
     ModuleManifest,
@@ -28,14 +30,16 @@ from nyxuri.deploy.manifest import (
     load_manifest,
     living_path,
 )
-from nyxuri.deploy.preset import (
-    InvalidActivePresetError,
-    PresetSrcResult,
-    read_active_preset,
-    resolve_preset_src,
-    write_active_preset,
+from nyxuri.deploy.forms import (
+    FormSrcResult,
+    _find_form_src,
+    resolve_form_inheritance,
+    read_active_form,
+    replay_active_forms,
+    resolve_form_src,
+    write_active_form,
 )
-from nyxuri.deploy.templates import _phase_render_templates, prepare_screenshot_directory
+from nyxuri.deploy.templates import _phase_render_templates
 
 _CONFIG_ITEMS_CACHE: List[str] = []
 USER_HOOK_TIMEOUT = 30
@@ -52,21 +56,35 @@ def discover_config_items() -> List[str]:
     return _CONFIG_ITEMS_CACHE
 
 
+def _item_src(item: str) -> Path:
+    """Blueprint source for a plugin id: official root first, then the
+    third-party data root (S1). Root ownership lives in the catalog;
+    deployment only ever needs the resolved path."""
+    from nyxuri.deploy import catalog
+
+    src = catalog.plugin_dir(item)
+    if src is not None:
+        return src
+    return get_env().plugins_src / item
+
+
 def config_item_dest(item: str) -> Path:
-    """Living-space path for a unit: ``~/.config/<target>`` for single-file
-    units, else ``~/.config/<item>`` (unit-model.md §4 target exception)."""
-    from nyxuri.core import get_env
-    m = load_manifest(get_env().units_src / item)
+    """Living-space path for a plugin: ``~/.config/<target>`` for single-file
+    plugins, else ``~/.config/<item>`` (plugin-model.md §4 target exception)."""
+    from nyxuri.system.env import get_env
+    m = load_manifest(_item_src(item))
     return living_path(m, get_env().config_dir)
 
 
 def config_item_src(item: str) -> Path:
-    """Blueprint payload path for a unit: the target file itself for
-    single-file units, else the unit directory."""
-    from nyxuri.core import get_env
-    m = load_manifest(get_env().units_src / item)
-    src = get_env().units_src / item
-    return src / m.target if m.target else src
+    """Blueprint payload path for a plugin: the target file itself for
+    single-file plugins, else the plugin directory."""
+    from nyxuri.system.env import get_env
+    src = _item_src(item)
+    m = load_manifest(src)
+    if not m.target or m.merge:
+        return src
+    return src / m.target.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
 
 def _phase_atomic_deployment(
     items_to_deploy: List[str],
@@ -74,82 +92,77 @@ def _phase_atomic_deployment(
     preserved_log: Optional[List[str]] = None,
     test_mode: bool = False,
     carry_policy: Optional[CarryPolicy] = None,
-    preset_overrides: Optional[dict] = None,
-    reconcile_parts: bool = True,
+    form: Optional[str] = None,
 ) -> List[str]:
-    """Execute atomic copy for selected configuration units.
+    """Execute atomic copy for selected configuration plugins.
 
     Per-app manifest drives: the preserve list (files kept across deploys,
     e.g. niri/monitor.kdl), and the chmod globs (executable scripts). The
     Dunder __custom__ walk inside atomic_replace_item is untouched.
 
-    ``carry_policy`` (issue #139) threads the transaction layer's ownership
-    verdict per unit: baselines from the ledger, the unknown-provenance
+    ``carry_policy`` (issue #139) threads the engine layer's ownership
+    verdict per plugin: baselines from the state store, the unknown-provenance
     stance, and the out-map of carried files. None = plain template swap.
     """
+    from nyxuri.state.store import read_state
+
+    read_state()
     env = get_env()
     config_dir = env.config_dir
     config_dir.mkdir(parents=True, exist_ok=True)
+    recover_interrupted_swaps()
 
     failed_items: List[str] = []
     for item in items_to_deploy:
         # Manifest always loaded from the app root (not the preset dir):
         # preserve/chmod describe the app, independent of which variant ships.
-        manifest = load_manifest(env.units_src / item)
+        manifest = load_manifest(_item_src(item))
+
+        if manifest.is_hook_only or manifest.is_runtime or manifest.merge or not manifest.is_deployable:
+            continue
 
         if manifest.target:
-            # Single-file unit (§4 target exception): one file inside the
-            # unit dir lands at ~/.config/<target>. Presets and parts are
+            # Single-file plugin (§4 target exception): one file inside the
+            # plugin dir lands at ~/.config/<target>. Form axes are
             # directory affordances and do not apply.
-            src = env.units_src / item / manifest.target
-            dest = config_dir / manifest.target
+            payload_rel = manifest.target.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+            src = _item_src(item) / payload_rel
+            try:
+                dest = living_path(manifest, config_dir)
+            except ValueError as exc:
+                failed_items.append(item)
+                print(msg("log_deploy_config_failed", item), file=sys.stderr)
+                log_msg("ERROR", f"Refused unsafe target for plugin '{item}': {exc}")
+                continue
             if not src.is_file():
                 failed_items.append(item)
                 print(msg("log_deploy_config_failed", item), file=sys.stderr)
-                log_msg("ERROR", f"Missing target file for unit '{item}': {src}")
+                log_msg("ERROR", f"Missing target file for plugin '{item}': {src}")
                 continue
-            # No preset/base resolution applies; a concrete result keeps the
+            # No form/base resolution applies; a concrete result keeps the
             # atomic call below bound (a stale loop iteration must never leak).
-            result = PresetSrcResult(src=src, reset_active=None)
+            result = FormSrcResult(src=src, reset_form=None)
         else:
-            dest = config_dir / item
+            dest = living_path(manifest, config_dir)
 
             # Resolve which source tree to deploy: default config, an official
-            # preset, or a user preset — based on the app's active state file.
-            try:
-                active = read_active_preset(item)
-            except InvalidActivePresetError:
-                print(msg("preset_warn_invalid_active", item))
-                log_msg("WARN", f"Invalid active preset state for {item}; dest frozen, skipped")
-                failed_items.append(item)
-                continue
-            if preset_overrides and item in preset_overrides:
-                # 显式选择已在事务预检；缺失生活区不能把选择静默改回 default。
-                from nyxuri.deploy.preset import _find_preset_src, resolve_preset_inheritance
-                active = preset_overrides[item]
-                selected = _find_preset_src(item, active)
-                base, include, exclude = resolve_preset_inheritance(item, active)
-                result = PresetSrcResult(src=selected, reset_active=None,
-                    base_src=base, base_include=include, base_exclude=exclude)
+            # form, or a user form — based on the plugin's state record.
+            active = form if form is not None else read_active_form(item)
+            if form is None:
+                result = resolve_form_src(item, active, dest)
             else:
-                result = resolve_preset_src(item, active, dest)
+                base, inc, exc = resolve_form_inheritance(item, form)
+                result = FormSrcResult(_find_form_src(item, form), None, base_src=base,
+                                       base_include=inc, base_exclude=exc)
             for w in result.warnings:
                 print(w)
             if result.src is None:
-                # Preset not found anywhere — freeze dest, do not fall back to
-                # default (would silently wipe the user's config). §3.2
-                log_msg("WARN", f"Preset '{active}' for {item} not found; dest frozen, skipped")
+                # Form not found anywhere — freeze dest, do not fall back to
+                # default (would silently wipe the user's config).
+                log_msg("WARN", f"Form '{active}' for {item} not found; dest frozen, skipped")
                 failed_items.append(item)
                 continue
             src = result.src
-            # dest-missing reset: sanctioned write-before-deploy (dest is empty,
-            # so a half-written state self-heals next run). §3.2
-            if result.reset_active is not None:
-                try:
-                    write_active_preset(item, result.reset_active)
-                except Exception as e:
-                    log_msg("ERROR", f"Failed to write active preset for {item}: {e}")
-
             if not src.exists():
                 failed_items.append(item)
                 print(msg("log_deploy_config_failed", item), file=sys.stderr)
@@ -159,6 +172,7 @@ def _phase_atomic_deployment(
         preserve = manifest.preserve if keep_preserved else None
         preserve_values = manifest.preserve_values if keep_preserved else None
 
+        inherited = {rel for rel in preserve or () if (dest / rel).exists() or (dest / rel).is_symlink()}
         carry_kwargs = {}
         if carry_policy is not None:
             carry_kwargs = dict(
@@ -186,72 +200,76 @@ def _phase_atomic_deployment(
 
         # Executable permissions — manifest chmod globs, relative to app dir
         for pattern in manifest.chmod:
-            if not pattern or os.path.isabs(pattern):
+            if not pattern or os.path.isabs(pattern) or ".." in pattern.replace("\\", "/").split("/"):
                 continue
             for p in dest.glob(pattern):
-                if p.is_file():
+                if (not p.is_symlink() and not has_link_parent(p) and p.is_file()
+                        and p.relative_to(dest).as_posix() not in (carry_kwargs.get("carried_out") or {})):
                     try:
                         p.chmod(0o755)
                     except OSError:
                         pass
 
-        reconcile_failures = _reconcile_active_parts(item, manifest) if reconcile_parts else []
-        if reconcile_failures:
+        replay_failures = replay_active_forms(item, manifest)
+        if replay_failures:
             failed_items.append(item)
-            print(msg("log_part_reconcile_failed", item, ", ".join(reconcile_failures)), file=sys.stderr)
+            print(msg("log_form_replay_failed", item, ", ".join(replay_failures)), file=sys.stderr)
+            continue
+        try:
+            excluded = inherited | set(carry_kwargs.get("carried_out") or {})
+            _phase_render_templates(only_app=item, exclude=excluded, deployed=not test_mode)
+            if result.reset_form is not None:
+                write_active_form(item, result.reset_form)
+        except OSError as exc:
+            log_msg("ERROR", f"Could not finish deployment of {item}: {exc}")
+            failed_items.append(item)
+            continue
 
-        print(msg("log_deploy_config_item", item))
-        log_msg("INFO", f"Deployed config {dest.relative_to(config_dir).as_posix()} (unit {item})")
+        if dest.is_relative_to(env.home):
+            disp_dest = f"~/{dest.relative_to(env.home).as_posix()}"
+        else:
+            disp_dest = str(dest)
+        print(msg("log_deploy_config_item", disp_dest))
+        log_rel = dest.relative_to(config_dir).as_posix() if dest.is_relative_to(config_dir) else str(dest)
+        log_msg("INFO", f"Deployed config {log_rel} (plugin {item})")
 
     return failed_items
 
 
-def merge_deploy_unit(item: str, manifest: ModuleManifest, *,
-                      baseline: Optional[dict] = None, force: bool = False,
-                      include_rels: Optional[set[str]] = None) -> Optional[List[str]]:
-    """共享目录逐文件刷新；只更新未修改受管文件，新文件落地，外来内容保留。"""
-    from nyxuri.deploy.atomic import _path_identity
-    env = get_env()
-    src_root = env.units_src / item
-    dest = living_path(manifest, env.config_dir)
-    baseline = baseline or {}
-    laid = []
-    incoming = set()
+def merge_deploy_plugin(item: str, manifest: ModuleManifest, *, baseline: Optional[Dict[str, str]] = None,
+                        force: bool = False) -> Optional[Dict[str, str]]:
+    """Refresh only recorded merge leaves; an existing unrecorded name is foreign."""
+    src = _item_src(item)
+    dest = living_path(manifest, get_env().config_dir)
+    previous = baseline or {}
+    files = {}
     try:
-        for path in sorted(src_root.rglob("*")):
-            rel = path.relative_to(src_root)
-            if path.is_dir() or path.name == "manifest.toml" or any(p in ("hooks", "presets", "__presets__", "__pycache__") for p in rel.parts):
+        if dest.is_symlink() or has_link_parent(dest):
+            raise OSError(f"symlinked living area: {dest}")
+        for path in sorted(src.rglob("*")):
+            rel = path.relative_to(src)
+            if path.is_dir() or path.name == "manifest.toml" or {"hooks", "__forms__", "__pycache__"}.intersection(rel.parts):
                 continue
-            name = rel.as_posix()
-            if include_rels is not None and name not in include_rels:
-                continue
-            if "__custom__" in name or any(name == p or name.startswith(p + "/") for p in manifest.preserve):
-                if (dest / rel).exists():
-                    continue
-            incoming.add(name)
             target = dest / rel
-            if not target.parent.resolve().is_relative_to(dest.resolve()):
-                raise ValueError(f"Merge path escapes target: {target}")
+            name = rel.as_posix()
+            if has_link_parent(target):
+                continue
             if target.exists() or target.is_symlink():
-                if not force and baseline.get(name) != _path_identity(target):
+                if name not in previous or (not target.is_symlink() and not target.is_file()):
+                    continue
+                current = _path_identity(target)
+                if current == _path_identity(path) or (not force and current != previous[name]):
+                    files[name] = previous[name]
                     continue
             if not atomic_replace_item(path, target):
                 return None
-            laid.append(name)
-        # 源码删除只撤回内容仍与历史基线一致的文件，修改过的旧文件仍留给用户。
-        for rel, digest in baseline.items():
-            target = dest / rel
-            if rel not in incoming and _path_identity(target) == digest:
-                target.unlink()
-        for pattern in manifest.chmod:
-            if pattern and not os.path.isabs(pattern):
-                for path in dest.glob(pattern):
-                    if path.is_file():
-                        path.chmod(0o755)
-    except (OSError, ValueError) as exc:
+            if not target.is_symlink() and any(rel.match(pattern) for pattern in manifest.chmod):
+                target.chmod(0o755)
+            files[name] = _path_identity(target)
+    except OSError as exc:
         log_msg("ERROR", f"Merge deploy failed for '{item}': {exc}")
         return None
-    return laid
+    return files
 
 
 WALLPAPER_VIDEO_SUFFIXES = frozenset({".mp4", ".webm"})
@@ -261,10 +279,10 @@ def wallpapers_pack_present() -> bool:
     """Whether the external wallpaper pack lives in the shared living area.
 
     Validated by requiring at least one deployed video file. The pack is
-    user-domain content (installed via the unit's ``install-pack`` script),
-    never ledger-tracked.
+    user-domain content (installed via the plugin's ``install-pack`` script),
+    never state-tracked.
     """
-    from nyxuri.core import get_pics_dir
+    from nyxuri.system.env import get_pics_dir
 
     video_dir = get_pics_dir() / "Wallpapers" / "video"
     try:
@@ -275,23 +293,6 @@ def wallpapers_pack_present() -> bool:
     except OSError:
         return False
 
-
-def _reconcile_active_parts(app: str, manifest: ModuleManifest) -> List[str]:
-    """Ensure ledger-recorded active parts are realized in dest."""
-    if not manifest.parts:
-        return []
-    from nyxuri.kernel.ledger import read_ledger
-    from nyxuri.deploy.preset import apply_part
-    parts_state = read_ledger().get("parts", {})
-    if not isinstance(parts_state, dict):
-        return []
-    failures: List[str] = []
-    for slot, cfg in manifest.parts.items():
-        var = parts_state.get(f"{app}:{slot}")
-        if var and var != cfg.get("default", "default"):
-            if not apply_part(app, slot, var, _preserve_conflicts=True):
-                failures.append(f"{app}:{slot}={var}")
-    return failures
 
 def run_user_hooks() -> List[str]:
     """Run user-owned scripts and return non-blocking diagnostics."""
@@ -305,7 +306,17 @@ def run_user_hooks() -> List[str]:
         key=lambda path: path.name,
     )
     for hook in hooks:
-        result = timed_run(["bash", str(hook)], USER_HOOK_TIMEOUT, check=False)
+        if not ask.owns_tty():
+            result = timed_run(
+                ["bash", str(hook)], USER_HOOK_TIMEOUT, check=False, capture_output=True, text=True
+            )
+            if result is not None:
+                if result.stdout:
+                    sys.stdout.write(result.stdout)
+                if result.stderr:
+                    sys.stderr.write(result.stderr)
+        else:
+            result = timed_run(["bash", str(hook)], USER_HOOK_TIMEOUT, check=False)
         if result is None:
             log_msg("WARN", f"User deploy hook {hook.name} timed out after {USER_HOOK_TIMEOUT}s")
             diagnostic = msg("user_hook_timeout", hook.name, USER_HOOK_TIMEOUT)
@@ -319,15 +330,30 @@ def run_user_hooks() -> List[str]:
     return diagnostics
 
 
-def _phase_post_install_services() -> None:
-    """Run built-in post-deployment work (theme sync).
+def sync_gateway_scripts() -> None:
+    """Deploy the engine-owned gateway scripts (session-shell / shell-action).
 
-    Unit activation is user policy, not a deploy side effect: enabled units
-    replay their declared hooks via ``transaction.replay_enabled_hooks()``
-    in the workflow; the retired module direct-calls are gone (KM3).
+    No plugin payload carries them, so no ``plugin_on`` transaction does
+    either: every deploy path has to call this itself. Never blocks a deploy.
     """
     try:
-        from nyxuri.desktop.theme import sync
+        from nyxuri.system.shell import ensure_compositor_gateway_scripts
+        ensure_compositor_gateway_scripts()
+    except Exception as e:
+        log_msg("WARN", f"Gateway scripts sync failed during deploy: {e}")
+
+
+def _phase_post_install_services() -> None:
+    """Run built-in post-deployment work (gateway scripts sync and theme sync).
+
+    Plugin activation is user policy, not a deploy side effect: enabled plugins
+    replay their declared hooks via ``engine.replay_enabled_hooks()``
+    in the workflow; the retired module direct-calls are gone (KM3).
+    """
+    sync_gateway_scripts()
+
+    try:
+        from nyxuri.system.theme import sync
         sync()
         print(msg("log_gtk_theme_init"))
     except Exception as e:
@@ -342,22 +368,16 @@ def render_completion_screen(
     hook_diagnostics: Optional[List[str]] = None,
     notice_lines: Optional[List[str]] = None,
     carried_groups: Optional[Dict[str, List[str]]] = None,
-    wallpaper_selected: Optional[bool] = None,
 ) -> None:
     """Render completion state, including non-blocking hook diagnostics.
 
-    壁纸状态来自本轮选择及事务结果：未选择与已选择但尚未执行分开显示，
-    不用外部手动视频包的存在情况推断成功。
-
     ``carried_groups`` (#139): carried files keyed by verdict — "modified"
     (user edits, template has newer), "user" (user-placed), "unknown"
-    (unregistered unit). Different verdicts, different sections: one bucket
+    (unregistered plugin). Different verdicts, different sections: one bucket
     would read as "all of this is yours" and erode trust in the report.
     """
     if chosen_items is None:
         chosen_items = discover_config_items()
-    if wallpaper_selected is None:
-        wallpaper_selected = "wallpapers" in chosen_items or wallpaper_ok is not None
     if preserved_lines is None:
         preserved_lines = []
     if failed_items is None:
@@ -369,7 +389,7 @@ def render_completion_screen(
     if carried_groups is None:
         carried_groups = {}
 
-    from nyxuri.pkg.deps import get_missing_deps
+    from nyxuri.system.pkg import get_missing_deps
 
     title_key = "summary_title_failed" if failed_items else ("summary_title_update" if mode == "update" else ("summary_title_test" if mode == "test" else "summary_title_install"))
     missing_deps = get_missing_deps() if mode == "full" else []
@@ -387,14 +407,14 @@ def render_completion_screen(
             sys.stdout.write(f"    {Colors.BOLD_YELLOW}[!]{Colors.RESET} {msg('summary_item_configs_skip')}\n")
 
         if mode in ("full", "update", "test"):
-            if not wallpaper_selected:
-                wallpaper_key, wallpaper_color, wallpaper_icon = "summary_item_wallpapers_skip", Colors.BOLD_YELLOW, "[!]"
-            elif wallpaper_ok is True:
+            if wallpaper_ok:
                 wallpaper_key, wallpaper_color, wallpaper_icon = "summary_item_wallpapers_existing", Colors.BOLD_GREEN, "[✓]"
             elif wallpaper_ok is False:
                 wallpaper_key, wallpaper_color, wallpaper_icon = "summary_item_wallpapers_failed", Colors.BOLD_RED, "[✗]"
+            elif wallpapers_pack_present():
+                wallpaper_key, wallpaper_color, wallpaper_icon = "summary_item_wallpapers_existing", Colors.BOLD_GREEN, "[✓]"
             else:
-                wallpaper_key, wallpaper_color, wallpaper_icon = "summary_item_wallpapers_not_run", Colors.BOLD_YELLOW, "[!]"
+                wallpaper_key, wallpaper_color, wallpaper_icon = "summary_item_wallpapers_skip", Colors.BOLD_YELLOW, "[!]"
             sys.stdout.write(f"    {wallpaper_color}{wallpaper_icon}{Colors.RESET} {msg(wallpaper_key)}\n")
 
         if mode == "full":
@@ -442,52 +462,7 @@ def render_completion_screen(
         sys.stdout.write(f"    {msg('summary_next_panel')}\n\n")
         return
 
-    # Interactive Next Steps Menu
-    from nyxuri.pkg.deps import run_optional_apps_menu_loop
-    focus = 0
-    sys.stdout.write(Colors.CURSOR_HIDE)
-    fd = sys.stdin.fileno()
-    stack = ExitStack()
-    stack.enter_context(raw_input_mode(fd))
-    try:
-        _drain_pending(fd)
-        while True:
-            sys.stdout.write(Colors.CLEAR_SCREEN)
-            show_logo()
-            _render_body()
-
-            sys.stdout.write(msg("summary_action_title"))
-            from nyxuri.tui import render_menu_item
-            render_menu_item(0, msg("summary_action_apps"), focus)
-            render_menu_item(1, msg("summary_action_star"), focus)
-            render_menu_item(2, msg("summary_action_exit"), focus, style="subtle")
-
-            sys.stdout.write(f"\n{responsive_hint('summary_action_hint')}\n")
-            sys.stdout.flush()
-
-            key = read_key()
-            if key in ("UP", "k", "K"):
-                focus = 2 if focus <= 0 else focus - 1
-            elif key in ("DOWN", "j", "J"):
-                focus = 0 if focus >= 2 else focus + 1
-            elif key in ("ENTER", "SPACE"):
-                if focus == 0:
-                    run_optional_apps_menu_loop()
-                elif focus == 1:
-                    star_url = REPO_URL.removesuffix(".git")
-                    if shutil.which("xdg-open"):
-                        timed_run(["xdg-open", star_url], 5, check=False)
-                    print(msg("msg_star_opened", star_url))
-                    time.sleep(1.2)
-                elif focus == 2:
-                    break
-            elif key in ("0", "q", "Q", "ESC", "EXIT"):
-                break
-    finally:
-        _drain_pending(fd, debounce=True)
-        stack.close()
-        sys.stdout.write(Colors.CURSOR_SHOW)
-        sys.stdout.flush()
+    ask.next_steps(_render_body)
 
 def deploy_selected_configs(
     do_backup: bool = False,
@@ -509,7 +484,8 @@ def deploy_selected_configs(
 
     if do_backup:
         from nyxuri.state.backup import backup_configs
-        backup_configs(note="auto_snapshot_before_deploy", interactive=False)
+        if backup_configs(note="auto_snapshot_before_deploy", interactive=False) is None:
+            return list(items_to_deploy)
 
     print(msg("copying_configs"))
     failed_items = _phase_atomic_deployment(
@@ -518,45 +494,41 @@ def deploy_selected_configs(
     if failed_items:
         print(msg("deploy_failed", ", ".join(failed_items)), file=sys.stderr)
         return failed_items
-    for item in items_to_deploy:
-        excluded = set(carry_policy.carried.get(item, {})) if carry_policy else set()
-        _phase_render_templates(only_app=item, exclude=excluded)
-        prepare_screenshot_directory(only_app=item, exclude=excluded)
     _phase_post_install_services()
     print(msg("copy_done"))
     return []
 
-def enable_wallpapers_unit() -> Optional[bool]:
+def enable_wallpapers_plugin() -> Optional[bool]:
     """Best-effort ``on wallpapers`` for deploy flows: True / False / None
     (skipped). The pack itself is user-domain (install-pack script); only
-    the blueprint fallback goes through the transaction."""
+    the blueprint fallback goes through the engine."""
     try:
-        from nyxuri.kernel import transaction
-        steps = transaction.unit_on("wallpapers")
+        from nyxuri.deploy import engine
+        steps = engine.plugin_on("wallpapers")
         return bool(steps) and all(s.ok for s in steps)
     except Exception as exc:
-        log_msg("WARN", f"wallpapers unit enable failed: {exc}")
+        log_msg("WARN", f"wallpapers plugin enable failed: {exc}")
         return False
 
 
-def enable_theme_unit() -> Optional[bool]:
+def enable_theme_plugin() -> Optional[bool]:
     """Best-effort ``on theme`` for deploy flows: the shared template pool is
     load-bearing for both shells' gtk/niri/palette renders (KM4/P5 neutral
     pool). No-clobber merge — user-edited templates survive redeploys."""
     try:
-        from nyxuri.kernel import transaction
-        steps = transaction.unit_on("theme")
+        from nyxuri.deploy import engine
+        steps = engine.plugin_on("theme")
         return bool(steps) and all(s.ok for s in steps)
     except Exception as exc:
-        log_msg("WARN", f"theme unit enable failed: {exc}")
+        log_msg("WARN", f"theme plugin enable failed: {exc}")
         return False
 
 
 def _carry_baselines(items: List[str]) -> Dict[str, Optional[Dict[str, str]]]:
-    """Ledger baselines for ``nyxuri test``'s update-grade carry (lazy kernel read)."""
+    """State baselines for ``nyxuri test``'s update-grade carry."""
     try:
-        from nyxuri.kernel import transaction
-        return transaction.carry_baselines(items)
+        from nyxuri.deploy import engine
+        return engine.carry_baselines(items)
     except Exception:
         return {}
 
@@ -577,10 +549,9 @@ def test_deploy() -> bool:
         print(msg("deploy_failed", ", ".join(failed_items)), file=sys.stderr)
         render_completion_screen(mode="test", chosen_items=items, preserved_lines=preserved_log, failed_items=failed_items)
         return False
-    _phase_render_templates()
-    prepare_screenshot_directory()
-    wallpaper_ok = enable_wallpapers_unit()
-    enable_theme_unit()
+    _phase_post_install_services()
+    wallpaper_ok = enable_wallpapers_plugin()
+    enable_theme_plugin()
     render_completion_screen(
         mode="test",
         chosen_items=items,

@@ -1,6 +1,6 @@
 """T3 M1 contracts: the Caelestia-style preference atom suite.
 
-The atoms land in shell/units/settings/controls/ as a pure-QML presentation
+The atoms land in shell/ui/ as a pure-QML presentation
 library: every row extends ConnectedRect (the connected-card group form),
 theme colours come exclusively from the Nyxuri singletons (Appearance), and
 geometry, rhythm and type sizes come from NexusStyle — the unscaled 1:1 port
@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CONTROLS = REPO_ROOT / "shell" / "units" / "settings" / "controls"
+CONTROLS = REPO_ROOT / "shell" / "ui"
 
 ATOMS = (
     "ConnectedRect.qml",
@@ -40,9 +40,12 @@ class TestSuiteShape(unittest.TestCase):
     """The pool exists, is complete, and holds nothing else."""
 
     def test_exactly_the_eleven_atoms_ship(self):
-        self.assertTrue(CONTROLS.is_dir(), "controls/ directory missing")
-        shipped = sorted(p.name for p in CONTROLS.glob("*.qml"))
-        self.assertEqual(shipped, sorted(ATOMS), f"unexpected pool contents: {shipped}")
+        self.assertTrue(CONTROLS.is_dir(), "ui/ directory missing")
+        # S0-1: the atoms live flat in ui/ beside the control library, so the
+        # pool check is membership — all eleven present, none missing.
+        shipped = {p.name for p in CONTROLS.glob("*.qml")}
+        missing = [name for name in ATOMS if name not in shipped]
+        self.assertEqual(missing, [], f"missing atoms in ui/: {missing}")
 
     def test_no_upstream_or_sideeffect_imports(self):
         forbidden = (
@@ -60,7 +63,7 @@ class TestSuiteShape(unittest.TestCase):
     def test_theme_truth_is_the_nyxuri_singletons(self):
         for name in ATOMS:
             source = _source(name)
-            self.assertIn("qs.shared.theme", source, f"{name} does not bridge theme tokens")
+            self.assertIn("qs.commons", source, f"{name} does not bridge theme tokens")
             self.assertIsNone(re.search(r"#[0-9a-fA-F]{3,8}\b", source),
                               f"{name} hardcodes a hex color")
 
@@ -133,6 +136,11 @@ class TestRowAtoms(unittest.TestCase):
         self.assertIn("import QtQuick.Templates", source)
         self.assertIn("property real pos: visualPosition", source)
         self.assertIn("when: dragArea.pressed", source)
+        # Drag commits land on the stepSize lattice: the drag path computes
+        # from raw position fractions and bypasses slider.value, so
+        # snapMode alone cannot snap (651 ms instead of 650 ms).
+        self.assertIn("function snapValue(raw)", source)
+        self.assertIn("root.snapValue(", source)
 
     def test_input_row(self):
         source = _source("PreferenceInput.qml")
@@ -211,17 +219,26 @@ class TestWindowChrome(unittest.TestCase):
 
 
 class TestNexusStyleParity(unittest.TestCase):
-    """Every NexusStyle value is pinned against Caelestia tokens.hpp."""
+    """Every NexusStyle value is pinned against Caelestia tokens.hpp.
+
+    D-1 promoted NexusStyle to the single library-wide M3 type scale
+    (commons/), so the pins cover the full ladder: label 11/12/14,
+    body 12/14/16, title 14/16/22, headline 24/28/32, display 36/45/57
+    (M3 spec tier), mono 12/14/16 and the icon tokens.
+    """
 
     def test_token_values_match_the_upstream_header(self):
-        source = (REPO_ROOT / "shell" / "units" / "settings" / "NexusStyle.qml").read_text(encoding="utf-8")
+        source = (REPO_ROOT / "shell" / "commons" / "NexusStyle.qml").read_text(encoding="utf-8")
         pins = (
             "extraSmall: 4", "small: 8", "medium: 12", "large: 16",
             "largeIncreased: 20", "extraLarge: 28", "extraLargeIncreased: 32",
             "extraExtraLarge: 48",
-            "labelSmall: 11", "bodySmall: 12", "labelMedium: 12",
-            "bodyMedium: 14", "bodyLarge: 16", "titleMedium: 16",
-            "titleLarge: 22", "headlineLarge: 28",
+            "labelSmall: 11", "labelMedium: 12", "labelLarge: 14",
+            "bodySmall: 12", "bodyMedium: 14", "bodyLarge: 16",
+            "titleSmall: 14", "titleMedium: 16", "titleLarge: 22",
+            "headlineSmall: 24", "headlineMedium: 28", "headlineLarge: 32",
+            "displaySmall: 36", "displayMedium: 45", "displayLarge: 57",
+            "monoSmall: 12", "monoMedium: 14", "monoLarge: 16",
             "extraLarge: 48", "large: 32", "medium: 24", "small: 20",
             "heightMult: 0.7", "ratio: 16 / 9",
             "minWidth: 800", "minHeight: 500",
@@ -232,25 +249,31 @@ class TestNexusStyleParity(unittest.TestCase):
             self.assertIn(pin, source, f"token drifted from tokens.hpp: {pin}")
 
     def test_medium_and_large_weights_follow_the_upstream_styles(self):
-        source = (REPO_ROOT / "shell" / "units" / "settings" / "NexusStyle.qml").read_text(encoding="utf-8")
+        source = (REPO_ROOT / "shell" / "commons" / "NexusStyle.qml").read_text(encoding="utf-8")
         self.assertIn("titleWeight: Font.Medium", source)
         self.assertIn("headlineWeight: Font.Medium", source)
         self.assertIn("labelMediumWeight: Font.Medium", source)
+        self.assertIn("labelLargeWeight: Font.Medium", source)
 
 
 class TestWarmupAndI18n(unittest.TestCase):
     """KM4.6 rule + translation coverage for the atoms' own strings."""
 
     def test_controls_pool_is_in_the_slot_host_warmup(self):
-        source = (REPO_ROOT / "shell" / "app" / "SlotHost.qml").read_text(encoding="utf-8")
-        self.assertIn("import qs.units.settings.controls", source,
-                      "new synthesized qs.* pool must warm up in SlotHost")
-        # The atoms now also reference the parent pool (NexusStyle).
-        self.assertIn("import qs.units.settings", source,
-                      "the unit root pool must stay warmed for the atoms' NexusStyle import")
+        # S0-2: the SlotHost preheat list retired with the runtime registry.
+        # Shared pools (qs.ui et al.) are guaranteed by shell.qml's top-level
+        # imports instead (loader-form rule 3); SlotHost stays pool-free.
+        root = (REPO_ROOT / "shell" / "shell.qml").read_text(encoding="utf-8")
+        for module in ("qs.commons", "qs.commons.cards", "qs.commons.i18n",
+                       "qs.services", "qs.ui"):
+            self.assertIn(f"import {module}", root,
+                          f"shared pool {module} must be guaranteed by shell.qml")
+        self.assertNotIn("import qs.plugins", root,
+                         "the preheat list is retired; plugins speak relative imports")
+        self.assertNotIn("import qs.app", root)
 
     def test_atom_strings_are_translated(self):
-        zh = (REPO_ROOT / "shell" / "app" / "i18n" / "zh_CN.toml").read_text(encoding="utf-8")
+        zh = (REPO_ROOT / "shell" / "commons" / "i18n" / "zh_CN.toml").read_text(encoding="utf-8")
         for key in ("Go back", "Clear"):
             self.assertIn(f'"{key}"', zh)
 

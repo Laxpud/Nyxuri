@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Seed missing Fcitx data without rewriting profiles or selecting a user's active schema."""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from nyxuri.state.store import get_plugin
+from fcitx_assets import PATCH, SKIN, THEME, paths, receipt, seed
+
+RELOAD = ["busctl", "--user", "--auto-start=no", "call", "org.fcitx.Fcitx5", "/controller",
+          "org.fcitx.Fcitx.Controller1"]
+DEFAULT_PATCH = b"patch:\n  schema_list:\n    - schema: rime_ice\n"
+
+
+def preserve_legacy_config(config):
+    """Old deployments used the plugin ID rather than Fcitx's config directory."""
+    legacy = config / "fcitx5-rime"
+    if not legacy.is_dir() or legacy.resolve() != legacy:
+        return
+    previous = get_plugin("fcitx5-rime") or {}
+    if previous.get("state") != "enabled":
+        return  # An identically named directory alone is not evidence of an earlier deployment.
+    for leaf in ("profile", "conf/classicui.conf"):
+        source, dest = legacy / leaf, config / "fcitx5" / leaf
+        if source != source.resolve() or not source.is_file():
+            continue
+        if dest == dest.resolve():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with source.open("rb") as original:
+                try:
+                    # A private legacy profile must not become group/world readable.
+                    with open(dest, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as new:
+                        shutil.copyfileobj(original, new)
+                    continue  # The copy is personal config, never a hook-owned asset.
+                except FileExistsError:
+                    if dest.is_file() and dest.read_bytes() == original.read():
+                        continue
+        print(f"[!] Keeping existing Fcitx config at {dest}; legacy copy remains at {source}", file=sys.stderr)
+
+
+def main():
+    source = Path(__file__).resolve().parent / "skin/templates"
+    data, marker = paths()
+    try:
+        preserve_legacy_config(Path.home() / ".config")
+        owned = receipt(marker)
+        for name in SKIN:
+            seed(data, THEME / "templates" / name, (source / name).read_bytes(), marker, owned)
+        fresh = seed(data, PATCH, DEFAULT_PATCH, marker, owned)
+        shared = Path("/usr/share/rime-data")
+        rime = (data / PATCH).parent
+        if fresh and shutil.which("rime_deployer") and shared.is_dir():
+            subprocess.run(["rime_deployer", "--build", str(rime), str(shared), str(rime / "build")],
+                           timeout=45, check=True)
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        print(f"[!] Fcitx setup failed: {exc}", file=sys.stderr)
+        return 1
+    # The shell renders its skin on the next palette change. Do not request a
+    # global templates-apply here: that can also overwrite unrelated GTK files.
+    if shutil.which("busctl"):
+        for method in (["ReloadAddonConfig", "s", "classicui"], ["ReloadConfig"]):
+            try:
+                subprocess.run([*RELOAD, *method], timeout=5, check=False, capture_output=True)
+            except (OSError, subprocess.TimeoutExpired):
+                pass  # A stopped Fcitx instance will read the files on startup.
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

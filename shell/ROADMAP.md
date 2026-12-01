@@ -1,253 +1,302 @@
 # Nyxuri Shell 路线图
 
 > 本页只回答：现在在哪、下一步是什么、什么已定死。运行行为以源码与契约测试为准；
-> 开发契约见 [AGENTS](AGENTS.md)；知识库索引见 [llms.txt](../llms-wiki/llms.txt)。
-> 阶段状态仅在有可复现证据时更新，不以目录、字符串、Loader 存在或隐藏 UI 作为完成证明。
-> 各阶段任务分解与逐项验收记录在追加式台账
-> [shell-roadmap-ledger](../llms-wiki/archive/shell-roadmap-ledger.md)。
-> 当前整体处于**实验性阶段**（BUG 多、外观未开发、暂不推荐日常使用）；
-> 已知 BUG 与暂缓的基础设施缺口见 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)。
+> 开发契约见 [AGENTS](AGENTS.md)；设计契约见 [design-system](../llms-wiki/shell/design-system.md)；
+> 知识库索引见 [llms.txt](../llms-wiki/llms.txt)。
+> 阶段状态仅在有可复现证据时更新；实施明细只进追加式台账
+> [shell-roadmap-ledger](../llms-wiki/archive/shell-roadmap-ledger.md)，本页不承载实施记录。
+> 已知 BUG 与症状登记见 [known-issues](../llms-wiki/shell/known-issues.md)。
+> 当前卷：**第四卷「设计统一」（D 卷）**——存量验收清账 + Material You 契约 + 跨表面统一。
+> TUI 计划维持搁置（归主线 T2）。
 
 ## 目标与边界
 
-- Shell 冷启动路径小而可解释；可选功能按需加载，停用后释放实例及其 Timer、Process、请求、连接、监听和回调。
-- 模块按功能域自治；UI 通过 Action Gateway 表达桌面意图，领域服务拥有对应 I/O；全局 singleton 仅用于确有跨域共享状态的能力。
-- 设置 UI 的 Default（Caelestia 式）与 Dashboard 均是正式可选呈现，支持热切换；它们共享设置模型、路由、搜索、动作和持久化逻辑，不复制业务。
+- **体验统一为一等目标**：全 Shell 表面（bar/岛/侧栏/quicksettings/launcher/设置/锁屏/
+  OSD/通知）遵循同一设计契约与抄件宪章，拒绝缝合感。统一 = 「同一套宪法 + 同一个身体」，
+  不是所有表面对齐同一种长相。
+- **抄件纪律（Fork & Trim 四步）**：物理 `cp` 原件 → 剪裁依赖 → **换血到设计契约 token**
+  → Nyxuri 特有修改。换血是强制步骤；分层认亲与四问流程见 design-system。
+- **Material You（M3）为设计基准**：字号/圆角/间距/色彩角色/状态层/动效的数值源唯一
+  （caelestia tokens.hpp = M3 官方数值，已 1:1 钉入 design-system）。
+- Shell 冷启动路径小而可解释；可选功能按需加载，停用后释放实例及其 Timer、Process、
+  请求、连接、监听和回调。
+- 模块按功能域自治；UI 通过 Action Gateway 表达桌面意图；全局 singleton 仅用于确有
+  跨域共享状态的能力。
 - 清理和重构不得降低视觉品质、动效、可读性、几何精度或对齐。
 - 以原版 Niri 为基础兼容目标；外部能力缺失时局部降级，不让可选依赖阻断核心 Shell。
-- Wiki 只保留能指导实现、审查、验证或排障的现行契约；历史资料归档，不冒充当前事实。
+- Wiki 只保留现行契约；历史资料归档，不冒充当前事实。
 
 ## 状态规则
 
-任务状态只使用 `待开始`、`进行中`、`阻断`、`待验收`、`已完成`。合并前置、实现、行为验证和视觉验收分别记录；测试失败、环境跳过与未验证不得混为通过。每项任务明确旧实现的保留、迁移、归档或删除方式。
+任务状态只使用 `待开始`、`进行中`、`阻断`、`待验收`、`已完成`。合并前置、实现、
+行为验证和视觉验收分别记录；测试失败、环境跳过与未验证不得混为通过。每项任务明确
+旧实现的保留、迁移、归档或删除方式。
 
-## 已交付基线台账
+## 验收积压（存量清账，不新增工作量）
 
-| 阶段 | 交付 | 状态 |
+> 以下各项机器证据已齐，等待作者人工验收；攒成「验收证据包」批量过审。
+> B9 系列的对照基线冻结于 [b9-baseline-matrix](../llms-wiki/archive/b9-baseline-matrix.md)
+> （2026-11-14 审计快照）。硬件 GPU、真实设备、全部生产界面键鼠/焦点/多屏和安全锁屏
+> 不能由 headless 容器替代，不得将缺项改为通过。
+
+| 项 | 状态 | 剩余人工项 |
 | --- | --- | --- |
-| R1 | 状态与事实收口 | 已完成 |
-| R2 | 启动闭包与可选模块 | 已完成 |
-| R3 | 品牌、路径与构建边界 | 已完成 |
-| R4 | 架构、生命周期与结构收敛 | 已完成 |
-| R4-C | 结构收敛与全面去 C++ | 已完成 |
-| R5 | 资源、文档与测试收口 | 已完成 |
-| R6 | 能耗基线、事件循环与稳态治理 | 已完成 |
-| R7 | 多套设置 UI 与 PR #120 前置审查 | 已完成 |
-| R8 | 设置导航扁平化与 M3 信息架构 | 已完成 |
-| R9 | 功能开关与真实生命周期 | 已完成 |
-| R10 | Action Gateway 与模块自治 | 待验收 |
-| R11 | 控制面与透明度 | 已完成 |
-| R12 | 全局文档架构重塑 | 已完成 |
+| B9.0 token/圆角基线 | 待验收 | bar 六档样式截图对照 |
+| B9.1 SysTray | 待验收 | 实机托盘 pin/unpin、菜单开合、外点关闭、重启保留、Tray 四设置落盘 |
+| B9.2 SystemIcons | 待验收 | 实机 hover/tooltip/滚轮音量、真实外设低电通知 |
+| B9.3 岛真相 | 待验收 | 岛增删/重启不复活、通知宿主恢复、idle 横向时钟视觉 |
+| B9.4 竖向 bar | 待验收 | 左右边缘实机排布、弹层/通知避让手感 |
+| B9.5 外边距 | 待验收 | 0/12/24 三档截图与 exclusiveZone 跟随 |
+| B9.6 表现基线归零 | 待验收 | 四工作区样式、右键改色弹层、弹层令牌逐项过目 |
+| B9.7 设置清账 | 待验收 | 多屏选择、autoHide 手感、space 分隔条、utilButtons 七槽、Resources 五表盘 |
+| D1 Bar 收尾与快修包 | 待验收 | 四快修实机过目（托盘箭头 hover 浅深两模式、DiIdle 三段几何、铃铛不复活）、岛媒体面六态截图、天气有/无数据视觉、visualizer 实机频谱、dateFormat 实机切换 |
+| D2 SystemIcons QS 化 | 待验收 | 实机 hover 手感、150ms intent 防误触体感、浅深两底色可读性 |
+| D4a 配置架构与部件目录 | 待验收 | 实机 chip 显隐开关手感、spacer/separator 添加与拖拽、设置页目录 17 项过目、升级配置一次迁移零感知 |
+| D4b 每部件实例配置 | 待验收 | 实机 chip 齿轮进实例编辑页（13 页过目）、双实例隔离手感（两个时钟不同格式）、电池功耗行视觉、工作区状态色三模式、点击动作实跑（含自定义命令）、升级 v4 迁移零感知 |
+| D4c bar 级几何与样式 | 待验收 | 实机过目：间距/lane 内边距/部件内边距三轴（Auto↔显式值）、两端边距 % 模式（居中缩短 bar、exclusiveZone 跟随）、flat 档裸部件 + 右键弹层逐部件背景、方角/圆角覆写链、内容缩放（时钟/托盘/系统监视器文字）、表面色/不透明度/边框与部件层描边分组、隐藏部件融合角重排（无曲目 Media）、升级 v5 迁移零感知（原右键样式保留） |
+| D4d 行为与溢出 | 待验收 | 实机过目：窄屏/加件触发溢出按钮手感与弹层迁居、overflowMode 四档/优先级实跑、autoHide 延迟与 strict 节奏、全屏进出 reveal、点击穿透空隙点击与边缘揭示、hover 弹层 150ms 体感、Behavior 设置组七行 |
+| D4e 多 bar 与设置面 e1–e6 | 待验收 | 实机过目：多 bar 创建/切换/启停/删保护、双 bar 排布与不同厚度/缩放/screenList、列表式部件拖拽与溢出收拢、灵动岛参数迁入 entry 与密度预设 |
+| D4f 样式原子化 | 待验收 | 实机过目：外形起点六配方视觉等价（除 D-8 退役三项）、原子开关正交组合（backplate/lanePill/tint/widgetStyle/capsuleRadius/transparent groupColor）、Appearance 重排与 Advanced/Widget layer 折页、升级 v7 迁移零感知 |
+| D4g 竖置成型 | 待验收 | 实机过目：左右轨排布与翻边活体换轴（单宿主不重建）、岛紧凑面四态（idle/OSD/媒体/会话）、clock 轨面栈排与光学匹配、能力目录三处禁用说明、双 bar 转角接合与通知/侧栏让位、轨默认布局与 sparse 修复零感知 |
+| D4h 行为补遗 | 待验收 | 实机过目：智能隐藏有窗/无窗切换手感、切工作区 peek 体感（80/450 节奏）、按住 Super 显出与 Workspaces 图标演示、隐藏时占位的窗口避让、轨滚轮上下半动作与 ScrollHint 视觉、设置面三态 picker 与五行门控 |
+| T3 M3/M4 设置页积木化 | 待验收 | 核心四页 + 全页面实机视觉过目 |
+| P4 主题契约/取色引擎 | 待验收 | 壁纸切换、深浅代调链路、模板 hooks 实机行为；镜像色板长期策略拍板 |
+| A1–A8 性能调查 | 待验收 | A6/A8 进行中；明细与各自剩余项见 [performance-plan](../llms-wiki/shell/performance-plan.md) |
 
-「已完成」表示该阶段按当时验收标准交付并留有行为证据，明细见归档台账。
-R10 行为与契约测试全绿，待作者实机验收后改为已完成。
+## D 卷：设计统一（第四卷主线）
 
-## 当前阶段：P4 主题契约、模板兼容与取色引擎分阶（待验收）
+> 依据：2026-11-21 规划定案（D-1~D-6，作者拍板）；执行序修订（2026-11-22 作者拍板：
+> D4c 提前、D5 收尾——引擎连贯性优先，过堂时 bar 已定型）；2026-11-28 作者拍板
+> D-7~D-10（按调研推荐项落定），续订 D4f/D4g/D4h 三期与 D5 前置三件。
+> 执行序：**D0 → D1 → D2 → D4a → D4b → D4c → D4d → D4e → D4f → D4g → D4h → D5**；D5 先铺
+> 「几何一张表 → 外形语言 → 窗口增长基建」再进 a/b/c。D3 试点暂时放弃
+> （D-6，恢复触发条件见 [delayed-decisions](../llms-wiki/delayed-decisions.md)）。
+> **D0 先行是铁律**——契约缺位是 Media 溢出、hover 色错误、字号四套并存这类问题的
+> 共同根因，先建宪法再修部件，否则修完还会长回来。
 
-**目标：** 主题契约与渲染引擎自有、与 Noctalia v5 palette/template 规范兼容；
-matugen 降格为纯取色位；深浅模式系统级写入收敛为 `nyxuri theme` 单一实现。
+### D0 设计契约基石（源头断根）
 
-**实施（明细见台账 P4 实施记录）：**
-- 契约层：一次生成双写 `colors.json`（50 token 热载，schema 不变）与
-  `palette-modes.json`；16 角色 palette JSON 镜像至 Noctalia 自定义色板目录，
-  双 Shell 默认各自独立取色，谁 active 谁写全部输出。
-- 短期引擎：matugen 仅 `--json` 纯取色，Tera 渲染路径全量退役；纳入 doctor
-  可选依赖检查。
-- 渲染层：TemplateAdapter 落 `app/services/TemplateService.qml`，表达式子集
-  （块/过滤器/`palettes.*` 显式拒绝）；kitty/btop/starship vendor 入库（MIT
-  来源映射），yazi 取色模板删除。
-- 深浅模式：Shell 侧系统写入清算，代调 `nyxuri theme`（CLI 缺失时内部照切
-  并明示）；gsettings 只读观察回路保留。
-- 色差实测：分歧矩阵已钉值（`on_*_container` 系 Noctalia tone 重锚定，
-  ΔE00≈10）；对齐路径为镜像色板 + `color-scheme-set`。
+- 契约页 [design-system](../llms-wiki/shell/design-system.md) 落地：type scale 一张表、
+  圆角 9 档、间距 8 档、MCUT 色彩角色与消费惯例、状态层（hover 8%/focus 10%/
+  press 10%/drag 16%）、动效时长曲线、出生律、抄件宪章。
+- **字号一张表（D-1）**：NexusStyle 升格全局唯一 type scale；Typography 的 end4 阶梯与
+  `Appearance.font` 双轨退役映射（逐键按最近值原则）；全库字面 `pixelSize` 清零。
+- **交互反馈合一**：**已落地（2026-11-21，随 D1）**——两份 StateLayer（bar 私有
+  end4 枚举版 + ui/ M3 版）合一：end4 枚举版与 StateOverlay 退役，ui/ 版补
+  `dragged` 态（press 10 > drag 16 > hover 8 > focus 10）成为唯一正典，
+  Workspaces 内联消费；`RippleButton.colBackgroundToggled/ToggledHover` 死属性
+  激活为真背景填充、`stateLayerOpacity:1` 隐形压制链删除（全库 25 处手动绕行
+  赋值一并清除，四个透明度默认直取 `Appearance.interaction`）；press 0.12→0.10
+  对齐契约。门禁 `tests/shell/test_d1_design_unification.py`。
+- 来源：caelestia tokens.hpp/appearanceconfig 数值 1:1；end4 motion 参数。
+- 验收：契约测试逐值钉死；字面字号/散落色值扫描门禁零残留；probe 全绿；
+  托盘 hover 色修复为首个落地验证（浅深两模式截图归作者）。
 
-**验收：** 契约测试全绿（golden master + MD3 向量 + 分歧矩阵 + 注册表行为测试，
-宿主 550 测试、分类 111 测试、check.sh 全绿）；壁纸切换/深浅代调链路/模板
-hooks 的实机行为证据与视觉验收待作者确认。镜像色板是否长期作为 Noctalia
-对齐策略（`source = custom`）留验收拍板。
+### D1 Bar 收尾与快修包（2026-11-21 实现落地，机器证据齐，待作者实机验收）
 
-## T3 设置界面替换：Caelestia 安卓风味（当前进行中）
+快修四件（原诊断登记见 known-issues，已全部修复；Media 项根因经复刻实验修正）：
 
-> 对应主线跨域活跃路线 T3 站。本阶段彻底替换旧 Default + Minimal 设置中心外壳，以 Caelestia Nexus
-> 视觉范式重塑为完全安卓风味（Material Design 3 Master-Detail 连通卡片与双行导航）的现代化设置视窗；
-> 保持与 Dashboard（端景网格）双轨并存，坚守“换皮不换骨、只换呈现不碰业务”底线。
+- **Media 胶囊两行文字溢出**：复刻实验证明 `Layout.maximumWidth` 参与布局
+  implicitWidth 求值，真正机制是 lane 压缩把部件压到比 implicitWidth 窄时
+  material 分支（centerIn + 无 fillWidth + 无 clip）不收缩省略。修法：material
+  Loader 改 `anchors.fill` + 文本 `fillWidth`（保留 120 帽）+ 根 Item `clip`；
+  iNiR 钳制公式不动，默认 min/max 维持 160/300（作者拍板不收窄）。
+- **岛水平时钟不居中**：DiIdle 三段式重排（头像左锚 / 时钟簇 `centerIn` /
+  状态图标右锚）；probe 钉死 `clockCenterX == faceWidth/2`。
+- **DiIdle 通知铃铛处决**：未读 Revealer 块删除；未读唯一归宿 SystemIcons 通知槽
+  （默认 8px 圆点、`showUnreadCount` 可配）。边界：`systemIconsElsewhere=false`
+  时 idle 面无未读指示（end4 同答案，DiNotifs 实时通知仍在）。
+- **托盘箭头 hover 色**：D0 交互反馈合一落地验证项（见 D0 节完成注记）。
 
-### 1. 核心策略：全套抽象再改，拒绝东拼西凑（No picking）
+部件清账（原 B9.9，2026-11-15 截图审计遗留）：
 
-绝不在各页面打散装补丁。先从本地参考树 `shell/references/caelestia/modules/nexus/` 将经过实战检验、
-比例协调的偏好输入原件全套抽象并拷入至 `shell/units/settings/controls/`；彻底斩断外部 C++ / 插件依赖
-（100% 纯 QML/JS），全面桥接 Nyxuri 真相（`Appearance.m3colors`、`rounding`、`spacing`、`Fonts`、
-`I18n`），形成一套自洽、有单元测试保障的偏好设置标准库，再自顶向下积木式翻新。
+- **岛媒体面解冻（B-10）**：已落地——`islandShowMediaControls` 三按钮 +
+  `islandVisualizerStyle` dots/wave/none（end4 默认 controls off/dots）；
+  `WaveVisualizer.qml` 已在 ui/（Dashboard 先行入库）；cava 经
+  `IslandVisualizerService` 单进程租约，wave 的 `CavaProcess` 仅在 wave 选中
+  且播放时 active。probe 六态矩阵断言全绿。
+- **天气接线**：已落地——WeatherBar/Popup 换绑 `WeatherService`（消费租约，
+  不建转发别名），`weather` 进白名单；无数据降级 `--°`；日出日落取
+  dailyForecast[0]、降雨概率/降水取 hourlyForecast[0]。
+- **Visualizer 接线**：已落地——进白名单，probe 断言 lane 挂载可实例化、
+  移除后零租约残留。
+- **Xkb 核实（结论）**：niri IPC **有**键盘布局数据面——`niri msg -j
+  keyboard-layouts` 自 B8.4 起由 `KeyboardLayoutService` 消费，经
+  `KeyboardIndicators` 落在 SystemIcons 键盘槽（布局码 + Caps/Num）。独立
+  Xkb 部件与该槽同类重复（P3 同类只留一个），**登记不做**。
+- **`time.dateFormat` 可配键**：已落地——iNiR 语义（Qt 格式串，默认空回退
+  `dddd, dd/MM`），持久化于 PersonalizationConfig `time` 段、经 Config 桥
+  暴露，Bar 设置页 Appearance tab 提供 "ddd, dd/MM" 提示的输入行。
+- 来源：end4 `DiMedia`/`WaveVisualizer`/`BarConfig`、本树 Weather 三件 fork、iNiR `DateTime`。
+- 验收：probe（controls×visualizer 六态、天气租约、visualizer 租约、dateFormat
+  随动、media 几何、DiIdle 三段几何）**全绿**；实机截图对照 end4 原图归作者。
 
-### 2. 偏好原子套件解构（落盘至 `shell/units/settings/controls/`）
+### D2 SystemIcons QS 化（hover 展开 + 数据）（2026-11-21 实现落地，机器证据齐，待作者实机验收）
 
-- **`ConnectedRect` 连通基座**：首项 `first: true`（顶部大圆角）、末项 `last: true`（底部大圆角）、
-  中间平直衔接。驱动所有偏好卡片的分组连通形态（`Appearance.m3colors.m3surfaceContainer`）。
-- **`PreferenceToggle` 开关行**：双行文本（主标题 + 副标描述）+ 右侧 Material 3 药丸式平滑滑动开关（`StyledSwitch`），
-  整行支持按压涟漪。
-- **`PreferenceSlider` 滑块行**：左侧图标 + 主标签 + 当前数值 + 下方全宽精致滑块，集成滚轮微调。
-- **`PreferenceInput` 文本框行**：双行标签 + 右侧内嵌圆角输入框（带焦点呼吸边框与清除按钮）。
-- **`PreferenceSelect` 下拉选择行**：主标题 + 当前选定值的药丸按钮，点击展开 MD3 菜单或对话框。
-- **`PreferenceStepper` 步进数值行**：紧凑数值微调控件（包含 `-`、数值文本、`+`）。
-- **`PreferenceAction` 操作/跳转行**：左侧图标 + 双行文本 + 右侧 `chevron_right` 箭头，用于进入二级子页或执行动作。
-- **`PreferenceInfo` 属性信息行**：左侧图标 + 属性名 + 右侧居右对齐的只读属性值。
-- **`PreferenceHeader` 小节标**：轻量辅助色标题，位于卡片组上方。
-- **`NexusSearchBar` 药丸搜索框**：全圆角胶囊搜索栏 `[ 🔍 Search settings ]`，无边框、
-  带清除按钮（`clear` 图标）；与原版一致为**视觉占位**，设置内搜索（过滤+深层直通）后续单独立项。
-- **`NexusPageBase` 详情页脚手架**：大标题（titleLarge）、子页面返回箭头（`arrow_back`）与滚动列封顶。
+- 方案（D-2）：**已落地**——UtilButton 26↔54px hover 展开骨架（200ms）+ 展开区一行数据
+  （音量 %/SSID/蓝牙设备数/低电 %/静音/DND）+ 150ms intent 防误触 + 点击仍开 sidebar；
+  键盘指示器维持 26px 固定槽。
+- 来源：end4 `UtilButton.qml` 原件骨架 + caelestia bar popouts 数据形态 + dux
+  `hoverPopoutDelay` 参数。**登记有意原创**：end4/iNiR 原版均为固定图标流，
+  end4 代码中音量百分比文本是 `visible:false` 化石，无完整上游先例。
+- 验收：契约测试 `tests/shell/test_d2_system_icons.py`（14 用例全绿）；probe（展开态槽宽 54px、防误触时序、移出收回 26px）；实机 hover 手感、浅深两底色可读性待作者验收。
 
-### 3. 视窗与主从框架规范（对齐 Caelestia 实测值，NexusStyle 1:1）
+### D3 岛屿定案评审 + 联动机制试点（暂时放弃，2026-11-21）
 
-- **token 真相**：`units/settings/NexusStyle.qml` 为设置界面唯一几何/字号源——
-  tokens.hpp 值 1:1 移植（rounding 4/8/12/16/20/28/32/48、padding/spacing 同梯、
-  字号 11–28 + Medium 权重表、图标 24/20、比例常量 0.7 / 16:9 / 600 / 800 / 800×500），
-  **脱离全局 0.85 缩放**，契约测试逐值钉死；颜色仍归 `Appearance`。
-- **无边框双色分区视窗**（Nexus.qml 复刻）：左区导航面板（导航宽+32px、左角
-  `large(16)` 圆角）与 12px 框带、右上角关闭钮同用 `surfaceContainerLow` 系填充
-  （同色融合，无需 blob）；中部透明承载页面；`CompositorBlurRegion` 保留。
-  窗口尺寸 = 屏高×0.7、宽=高×16:9、下限 800×500 由 `Math.max` 承担——
-  **禁止赋值显式 size minimums**（Quickshell 0.3.2 会把窗口钉死在下限）。
-- **关闭钮**（windowBtn 复刻）：贴右上角零边距、36×32、`medium(12)` 圆角、24px
-  图标、hover 变 `m3error`、按压仅图标 scale 0.8、无 StateLayer。
-- **左侧 NavPane（安卓 Master 列表）**：
-  - 顶部嵌入 `NexusSearchBar`（占位）；
-  - 单列扁平列表，分类**纯几何表达**（组间 +12px 间隙 + `ConnectedRect` 首尾连通圆角），
-    无分组文字标签——对齐原版 NavLocations；
-  - 双行图文排布：圆形强调色图标徽章（激活 primary / 常态 secondaryContainer，24px
-    grade 25 图标）+ 主标 bodyMedium(14) + 副标 labelSmall(11)（路由 `description`
-    经 catalog 翻译桥）；
-  - 激活项：整行 `secondaryContainer` 填充 + `extraLargeIncreased(32)` 胶囊形变，按压收缩
-    `medium(12)`；文字恒定静止色（不加粗不变色，同原版）；
-  - 列表上下渐隐遮罩（`VerticalFadeFlickable`），无滚动条；
-  - 底部保留「配置文件编辑 / 路径复制」快捷动作（Nyxuri 扩展）。
-- **右侧 Detail 承载区**：内容距框带 16px（窗边 28px）、距左区 28px（Pages.qml 锚位）；
-  路由大标题（titleLarge 22 Medium）；切页为**容器级**方向感知动画（淡出 200ms →
-  上下 28px 滑入 300ms，导航方向决定进出轴向），页面宿主层动画关闭。
-- **轴二值收敛与向后兼容**：
-  - `PersonalizationConfig.qml` 中 `settingsPanelStyles` 收敛为 `default` 与 `dashboard`；
-  - 历史配置中的 `"minimal"` 自动折叠为 `"default"`；
-  - `SettingsPanelStyleCard` 与 `DashboardStyleCard` 选项收缩；
-  - 处决零消费者的旧 `NavigationRailButton.qml`、`NavigationRailExpandButton.qml`、`NavigationRailTabArray.qml`。
-- **About 页**（对齐 Caelestia AboutPage）：路由 `about`（导航底部独立分组），hero 连通卡 +
-  System 段（Hostname/Device/Distro/Kernel/Firmware ← `SystemIdentityService`）+
-  Software 段（Quickshell/Qt/合成器；版本探针按需归服务层）；首个纯 M1 原子页面，M3 打样。
-- **不移植声明**：blob C++ 形状系统（含果冻物理回弹）与 transparency layer 调色系统不进
-  Nyxuri（纯 QML 红线），以同色矩形融合 + blur/实色近似——这是与原版仅剩的刻意差异。
+> **暂时放弃**（D-6）：三形态收益表与撑大岛试点整体暂缓，恢复另立项（触发条件见
+> [delayed-decisions](../llms-wiki/delayed-decisions.md)）；end4 岛为唯一现行形态。
+> 以下设计要点留档备查，不占执行位。
 
-### 4. 分期台账（M0–M4）
+- 产出三形态收益表：end4 固定厚度岛（现状默认）/ Clavis 撑大岛 / dux 多模式
+  （docked/overlay/floating）。
+- **撑大岛作为联动重武器机制验证试点**：clavis Keystone 三窗口架构整抄剪裁——
+  全屏交互窗（exclusiveZone −1）+ 贴边细条预留窗（只预留收起态厚度）+ 1×1 键盘窗；
+  岛本体为窗内 Item 锚边向屏内生长（500ms 弹性贝塞尔）；窗口级 mask Region 限定输入；
+  SDF 融合用 clavis `long_split.frag.qsb`（纯 QML ShaderEffect，不违纯 QML 红线）。
+- 定位（D-3）：opt-in 可选风格，默认仍是 end4 岛；试点失败只是少一个风格，主线不动。
+- 全屏常驻窗的性能代价进 probe 度量（A 卷口径）。
+- 验收：试点实机开合流畅度、输入 mask 正确性（不挡桌面点击）、性能数据写回本页。
 
-| 阶段 | 交付目标 | 状态 |
+### D4 Bar 自定义引擎（dux 程度，八期）——进行中（D4a–D4f 实现落地，2026-11-28；机器证据齐，待作者实机验收；D4g/D4h 待开始）
+
+> 目标定案：自定义度对齐 dux-shell（「GUI 设置面板驱动」流派的天花板），轴覆盖
+> **布局 / 几何 / 样式 / 行为 / 逐部件实例**五层。架构六件套：schema 分层、默认值
+> fallback、最小化写入、版本化迁移、部件目录注册表、属性注入协议。
+> **铁原则：所有可调轴的默认值来自 [design-system](../llms-wiki/shell/design-system.md)
+> 契约**——用户调整是宪法之上的表达自由，自定义引擎不另立默认审美，高自定义与
+> 统一性不冲突。
+> **样式真相同样是轴（D-7）**：`cornerStyle`（6 档）× `borderless`（5 档）是 end4
+> 的历史打包——约十项决定压进两个枚举，判定散在约 30 个文件（57 处 `cornerStyle`
+> 比较 + 320 处派生旗标）。D4f 拆成轴，旧预设降级为「外形起点」配方：一键写轴、
+> 不落盘，六档旧观感逐档可由轴值复现。
+> 现有基础（升级而非重建）：config.toml 单真相、PersonalizationConfig、
+> LayoutDragCoordinator 拖拽、BarComponentsCard 三 lane 卡。
+> 不搬：Go 后端、matugen 全量联动、插件市场与 lock（注册表形状留接口即可）、Frame、
+> 哥特切角、多合成器修补层。
+
+| 期 | 交付 | 来源 |
 | --- | --- | --- |
-| M0 | 配置轴 3 ➔ 2 收敛与向后兼容；路由元数据补充顶层 `description`；单测守住基线 | 已完成 |
-| M1 | 偏好原子套件纯 QML 拷入与重构（`ConnectedRect`、`PreferenceToggle` 等 11 个原件落地并过原子单测） | 已完成 |
-| M2 | 视窗外壳与 NavPane 双行导航骨架落地，接入药丸搜索（原版占位形态）与胶囊高亮，处决旧 `NavigationRail*`；fidelity 修订对齐 Caelestia 实测值并新增 About 页 | 已完成 |
-| M3 | 核心页面首批积木化翻新（`AccountPage`、`ThemePage`、`WallpaperPage`、`DisplaysPage`） | 待验收 |
-| M4 | 全页面覆盖、废弃代码清算与全量测试冒烟验收 | 待开始 |
+| D4a 配置架构与部件目录 | **已落地（2026-11-21）**：`[[bar.configs]]` 数组 schema（lane 混用字符串与 `{id, enabled, ...overrides}` 对象，单条起步）；三层默认回退 + `option()` 单一取值入口 + `widgetEntry` 属性注入协议（首个消费者 Spacer）；`[bar]` 段最小化写入（全默认整段消失、条目坍缩回字符串）；`configVersion` 版本链（v2→v3 + 显式键名映射表，头戳升 3）；部件注册固定三处（`BarWidgetDefaults.js` IDS/DEFAULTS + `ui/BarWidgetCatalog.qml` + `plugins/bar/BarWidgetFiles.js`，契约测试钉死三处 id 集相等）；`divisor`→`separator` 更名（legacy 别名归一）+ `spacer` 一等部件；三份分散目录（`barComponentOptions`/`DashboardBarWidgets`/内联 url map）归一退役；chip 显隐开关 + uid 拖拽身份（重复部件不互吸）。契约 `llms-wiki/shell/bar-config.md`。实现时根因修复：缺失 lane 回退默认 lane（非空数组——fresh config 曾变空 bar）、moveBarComponent 保留「不在场即添加」语义（岛恢复链路） | `SettingsSpec.js` / `BarWidgetDefaults.js` / `WidgetModel.js` |
+| D4b 每部件实例配置 | **已落地（2026-11-21）**：`BarWidgetDefaults.DEFAULTS` 轴表填充（迁移键照搬原值、新轴默认现视觉；quickSettings/utilButtons 一组件一表按引用共享）；13 部件消费迁移到 `widgetEntry + option()`（Workspaces 六轴+状态色、systemMonitor/utilButtons/tray/separator、clock dateFormat/showDate、battery percent/power、media 宽度钳制/标题/滚轮音量、activeWindow 帽宽——`Config` 桥相应映射退役，`DateTime` 全局长格式退役）；点击动作协议 `BarWidgetActions` 单例（9 预设经 ActionGateway 分发 + `command` argv 数组**不经 sh -c**、L/M/R 三轴、`dispatchMouse` 一行接入 7 部件）；v3→v4 迁移（`MIGRATED_WIDGET_GLOBALS` 显式键名映射、逐实例复制/跳默认/幂等、`[time].dateFormat` 折叠进 clock 条目、头戳升 4 快路径收 2/3/4）；第四注册点 `BarWidgetCatalog.optionsFiles` + `BarWidgetPage` 实例编辑页（uid 定位、`value()/set()` facade、chip 齿轮入口、非 manifest 路由不进搜索）+ `plugins/bar/options/` 13 页（结构抄 dux `XxxOptions`，控件换血 Preference 原子）；tray 边界（tint/hidePassive/showItemId 逐实例 + passive 过滤移部件侧，pin 列表/invert 留域共享）；退役 `BarModulesSection` widget-scoped 组（~25 行）与 end4 `isUsed` 门、Appearance divider 三行 + Clock dateFormat 段。契约 `llms-wiki/shell/bar-config.md` D4b 节 | `BarWidgetDefaults.js` / `XxxOptions.qml` 每部件设置页模式 |
+| D4c bar 级几何与样式 | **已落地（2026-11-22）**：bar 级轴迁入 `[[bar.configs]]` 条目平键（v4→v5 显式映射 + 头戳升 5，快路径收 2–5）；正典表 `services/BarDefaults.js`（**哨兵原则**：几何轴默认 −1 = per-style 基线，默认零写入零视觉 diff，probe 钉死）；轴：spacing/innerPadding/widgetPadding、sideMarginPercent（每侧边距 % 屏宽，吃掉 dux lengthMode 三键）、squareCorners+radius（显式值>方角>主题圆角）、fontScale（`BarScale` 单例乘算 115 处 bar 表面 type-scale 读取，settings/双表面卡不缩放）、borderless **+flat 第五档**、surfaceColor/Transparency + border×4（bar 面）、widgetTransparency + widgetOutline×4（部件层）；融合角 `SegmentRoles.js`（dux 原件整抄）——隐藏部件重排邻居圆角、spacer/separator 断 run，BarGroup 换 `segmentRole` 协议；右键样式弹层存储折叠进条目 overrides（uid 寻址，per-mode 维度退役，多实例各配各的）；设置页八分区扩展（布局/形状/效果/部件层，Auto 哨兵行）。**登记边界**：iconScale（97 处 end4 字面图标槽）与 shadow×5（依赖窗口增长基建）归 D4e 密度/窗口期。契约 `llms-wiki/shell/bar-config.md` D4c 节 | `SegmentRoles.js` 融合角算法 / bar config 60+ 键裁剪 |
+| D4d 行为与溢出 | **已落地（2026-11-22）**：行为轴（autoHideDelay 0/strict 只解弹层类锚定/hideOnFullscreen 抬 Overlay——全屏检测走 NiriDriver `is_fullscreen` 透传 + CompositorDriver 门面；clickThrough 掩码缩三条 lane 矩形 + dux 边缘条揭示/settle 防抖；hoverPopouts 吸收退役 tooltips 硬编码 + 150ms intent，D4d-1 拍板）；溢出系统——`OverflowLayout.js`+`CenterLayout.js` verbatim 整抄（契约钉死）、双容器引擎（活跃分支测量/1ms 防抖/迟滞）、BarGroup 迁居协议（widgetLoader 完成期捕获，实例永不销毁）、`LaneOverflowHost` 按钮（BarGroup 胶囊 + StyledPopup `pinnedOpen`，D4d-3）、Media flexible 协议（natural/min/allotted 配给）；条目轴 `overflowMode`/`overflowPriority` 进 BarWidgetPage 共享 Overflow 组（pinned id 不渲染）。**无版本迁移**（全新键）。probe `d4d` 节全绿（含 300px 挤压实况/弹层迁居双程/复位清零）。契约 `llms-wiki/shell/bar-config.md` D4d 节 | `OverflowLayout.js` / HoverController 只借 intent 语义不搬 32KB 实现 |
+| D4e 多 bar 与编辑体验 | **待验收（2026-11-28，e1–e6 全线落地）**：e1–e3（多条存储 + `Repeater×Variants` 窗口多实例 + `axes`/`widgetBar` 轴穿线）；**e4 设置面**：`ui/` 新增 `PreferenceGroup` / `PreferenceCollapsibleGroup` / `PreferenceControlledBy` / `PreferenceVisualPicker` 并为 Header + 输入原子补齐复位槽；`BarManagerCard` 多 bar 管理；`BarLaneSection` + `BarWidgetPickerPopup` + `QuickSettingsListCard` 列表化取代退役 chip 卡；`BarAppearanceSection` / `BarWidgetPage` 接四级复位与视觉选择器；13 页手写 `options/*.qml` 评估后保留（manifest 5 型 `controls` 词表无法表达节标题/`visibleWhen`/hex 校验/`PreferenceAction`/`argv`/搜索锚点）。**e5 岛接入**：`DEFAULTS.island` 五键迁入 `island` lane 条目、`ConfigMigrations` v6（`MIGRATED_ISLAND_KEYS`）剥离平铺键与 `layoutMigrated`、`DynamicIsland.option()` 与 `IslandOptions.qml`（保留 `horizontalClock` 与 `bar.island` 状态灯）。**e6 密度与叶级收口**：`DensityPresets.js` Fork & Trim、`iconScale` 轴 + `BarScale.fontFor/iconFor`、所有 bar 叶组件按 `widgetBar`/`barAxes` 与 `resolvedBarHeight`/`resolvedVerticalBarWidth` 渲染 | `ShellCore` Variants / `WidgetsTab` / `DensityPresets.js`；设置原子——dux `SettingsToggleCard`/`SettingsToggleSliderRow`/`SettingsControlledBy`/`SettingsLayoutPicker`、noctalia `settings_registry_bar.cpp`（advanced / visibleWhen / 四级复位） |
+| D4f 样式原子化 | **待验收（2026-11-28 实现落地）**：`cornerStyle`（6 档）× `borderless`（5 档）× `showBackground` 退役为正交原子轴（D-7）：`backplate` / `lanePill` / `tint`、`widgetStyle`（fused/separate/flat）、`capsuleRadius`（pill/rounded/px + `widgetRadius`）、`groupColor` 增 `transparent`、`edgeMargin`（0 贴边 / >0 悬浮）+ `sideMargin`（-1 Auto 推算）。两阶段落地：`plugins/bar/BarStyle.js` 纯解析器先抽（零行为改），再切 `services/BarDefaults.js` `deriveStyle`/`styleBoost` 驱动；`services/BarStylePresets.js` 提供六档只写不落盘「外形起点」；`Bar.qml` `windowMargins` 收敛单一外边距真值（清掉 `layerGap`/`m3OuterGap`/`anchors.margins` 叠套），落实 D-8（退役 Islands −6 exclusiveZone、Islands 8px 内角、Panel +4，仅保留 `isLaneHug` +4 贴角加成）；`ConfigMigrations` 升 v7 显式映射迁移；`BarAppearanceSection.qml` 重排（外形起点 → 布局/+Advanced → 屏幕 → 构成 → 材质/+Widget layer → 行为）。契约 `llms-wiki/shell/bar-config.md` D4f 节 | `DensityPresets.js`（配方只写轴、只动未改键）；dux `widgetStyle` + `noBackground` + `attachToScreenEdge` 的原子切分；noctalia `margin_edge` 推导形态 |
+| D4g 竖置成型 | **待验收（批一–三、批四a/b 全线落地，2026-11-28；机器证据齐）**。批一已落地：`AxisContext.qml` 整抄（dux 61 行）、`VerticalBarContent` 并回 `BarContent` 单宿主（`Bar.qml` 翻边不重建，部件经注入绑定活体换轴）、zone 即真相（lane id/引擎/溢出按钮双方向共用）、probe 面横竖并集导出；probe `vertical` 六例 + `windowProbe` 翻边往返零残留全绿，bar 契约测试 275 例绿。**批二已落地**：部件能力目录——catalog 17 条目全量 `orientations`，轨可用加 `verticalMode`（词表闭合 D-9 三语法 stack/rotate/iconPopup，缺字段即无轨面）；设置面三处据 `supportsVertical()` 禁用并说明（picker 禁加 / lane 在册行 subtitle / 实例页提示行），引擎零消费装载不变；契约测试 `test_d4g_bar_config.py`，probe `d4gCatalog` 节随会话 probe 全绿。**批三已落地（含批二勘误）**：clock/systemMonitor 轨面早已有之（B9.4 colDefault/colMaterial），批二按 roadmap「无竖向处理」钉的判定与代码不符，以证据拨正为轨可用（stack）；竖向岛撤销 end4 轨上过滤——岛住 middle lane，pill 沿轨生长（宽 = 轨厚、高 = 活动面沿轨长度，`Behavior enabled` 门），四面 column 变体（idle 三段竖排/OSD 图标+数值/媒体封面+播放键/会话四动作竖排，通知=图标面、电池=图标+百分数；文字面挂窗口增长基建）；clock 轨面 caelestia `Clock.qml` Fork & Trim（日期块 + HH/MM TextMetrics 光学匹配 + am/pm；fit 阶段与像素缩放两处偏离如实登记）；契约测试批三钉 + probe `d4gCatalog` 判定翻转 + 竖排 default 场景岛在场、OSD 轨面实况触发。余量不变：竖置 = **轨**（rail），不是转了 90° 的横条（D-9）——caelestia 的 bar 原生就是左侧竖轨，end4/iNiR 的竖向也是写死的轨结构；同一组轴横竖同值（end4 同一枚举在两个方向下取值不同，已随 D4f 解析器退役）。批一前现状：`VerticalBarContent.qml` 是 `BarContent.qml` 的纵向复制（33KB + 41KB，溢出/融合角引擎各一份）；clock 与 systemMonitor 没有竖向处理（**批三勘误：不实，两者 B9.4 起即有轨面**）；`Config.options.bar.vertical` 仅剩 `shell.qml` 与 probe 舞台各 1 处消费（读的是设置面那条 bar，不是部件自己的，✅ 批四a 收口：桥派生视图退役、仲裁改 islandInLayout、probe 舞台改读条目轴）。交付：**单宿主**（✅ 批一）；**部件能力目录**（`orientations` + `verticalMode`，设置面据此禁用并说明，✅ 批二）；**竖向部件语法三种**——堆叠 / 旋转 / 图标+悬停弹层，首批 clock 与岛（✅ 批三：clock stack、岛紧凑面；activeWindow/media 的悬停弹层半边待后续）；**竖置默认布局**按轨给，不继承横向 lanes（✅ 批四a：`defaultRailLayout*` 裁剪版独立成表、`defaultBarLayoutsFor` 单入口解析、未定制 lanes 翻边活体重解析、sparse 写入方向感知；作者拍板见 bar-config.md D4g 批四段）；**竖向岛**只做沿轨生长的紧凑面（idle/OSD/媒体/会话，✅ 批三；dux `DIsland` 是现成基线且不依赖窗口增长——B9.6「无基线可抄」据此修正），文本面挂窗口增长基建（基建前置，随 D5）；**避让审计**：侧边 bar 在场时侧栏/通知/OSD/启动器的边距，横竖双 bar 相遇的转角接合（✅ 批四b：`ScreenBarLayout` 投影单例 + `BarScreenLayout` 纯库（dux LayoutResolver Fork & Trim）；转角 = 先建图占角 configOrder 裁决、后建图者让 band+4 接缝；通知/侧栏 per-screen 纯几何让位；启动器登记不动；dock 角接合与窄屏左轨登记边界）；~~现状 `VerticalBarContent` 没有边缘滚动区~~（单宿主后轨向滚动区仍缺，归 D4h） | dux `AxisContext.qml`（✅ 整抄落地）、`DIsland` 的 `pillTarget(along, cross)` 与 `compactColumn`（✅ 批三血统落地）、`DBar/Widgets` 的 `FocusedApp`/`Media` 竖向退化（✅ B9.4 批一）、`ShellLayout.adjacentCover` 邻接让位；caelestia `modules/bar/components/Clock.qml`（堆叠 + TextMetrics 适配轨宽，✅ 批三换血）与 `ActiveWindow.qml`（90°/270° 旋转标题，后续）；noctalia `horizontalBarOnly` |
+| D4h 行为补遗 | **待验收（2026-11-28 实现落地，机器证据齐）**。四条目轴（`autoHideSmart`/`pushWindows`/`superReveal`/`peekOnWorkspaceSwitch`，全默认=现行行为，无版本迁移，版本链停在 7）：三态分段控件（关/开/智能）经 `setBarAutoHideMode` 写两键；smart 复用 autoHide 通道机器（`workspaceHasWindows` 经 `CompositorDriver` 门面，无窗→常驻+占位、有窗→边缘条揭示）；pushWindows/superReveal 由桥内部键升格条目轴（Bar.qml 与 Workspaces 图标演示面都读所在 bar，delay 100ms 降共享常量 `SUPER_REVEAL_DELAY_MS`）；peek 80ms 去抖/450ms 停留接 `mustShow` 链（`PEEK_DEBOUNCE_MS`/`PEEK_STAY_MS` 常量不设轴；有效→有效 id 转换才算切换）。轨滚动区：BarContent 滚轴条方向感知（轨=沿轨上下半、按中道几何旋转非字面对半；动作沿用 start/end 轴对零新键；ScrollHint 增 top/bottom 侧语义）。桥收敛 `autoHide.enable`+`hoverRegionWidth`；设置面三态 picker 替换 toggle、五行 mode≠off 可见（默认视图不增行）+ manifest 锚 `bar.behavior.autohide`。登记边界：ScreenBarLayout 避让跟随轴不跟随实况可见性（实况级让位挂窗口增长基建，D5）。对照不照搬：caelestia「hover 浮现不占位/拖拽或 IPC 切换占位」的区分已有等价物（`pushWindows` + Super 显出 + IPC），不引入拖拽切换。probe `d4h` 节 + 契约测试 25 例 + tests/shell 全量 859 例绿 | `BarDefaults` 计时常量（100/80/450）；noctalia `settings_registry_bar.cpp`（General 组）、`bar_reserved_zone.h`；caelestia `BarWrapper.qml` 三态显示、`Bar.qml` `handleWheel` |
+
+caelestia bar 取舍一次登记（D4g/D4h 与 D5a 取用）。**抄**：三态显示模型（常驻占位 / hover
+浮现不占位 / 拖拽或 IPC 切换占位）、popout 模型（`currentName + hasCurrent +
+currentCenter`，对齐触发图标中心、零间隙 hover 路径）、紧凑托盘 + 子菜单不自动关、
+popout 一键跳对应设置页、Workspaces 的 `showUnoccupied` 双模式与每工作区窗口图标。
+**不抄**：blob 液态背景与 drawers 全屏同窗（D-3/D-5 口径不变）、Hyprland 专属数据面
+（special workspace、窗口 tag、`hyprctl` 键盘布局）、空壳搜索与无复位。
+
+验收（各期）：probe 断言几何/持久化/迁移/溢出行为；配置文件最小化快照测试
+（只含非默认键，升级用户零感知）；D4e 多屏多 bar 实机排布；D4f 旧预设逐档几何等价 +
+迁移幂等；D4g probe `vertical` 扩到能力矩阵（每个双轴部件在左右两边的几何与弹层锚定）；
+D4h 运行态探针——占位往返、工作区占用切换下的智能隐藏与 peek。
+
+### D5 跨表面统一清账 + 联动层铺开
+
+> 2026-11-28 续订：a/b/c 之前先铺三件前置（D-10）。调研结论——caelestia 的
+> 和谐只有三条机制：所有表面读同一张 token 表、用户只能调表的刻度；所有抽屉住同一个
+> 窗口、同一块材料；面板之间用 anchors 互相声明位置。D-5 已裁定不抄 blob，所以
+> Nyxuri 取「同表同刻度 + 跟随/覆写 + 出生律」，窗口增长基建补「同窗」。
+
+- **几何一张表**（D-1 的孪生，D5 第一件）：圆角四个来源（`Appearance.rounding` 109 文件 /
+  `NexusStyle.rounding` / `Metrics.corner*` / `Sizes.cornerRadius`）与间距三张表
+  （NexusStyle 277 处 / `Appearance.spacing` 89 处 / `Metrics.spacing*` 110 处且整体乘
+  0.85）归一到 NexusStyle；通知弹层圆角 23、dock 字面 20（契约为 28）随之归位。
+  不做这步，全局刻度无处可乘。
+- **外形语言（全局刻度）**：主题页「透明度与模糊」扩成「外形」组——圆角刻度 / 密度 /
+  字号刻度 / 描边（caelestia `appearance.*.scale` 一表乘全局；dux Theme→Surfaces 同位）。
+  **联动规则**：独立表面（launcher/侧栏/设置/锁屏/通知）读全局刻度；从 bar 长出来的
+  弹层读源 bar 的材质（出生律第 3 条）。bar 的材质类轴默认跟随全局（哨兵
+  `-1`/`default` 已是这个语义），设置面以「跟随/覆写」行呈现（dux `followInterfaceStyle`、
+  noctalia 继承三态）。现状差距：bar 材质轴在 launcher/侧栏/通知/dock 里零消费者，
+  全局材质只有主题页的不透明度与模糊两项。
+- **窗口增长基建**：bar 窗口长出翼（窗口大于 bar，mask 仍只给 bar）。一件清三处旧账：
+  阴影 ×5（D4c 登记边界）、弹层窗内生长（出生律最便宜的一档，D5a 前置）、竖向岛文本面。
+- **D5a bar 系同窗**（前置：窗口增长基建）：一切从 bar 长出来的弹层
+  （托盘/音量/网络/时钟/快捷设置挂靠）以「从源槽位生长 + 胶囊 morph」呈现
+  （StyledPopup 升级）；材质连续规则落地。
+- **D5b sidebar 挂靠**：侧栏从 bar/岛生长展开；D3 暂时放弃，默认同规格 morph +
+  blur（仍然连续），SDF 融合待 D3 恢复再议。
+- **D5c launcher/settings 联动**：orbit launcher 保留自研，但吃出生律（原点锚/
+  生长文法/材质连续）；settings 同理。
+- **原子正典化清账**：ui/ 单域控件归位（quicksettings 群 15 个、dock/lock/settings
+  各若干——归唯一消费单元或升格真共享）；tooltip 双套合一。
+- **表面母体补全**：quicksettings/sidebar、lock/session 定母体（候选 caelestia
+  sidebar/popouts + iNiR），写入 design-system 来源映射表后不再临时发挥。
+- **逐表面过堂**：bar → settings → quicksettings/sidebar → dashboard → launcher →
+  lock/session → OSD/通知；每表面过七条检查表（单色源/单几何源/单字号/单交互反馈/
+  物理同窗豁免/单数据面/出生律），出截图证据。
+- **bar 过堂的候选清单**（调研所得，逐项过抄件四问，不过即弃）：Workspaces 的活动指示器
+  前后沿不同时长（caelestia `activeTrail`）、每工作区窗口图标与连体占用底、
+  `showUnoccupied` 双模式；托盘紧凑态 + 按 id 隐藏 + 子菜单不自动关；SystemIcons 的
+  电池分档变色与蓝牙逐设备图标；部件「显示模式」词表统一（icon_and_text /
+  icon_only / text_only 取代成对布尔，noctalia）。
+- 验收：七条检查表逐表面截图；字面字号与色彩角色消费契约测试全绿。
+
+## 定案登记（D 卷，2026-11-21 / 2026-11-28 作者拍板）
+
+| # | 决策 | 结论 |
+| --- | --- | --- |
+| D-1 | 字号一张表 | 全库唯一 type scale = NexusStyle 的 M3 表（caelestia/M3 官方数值），bar 一并迁移。**修订 B-2 字号条款**：end4 基线保留几何/间距/圆角，字号升级 M3 |
+| D-2 | SystemIcons 交互 | hover 展开 + 数据（26↔54px / 200ms / 150ms 防误触）；登记有意原创 |
+| D-3 | 岛屿终局 | end4 岛为默认形态；Clavis 撑大岛为 opt-in 可选风格，兼联动机制试点（D3）；不催办不关闭 |
+| D-4 | 旧账处置 | B 卷差异矩阵冻结为 [b9-baseline-matrix](../llms-wiki/archive/b9-baseline-matrix.md)，作 B9 验收依据 |
+| D-5 | 抄件宪章 | 分层认亲/四问/换血纪律/出生律为唯一抄法，契约落 design-system；「不移植 blob C++ 形状系统」维持，但纯 QML SDF ShaderEffect 融合不在此限 |
+| D-6 | D3 试点处置 | 撑大岛联动试点暂时放弃（恢复触发条件登记 delayed-decisions）；主线转入 D4 五期按既定执行序推进 |
+| D-7 | 样式真相 | 轴是唯一存储真相；`cornerStyle`/`borderless`/`showBackground` 退役为外形起点配方（一键写轴、不落盘），六档旧观感逐档可由轴值复现。落选：枚举留作存储真相、新轴只做覆写 |
+| D-8 | 老预设暗加成 | 三处暗加成退役：Islands 预留 −6（胶囊压住窗口 6px）、Islands 内角 8（别档 6）、Panel +4 高度（窗口层没有与之对应的装饰）。**修订 B-2 高度加成条款**：Float 的 +2×gap 与 Material hug 的 +4 有几何理由（间隙、贴角装饰），改由几何推导保留。落选：由「岛屿」「面板」起点原样复现 |
+| D-9 | 竖置范式 | 竖置 bar 是轨：部件能力目录 + 竖置默认布局 + 三种竖向部件语法，同一组轴横竖同值；竖向岛进 D4g，只做沿轨紧凑面，文本面挂窗口增长基建。落选：全部件硬适配；岛登记为水平专属 |
+| D-10 | 风格三层 | 全局刻度 → bar 轴（跟随/覆写）→ 部件实例；全局刻度落主题页「外形」组。落选：独立一页 |
+
+### 沿用定案（B 卷，2026-11-14）
+
+B-1 三 lane 自由拖拽、空 lane 不占位 · B-2 end4 相对几何为准绳（**字号条款已被 D-1
+修订、高度加成条款已被 D-8 修订**）、Float/Hug/Panel 高度加成、padding/间距/圆角关系照 end4 · B-3 岛的唯一真相是
+布局成员 · B-4 Timer/Recording 下架 · B-5 验收只认运行态 · B-6 有上游源一律 cp 原件
+再剪裁 · B-7 SysTray Windows 式可见区+overflow · B-8 SystemIcons 抄 UtilButton 按钮语言
+（展开交互由 D-2 增补）· B-9 外边距两项设置 · B-10 岛媒体面恢复 end4 原样（执行归 D1）。
+
+## 已确认的历史决策（不重开）
+
+- 自有 C++ 构建链已移除；运行实现收敛为纯 QML/JS/脚本，公开标识统一为 `nyxuri`。
+- 原版参考树仅本地查阅，不进运行时；上游历史材料与 Nyxuri 契约分开维护。
+- Cava、地图、歌词和窗口预览不属核心能力；Cava 与歌词以按需消费者形态保留
+  （媒体面可见且播放时才拉起，停用即释放）。
+- 设置双轨终局保留（dashboard 不合并）；Caelestia nexus 原子为 settings 正典；
+  blob C++ 形状系统不移植（同色矩形 + blur 近似，见 D-5 澄清）；设置搜索框对齐原版
+  纯视觉占位，过滤+深层直通独立立项暂缓（深链机器保留由 Spotlight 通达）。
+- 资源策略区分运行时资产、生成文件、缓存和测试 fixture；天气图标用 Material Symbols。
+- 文档体系按 [docs-charter](../llms-wiki/docs-charter.md) 分层治理；归档只进不改。
 
 ## 后续阶段
 
-- **设置内搜索（过滤 + 深层直通）单独立项**（2026-10-25 定案）：M2 fidelity 修订查明原版 Nexus
-  设置搜索框为纯视觉占位（`searchOpen` 全树零消费者），已对齐为占位形态；过滤+深层条目
-  建议弹层作为 Nyxuri 原创扩展暂缓，待独立设计（含结果呈现、键盘导航与深链语义）后实施，
-  深链机器（`SettingsBackend.openSearch`）保留由 Spotlight 通达。
-- **原 P5 完整宿主、部署与双轨生态 → 已吸收为主线 KM4，已交付**（2026-10-17，
-  明细见 [roadmap-history](../llms-wiki/archive/roadmap-history.md) KM 存档与本台账追加节）：P5 验收标准原样
-  平移——六动作经 `nyxuri-shell --action` 通路保持零改动（单元 off 时 IPC 目标
-  消失 = 真实失败明示）；部署契约经 `units/theme`（merge 共享生活区）与部署流程
-  自动 `on theme` 接入；共享池位置中立化（`~/.config/nyxuri/templates/`）与双
-  Shell 输出仲裁（kitty include 去重 + noctalia 主题块剥离已有；切换后活动 Shell
-  启动即全量重渲）随部署落地；切换失败不损失配置、不留受管残留由既有
-  `shell set` 回滚契约承担。「Shell 内部完全单元化 + 微内核插槽架构」交付：
-  `AppShell` 零按名实例化、`SlotHost` 槽驱动、`StateProjection` 单一开关投影、
-  单元自有 IPC、lock 安全守护、12 单元全景开关页。行为、视觉实机验收待作者
-  确认后转「已完成」。
-- **P6 整体验收与未来移植**（前置：主线 KM5）：固定机器与版本基线，验收离线、缺插件/设备、锁屏、SIGTERM、目标崩溃和失败恢复；视觉、行为、资源和文档证据齐备后才接纳封存功能或多合成器移植。
+- **设置内搜索**（过滤 + 深层直通）独立立项维持暂缓，待独立设计后实施。
+- **P6 整体验收与未来移植**（前置：D 卷主体完成）：固定机器与版本基线，验收离线、
+  缺插件/设备、锁屏、SIGTERM、目标崩溃和失败恢复；视觉、行为、资源和文档证据齐备
+  后才接纳封存功能或多合成器移植。
+- T4（可控性与透明化）、T5（多合成器解耦，门禁触发）见根 [ROADMAP](../ROADMAP.md)。
+- B 卷遗留的下架件与恢复条件见 [PARKED](plugins/bar/PARKED.md)。
+- **bar 部件候选**（不承诺，D5 bar 过堂时按需取用）：networkSpeed 解冻（数据面
+  `NetworkInterfaceHistoryService` 已备）、隐私指示（录屏/共享/麦克风占用，dux 与
+  noctalia 均有）、剪贴板按钮。
 
-## 已确认的历史决策
-
-以下决策已由作者确认并落实，不是待拍板事项；保留它们是为避免后续重构反复打开已关闭的问题。
-
-- 自有 C++ 构建链已移除；运行实现收敛为纯 QML/JS/脚本，公开标识统一为 `nyxuri`。
-- 原版参考树仅本地查阅，不进入运行时；上游历史材料与 Nyxuri 契约分开维护。
-- Cava、地图、歌词和窗口预览不属于核心能力，相关死代码已清理。
-- 资源策略区分运行时资产、生成文件、缓存和测试 fixture；天气图标采用 Material Symbols。
-- 文档体系按 [docs-charter](../llms-wiki/docs-charter.md) 分层治理；归档只进不改。
-
-## KM4.5 拆迁与正名（2026-10-17，随主线 KM4.5）
-
-> 起因：`modules/`（16 域，混居 4 个非单元支撑目录）与 `units/`（12 个纯 manifest
-> 存根）两棵树表达同一概念且数目对不上，"bar 在哪"要查三处——文件树不表达架构，
-> KM3.5 的成果在 Shell 侧未兑现。本阶段模仿 KM3.5：先处决、再正名、一次契约同步。
-> 单元 ID（`shell.<domain>`）不变，ledger/state/IPC 零影响；实机验收与 KM4 合并。
-
-**处决清单（全部落地）**：
-`hotcorners/` → `app/services/HotCorners.qml`（唯一消费者 AppShell，宿主能力面）；
-`filepicker/` → `app/services/FilePickerWindow.qml`（keystone + settings 共用对话框
-能力）；`quicksettings/` → 并入 `sidebars/quicksettings/`（唯一消费者）；`systemcards/`
-拆分——纯展示 27 文件 → `shared/cards/`，直读 app 单例的 6 文件
-（SystemCardContent、SystemWeatherCard、SystemBatteryTank、SystemClockCard、
-SidebarCookieClock、NetworkInterfaceHistoryService）→ `app/services/`，其中两时钟卡
-按 LIFE002 服务层规则补齐 `Component.onDestruction` teardown；SlotHost 重复注释块、
-全树 `__pycache__` 清除。
-
-**正名**：`modules/<12 域>` 物理并入 `units/<域>/`，manifest.toml 与代码同目录——
-目录即单元，兑现内核「Adding a unit = adding a directory」承诺；顶层目录 10 → 8，
-`shell/modules/` 消失；`qs.modules.*` → `qs.units.*` 全量正名（实树 96 行 import +
-SlotHost 预热 12 行 + UnitCatalog source ×12 + 工具链与测试）。
-
-**契约同步**：shell/AGENTS 三层边界重写（app/units/shared + 支撑代码归宿规则）；
-architecture-matrix 重写（12 单元矩阵）；unit-model §6 承载修订；shell/development
-分层词表；audit-lifecycle / generate-search-catalog / run-tests / check.sh /
-test_unit_catalog 路径改判；契约测试改测新真相（test_shell 61 绿、
-test_bugfix_regressions 109 绿，含 app/ 56 文件收敛断言与 units/ 死刑断言：
-`shell/modules/` 必须不存在、4 个已处决支撑目录不得复辟）。
-
-**验证**：全量引擎 970 测试绿（14 跳过 = 基线）+ Shell 分类 118 测试绿 +
-audit-lifecycle clean（560 文件）+ 单例纯度扫描零 offender。实机行为/视觉验收与
-KM4 合并进行。
-- **KM4.6 Shell 结构微整**（2026-10-17，结构层不碰行为；先行提交 KM4.5 后开工）：
-  处决——`packaging/`（死独立发行管线：release.py 已不存在，gen-deps 只写仓库根
-  packaging/，dependencies.json 引用旧 modules 树）整目录处决；`fallback/` 解散
-  （lottieqt 桩零消费者删除；M3Shapes 具名模块桩以真身份迁
-  `shared/controls/shapes/M3Shapes/`，wrapper `FALLBACK_QML_PATH` →
-  `SHAPES_QML_PATH` 指向 shapes 目录——桩紧邻其未来要吸收的 vendored 数学）；
-  `assets/` Junk Drawer 解散——shaders 按域归 `units/{keystone,launcher,wallpaper}/
-  shaders/`（frag+qsb 同迁，消费改 unit 相对 `Qt.resolvedUrl`），i18n 词典 →
-  `app/i18n/`，icons → `app/icons/`，内置模板注册表 → `app/templates/`
-  （matugen-registry.sh builtin 根同步），第三方许可证 12 件折入 `LICENSE`
-  第三方附录（逐字保留）；Paths 死属性清算（builtinMatugenDir/audioScriptsDir/
-  weatherIconsDir/weatherScriptsDir/scriptsDir 旁挂）。
-  分池——`app/cards/` 新建：SystemCardContent/SystemWeatherCard/SystemBatteryTank/
-  SystemClockCard/SidebarCookieClock 5 个直读单例的 UI 渲染件出 `services/`
-  （services 50 → 45 只剩服务+配置+能力面；NetworkInterfaceHistoryService 留列）。
-  scripts 收拢 9 → 5（dev/lib/media/system/theme）：build→dev、lyrics+cava→media、
-  capture 解散（LockSnapshot.qml + lock-snapshot.sh 一体归 `units/lock/`——
-  QML 混居 scripts 的错位纠正）。
-  正名——`settings/dashboard` → `settings/dashwindow`（语义钉死：它是
-  settingsPanelStyle==="dashboard" 的卡片窗变体，非页面）；`bar/quicksettings` →
-  `bar/quickpanel`；`sidebars/{dashboard,quicksettings}` 保留（对齐
-  `WidgetState.dashboardSidebarView` 的运行时 view id）。
-  验证：全量引擎 970 + Shell 分类 118 + audit-lifecycle clean（562 文件）+
-  单例纯度零 offender + check.sh + 沙箱部署绿。终态顶层：app/units/shared/scripts/
-  tests 五目录 + 8 根文件。
-  实机验收修正（同日）：settings 窗口 on/off 实测暴露 `shell.desktopcards`
-  永久 compiled empty 刷屏——`qs.app.cards` 新池无顶层 import、首次解析落在
-  Loader 内（0.3.2 约束①），SlotHost 预热名单补行；顺带坐实自愈上限（原 "/2"
-  为写死字符串，无限重试刷到 pass 11/2）——per-unit `failedHeals` 计数、超限
-  给决断性日志、unit-changed 清零重新武装。登记 KNOWN-ISSUES 已修复段；
-  AGENTS 约束①增补推广条款：新 qs.* 池必须进预热名单。
-  同日复核：上述修正未根治 compiled empty——真因是重构残留的失效相对 import
-  （DesktopCardCanvas import `../systemcards/…`、SystemCardContent import
-  `../shared/cards/…` 少一级 `../`，SystemCards 模块解散后真身在 `shared/cards/`），
-  文件不存在属硬错误；两处正名后恢复，settings ShellPage 误引 `UnitControl`
-  一并正名 `UnitControlService`（预热与自愈上限修正独立成立，保留）。
-  开关无反应同场根治——`probe_running_shells` 误排 `getppid()`，shell 派生的
-  nyxuri 探测不到自己的 qs 父进程，bridge 静默丢 unit-changed；修为只排除
-  自身，真实进程拓扑回归测试坐实（tests/test_bugfix_regressions）。
-
-## 当前门禁
+## 门禁
 
 - 每个保留文件必须有真实消费者；每个设置项和动作必须有唯一业务 owner。
 - Niri 运行态只允许单一服务状态源；模块不得复制窗口、工作区或输出状态。
-- 新抽象必须减少重复、状态或生命周期复杂度；仅转发的文件不得作为结构性成果保留。
+- 字面字号与散落色值零残留（契约测试）；同类组件全库一个正典。
+- 抄件四步缺「换血」不算完成；新表面/弹层必须过出生律。
 - 每阶段完成前源码、测试、资源、部署和文档状态相互一致；测试跳过与环境阻断单独报告。
+
+## 已交付基线
+
+R1–R12、KM4.5/4.6、B8 结构回归、B9.0–B9.7 实现（机器证据齐，验收见积压表）、T3 M0–M2、
+主线三卷（KM0–KM5 / G0–S1 / P0–P5）均已按当时标准交付；明细见
+[shell-roadmap-ledger](../llms-wiki/archive/shell-roadmap-ledger.md) 与
+[roadmap-history](../llms-wiki/archive/roadmap-history.md)，此处不复述。

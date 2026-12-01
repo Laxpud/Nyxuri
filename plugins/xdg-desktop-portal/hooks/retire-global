@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""A past deployment may still intercept GNOME with its old global route."""
+import hashlib
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from nyxuri.state.store import get_plugin
+
+STOCK = "a14d2d704137ecc5dee07dc1e702c820ff5cc7516191d64dae780e583718da0a"
+
+
+def main():
+    dest = Path(os.environ.get("NYXURI_UNIT_DEST") or Path.home() / ".config/xdg-desktop-portal")
+    path = dest / "portals.conf"
+    previous = get_plugin("xdg-desktop-portal") or {}
+    if (previous.get("files", {}).get(path.name) == STOCK and path == path.resolve()
+            and path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == STOCK):
+        path.unlink()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

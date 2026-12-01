@@ -10,41 +10,69 @@ SOURCE_FILE="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || realpath "${BASH_S
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "${SOURCE_FILE}")" && pwd)
 SHELL_DIR="${SCRIPT_DIR}"
 
-# 查询与实际启动固定使用同一个runtime；预检不靠包装脚本存在来推断qs可用。
-QS_BIN="$(command -v qs || true)"
-require_runtime() {
-    if [ -z "$QS_BIN" ] || [ ! -x "$QS_BIN" ]; then
+runtime_path() {
+    local qs_bin
+    if ! qs_bin="$(type -P qs)" || [ ! -f "$qs_bin" ] || [ ! -x "$qs_bin" ]; then
         printf "Nyxuri Shell requires 'qs' (Quickshell) in PATH.\n" >&2
         return 127
     fi
+    readlink -f -- "$qs_bin"
 }
+
+# This query must not touch a running shell or its cache.
 if [ "${1:-}" = "--runtime-path" ]; then
-    require_runtime
-    printf '%s\n' "$QS_BIN"
-    exit 0
+    runtime_path
+    exit
 fi
 
 # Named-module shim home: M3Shapes (the pure-QML stand-in for the retired
 # external shapes plugin) lives next to the vendored shape math it will
 # eventually absorb. The engine looks for <import-path>/<Module>/qmldir here.
-SHAPES_QML_PATH="${SHELL_DIR}/shared/controls/shapes"
+SHAPES_QML_PATH="${SHELL_DIR}/ui/shapes"
 if [ -d "${SHAPES_QML_PATH}" ]; then
     export QML_IMPORT_PATH="${QML_IMPORT_PATH:+${QML_IMPORT_PATH}:}${SHAPES_QML_PATH}"
     export QML2_IMPORT_PATH="${QML2_IMPORT_PATH:+${QML2_IMPORT_PATH}:}${SHAPES_QML_PATH}"
 fi
 
-# Qt 通过专用变量把 QML 编译缓存放入 nyxuri-shell 目录，保持 XDG 根目录原样，
-# 避免 Shell 派生的引擎 CLI、桥与普通应用误把内部缓存命名空间当成用户布局。
-# 0.3.2 编辑源码后可能读取旧编译结果，因此只在实际启动前清空本 Shell 的 qmlcache；
-# 状态查询、IPC 和停止不能删除运行实例的缓存，也不清理其他 Quickshell 配置的缓存。
-# 不设置 QML_DISABLE_DISK_CACHE：禁写缓存会再次触发 Loader 内 qs import 解析缺陷。
-QML_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/nyxuri-shell/quickshell/qmlcache"
-export QML_DISK_CACHE_PATH="$QML_CACHE_DIR"
+# The Quickshell QML disk cache lives in a nyxuri-shell-private cache
+# namespace: 0.3.2 serves stale compilation units after source edits, and
+# multiple quickshell instances share (and stomp) the default cache dir.
+# It lives in a fingerprint subdirectory (normalized source-content hash + qs
+# identity) selected through QML_DISK_CACHE_PATH on the launch paths only: any
+# source edit changes the fingerprint, so stale units are never served, and
+# only superseded fingerprint directories are pruned.
+# Do NOT set QML_DISABLE_DISK_CACHE instead: without the cache write, every
+# Loader load re-hits the 0.3.2 qs-import defect and units die at cold
+# compile.
 
-prepare_startup_cache() {
-    # 普通启动与锁屏缺席时的补启动共用此步骤；缺运行时则先报错，保留旧缓存。
-    require_runtime
-    rm -rf "$QML_CACHE_DIR"
+# The tree part hashes a normalized GNU-tar stream of the contents of every
+# qml/js/qmldir/manifest.toml. Paths are NUL-delimited and sorted bytewise;
+# tar metadata is fixed so mtimes, ownership, and permissions do not affect the
+# result. This is intentionally content-sensitive: restoring the old bytes
+# restores the tree fingerprint even if the file's mtime is different. The
+# pipeline is protected by pipefail, so a read/find/tar failure never reuses a
+# cache fingerprint. The qs identity includes its executable bytes, resolved
+# path, and stat data. Hashing the executable avoids starting a second Qt
+# process just to print its version on every launch.
+qml_cache_fingerprint() {
+    local qs_bin="$1" qs_content qs_stat tree qs_id
+    qs_content="$(sha256sum -- "${qs_bin}")" || return 1
+    qs_stat="$(stat -L -c '%s:%i:%Y:%Z' -- "${qs_bin}")" || return 1
+    tree="$(cd -- "${SHELL_DIR}" && find . -type f \( -name '*.qml' -o -name '*.js' -o -name qmldir -o -name manifest.toml \) -print0 | LC_ALL=C sort -z | tar --null --no-recursion --files-from=- --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=0644 -cf - | sha256sum)" || return 1
+    qs_id="$(printf '%s\n%s\n%s\n%s' "${SHELL_DIR}" "${qs_bin}" "${qs_stat}" "${qs_content%% *}" | sha256sum)" || return 1
+    printf '%s|%s' "${qs_id%% *}" "${tree%% *}" | sha256sum | cut -c1-16
+}
+
+prepare_qml_cache() {
+    local root="${XDG_CACHE_HOME:-$HOME/.cache}/nyxuri-shell/quickshell/qmlcache" fp
+    if ! fp="$(qml_cache_fingerprint "$QS_BIN")" || [[ ! "$fp" =~ ^[0-9a-f]{16}$ ]]; then
+        printf 'Could not fingerprint the QML cache; refusing to reuse stale code.\n' >&2
+        return 1
+    fi
+    mkdir -p -- "${root}/${fp}"
+    find "${root}" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[0-9a-f]{16}' ! -name "${fp}" -exec rm -rf -- {} + 2>/dev/null || true
+    export QML_DISK_CACHE_PATH="${root}/${fp}"
+    rm -f -- "${SHELL_DIR}/.qmlls.ini"
 }
 
 # The generated palette has to be written where the shell reads it. The two sides
@@ -93,7 +121,7 @@ while [ $# -gt 0 ]; do
             shift 1
             ;;
         -h|--help)
-            echo "Usage: nyxuri-shell [--action <launcher|session|settings|clipboard|lock|wallpaper-random|wallpaper-picker|radial-launcher|translate>|--ipc <target> <method> [args...]|--runtime-path|--check-ready|--stage|--status|--stop]"
+            echo "Usage: nyxuri-shell [--action <launcher|session|settings|clipboard|lock|wallpaper-random|wallpaper-picker|radial-launcher|translate|restart>|--ipc <target> <method> [args...]|--runtime-path|--check-ready|--stage|--status|--stop]"
             exit 0
             ;;
         *)
@@ -102,11 +130,70 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# Orbit工具独立调用已部署的程序，不需要qs；其余Shell动作在执行前统一验证。
+is_plugin_enabled() {
+    local pid="$1"
+    local state_file="${XDG_STATE_HOME:-$HOME/.local/state}/nyxuri/state.json"
+    [ ! -r "$state_file" ] && [ -r "${XDG_STATE_HOME:-$HOME/.local/state}/NyxNiri/state.json" ] && state_file="${XDG_STATE_HOME:-$HOME/.local/state}/NyxNiri/state.json"
+    [ -r "$state_file" ] || return 0
+    if command -v jq >/dev/null 2>&1; then
+        local st
+        st=$(jq -r --arg p "$pid" '.plugins[$p].state // empty' "$state_file" 2>/dev/null)
+        [ "$st" != "disabled" ] && return 0
+        return 1
+    fi
+    python3 -c "import json, sys; d=json.load(open('$state_file')).get('plugins', {}).get('$pid', {}); sys.exit(1 if d.get('state') == 'disabled' else 0)" 2>/dev/null
+}
+
+find_action_tool() {
+    local target_act="$1"
+    local data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+    local cfg_dir="${HOME}/.config"
+
+    # 1. Search living and data paths for third-party Nyxuri plugins
+    local dir
+    for dir in "$cfg_dir/nyxuri/plugins" "$data_home/nyxuri/plugins"; do
+        [ -d "$dir" ] || continue
+        for p in "$dir"/*; do
+            [ -d "$p" ] || continue
+            is_plugin_enabled "${p##*/}" || continue
+            for exe in "$p"/*"$target_act"* "$p"/tools/*"$target_act"*; do
+                [ -f "$exe" ] || continue
+                case "$exe" in *.toml|*.json|*.txt|*.md|*.bak|*.backup*|*~) continue ;; esac
+                if [ -x "$exe" ] || [[ "$exe" == *.py || "$exe" == *.sh ]]; then
+                    printf "%s" "$exe"
+                    return 0
+                fi
+            done
+        done
+    done
+
+    # 2. Legacy Noctalia tools (only if noctalia is enabled)
+    if is_plugin_enabled "noctalia" && [ -d "$cfg_dir/noctalia/tools" ]; then
+        for exe in "$cfg_dir/noctalia/tools"/*"$target_act"*; do
+            [ -f "$exe" ] || continue
+            case "$exe" in *.toml|*.json|*.txt|*.md|*.bak|*.backup*|*~) continue ;; esac
+            if [ -x "$exe" ] || [[ "$exe" == *.py || "$exe" == *.sh ]]; then
+                local base="${exe##*/}"
+                local stem="${base%.*}"
+                is_plugin_enabled "$stem" || continue
+                printf "%s" "$exe"
+                return 0
+            fi
+        done
+    fi
+
+    # 3. Command on PATH
+    if command -v "$target_act" >/dev/null 2>&1; then
+        command -v "$target_act"
+        return 0
+    fi
+    return 1
+}
+
+# Independent tools and the CLI restart gateway do not require qs.
 case "$ACTION" in
-    translate|radial-launcher) ;;
     ""|launcher|session|settings|clipboard|lock|wallpaper-random|wallpaper-picker|stage|status|check-ready|stop)
-        require_runtime ;;
+        QS_BIN="$(runtime_path)" ;;
 esac
 
 if [ -n "$IPC_CALL" ]; then
@@ -131,7 +218,7 @@ if [ -n "$ACTION" ]; then
             ;;
         lock)
             if ! "$QS_BIN" -p "${SHELL_DIR}" ipc call lock open 2>/dev/null; then
-                prepare_startup_cache
+                prepare_qml_cache
                 "$QS_BIN" -p "${SHELL_DIR}" --no-duplicate >/dev/null 2>&1 &
                 for _ in $(seq 1 30); do
                     sleep 0.1
@@ -150,24 +237,24 @@ if [ -n "$ACTION" ]; then
             exec "$QS_BIN" -p "${SHELL_DIR}" ipc call control-center toggle "wallpaper"
             ;;
         radial-launcher)
-            tools_dir="${HOME}/.config/noctalia/tools"
-            if [ -x "$tools_dir/orbit-launcher.py" ]; then
-                exec "$tools_dir/orbit-launcher.py"
+            tool="$(find_action_tool "launcher")" || {
+                echo "Launcher tool not found or disabled." >&2
+                exit 1
+            }
+            if [ -x "$tool" ]; then
+                exec "$tool"
             fi
-            if [ -f "$tools_dir/orbit-launcher.py" ]; then
-                exec python3 "$tools_dir/orbit-launcher.py"
-            fi
-            exit 0
+            exec python3 "$tool"
             ;;
         translate)
-            tools_dir="${HOME}/.config/noctalia/tools"
-            if [ -x "$tools_dir/orbit-translate.py" ]; then
-                exec "$tools_dir/orbit-translate.py"
+            tool="$(find_action_tool "translate")" || {
+                echo "Translate tool not found or disabled." >&2
+                exit 1
+            }
+            if [ -x "$tool" ]; then
+                exec "$tool"
             fi
-            if [ -f "$tools_dir/orbit-translate.py" ]; then
-                exec python3 "$tools_dir/orbit-translate.py"
-            fi
-            exit 0
+            exec python3 "$tool"
             ;;
         stage)
             exec "$QS_BIN" -p "${SHELL_DIR}" ipc call shell stage
@@ -177,7 +264,7 @@ if [ -n "$ACTION" ]; then
             ;;
         check-ready)
             if res=$("$QS_BIN" -p "${SHELL_DIR}" ipc call shell isReady 2>/dev/null); then
-                if [ "${res}" = "true" ]; then
+                if [ "$(printf '%s\n' "${res}" | tail -n1)" = "true" ]; then
                     exit 0
                 fi
                 exit 1
@@ -187,6 +274,16 @@ if [ -n "$ACTION" ]; then
             else
                 exit 1
             fi
+            ;;
+        restart)
+            # Hard restart of whichever shell is running. The lock gate, field
+            # sweep and readiness probe live in the CLI state machine; this
+            # wrapper only supplies the PATH-stable entry a keybind can spawn.
+            if ! command -v nyxuri >/dev/null 2>&1; then
+                echo "nyxuri CLI not found in PATH; cannot restart the shell." >&2
+                exit 1
+            fi
+            exec nyxuri shell restart
             ;;
         stop)
             exec "$QS_BIN" kill -p "${SHELL_DIR}" >/dev/null 2>&1 || true
@@ -198,6 +295,6 @@ if [ -n "$ACTION" ]; then
     esac
 fi
 
-# 默认入口实际启动 Shell，此时才清理旧编译缓存。
-prepare_startup_cache
+# Default: start Nyxuri Shell via quickshell
+prepare_qml_cache
 exec "$QS_BIN" -p "${SHELL_DIR}" --no-duplicate "$@"

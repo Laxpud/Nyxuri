@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""A render from a previous activation must not publish into the current session."""
+import sys
+
+sys.dont_write_bytecode = True
+from icons import commit
+
+if len(sys.argv) != 2:
+    raise SystemExit('Usage: commit-icon GENERATION')
+commit(sys.argv[1])

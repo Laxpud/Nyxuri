@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""按 .pr-exclude 筛选已提交改动，在独立 worktree 中准备 PR；默认只预览。"""
+"""Preview or stage committed PR changes in a separate worktree using .pr-exclude."""
 
 from __future__ import annotations
 
 import argparse
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 
 class PreparationError(Exception):
-    """表示输入或 Git 操作无法安全继续，交给命令入口输出简短错误。"""
+    """The requested input or Git operation cannot be processed safely."""
 
 
 def git(repo: Path, *args: str, data: bytes | None = None) -> bytes:
-    """在指定仓库执行 Git，返回原始字节，避免路径中的空格和换行被拆分。"""
-    # 外部终端可能残留其他仓库的索引或工作目录设置，不能让它们重定向操作。
+    """Run Git in repo and return raw output to preserve path bytes."""
+    # Do not inherit repository or index overrides from the caller.
     env = os.environ.copy()
     for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
         env.pop(key, None)
@@ -32,14 +32,13 @@ def git(repo: Path, *args: str, data: bytes | None = None) -> bytes:
 
 
 def read_exclusions(path: Path) -> list[str]:
-    """读取根目录相对路径；空行和整行注释忽略，目录覆盖全部子路径。"""
+    """Read literal repository-relative exclusions, skipping blank lines and comments."""
     exclusions = []
     for number, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
         entry = raw.strip()
         if not entry or entry.startswith("#"):
             continue
-        # 这里只承诺明确的文件/目录路径，拒绝把通配符、否定规则等当成字面路径。
-        # 首尾各一个斜线可省略；大小写遵循 Git 路径，不能跳到仓库外部。
+        # An optional leading or trailing slash does not change the match.
         entry = entry.removeprefix("/").removesuffix("/")
         if (not entry or any(part in ("", ".", "..") for part in entry.split("/"))
                 or entry.startswith("!") or any(char in entry for char in "*?[]\\\x00")):
@@ -53,20 +52,20 @@ def read_exclusions(path: Path) -> list[str]:
 
 
 def resolve_commit(repo: Path, ref: str) -> str:
-    """将用户指定的引用固定为提交 ID，后续操作不受引用移动影响。"""
+    """Pin a ref to its commit for the duration of the export."""
     return git(repo, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").decode().strip()
 
 
 def changed_paths(repo: Path, start: str, end: str, paths: list[str]) -> list[str]:
-    """列出指定范围的路径；关闭重命名检测，使两个端点分别接受排除规则。"""
+    """List changed paths, treating both sides of a rename independently."""
     output = git(repo, "diff", "--no-ext-diff", "--no-textconv", "--no-renames",
                  "--name-only", "-z", start, end, "--", *paths)
     return [os.fsdecode(item) for item in output.split(b"\x00") if item]
 
 
 def prepare(args: argparse.Namespace) -> None:
-    """先展示来源和筛选结果，显式创建时再生成分支、暂存补丁并留下审阅入口。"""
-    # 1. 始终操作脚本所在的仓库；清单取当前工作目录版本，代码只取已提交版本。
+    """Preview the filtered diff or stage it on a new branch at the target commit."""
+    # Only the exclusion list comes from the working tree.
     location = Path(__file__).resolve().parent.parent
     repo = Path(os.fsdecode(git(location, "rev-parse", "--show-toplevel")).rstrip("\n"))
     exclude_file = repo / args.exclude_file
@@ -78,8 +77,7 @@ def prepare(args: argparse.Namespace) -> None:
         raise PreparationError("Expected exactly one merge base; reconcile the histories first.")
     ancestor = ancestors[0]
 
-    # 2. 只提取来源分支自共同祖先以来的净改动，避免把上游新增内容误当成删除。
-    # literal + top 禁用路径模式解释；目录名也会匹配其子路径。
+    # Diff from the merge base so upstream-only additions are not exported as deletions.
     paths = [".", *(f":(top,literal,exclude){entry}" for entry in exclusions)]
     all_changed = changed_paths(repo, ancestor, source, ["."])
     included = changed_paths(repo, ancestor, source, paths)
@@ -107,7 +105,7 @@ def prepare(args: argparse.Namespace) -> None:
         print("No included changes; no branch or worktree was created.")
         return
 
-    # 3. 只接受不存在的分支和工作目录，不切换来源工作区，也不覆盖旧 PR 分支。
+    # Creation must leave the source checkout and existing PR worktrees alone.
     git(repo, "check-ref-format", "--branch", args.branch)
     existing = git(repo, "for-each-ref", "--format=%(refname)", "refs/heads/").decode().splitlines()
     if f"refs/heads/{args.branch}" in existing:
@@ -119,17 +117,16 @@ def prepare(args: argparse.Namespace) -> None:
     if worktree.is_relative_to(repo):
         raise PreparationError("The PR worktree must be outside the source working tree.")
 
-    # 二进制、权限位与符号链接均交给 Git patch 格式处理，不自行复制文件内容。
+    # Git patches preserve binary data, file modes, and symlinks.
     patch = git(repo, "diff", "--binary", "--full-index", "--no-renames",
                 "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/",
                 ancestor, source, "--", *paths)
     print(f"Creating branch {args.branch!r} at {base} in {str(worktree)!r}.", flush=True)
-    # 显式关闭跟踪与 checkout hook，避免新分支误跟踪上游或运行个人自动提交 hook。
+    # Do not track the base or run checkout hooks in the new worktree.
     git(repo, "-c", f"core.hooksPath={os.devnull}", "worktree", "add", "--no-track",
         "-b", args.branch, str(worktree), base)
     try:
-        # 4. 新 worktree 以目标上游为底，三方应用尽量保留上游后续变化。
-        # 冲突时保留现场和非零退出码，由用户检查解决，不自动选 ours/theirs。
+        # Apply the source patch to the target; leave conflicts in place for review.
         git(worktree, "apply", "--index", "--3way", "--whitespace=nowarn", data=patch)
     except PreparationError as error:
         raise PreparationError(
@@ -142,7 +139,7 @@ def prepare(args: argparse.Namespace) -> None:
 
 
 def main() -> int:
-    """解析预览/创建选项；创建操作必须由用户同时指定分支名和独立目录。"""
+    """Preview by default; require an explicit branch and worktree for creation."""
     parser = argparse.ArgumentParser(
         description="Prepare a filtered PR branch from committed source changes; preview by default.",
         epilog="Uses local refs without fetching. Run git fetch upstream first when needed. "

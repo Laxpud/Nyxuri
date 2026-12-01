@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-import nyxuri.core as core
+import nyxuri.system.env as core
 
 
 class TempEnv:
@@ -33,26 +33,38 @@ class TempEnv:
         (home / ".config").mkdir(parents=True, exist_ok=True)
         (home / ".local" / "bin").mkdir(parents=True, exist_ok=True)
         (home / ".local" / "state" / "nyxuri").mkdir(parents=True, exist_ok=True)
+        (home / ".local" / "share" / "nyxuri" / "plugins").mkdir(parents=True, exist_ok=True)
         (home / ".cache").mkdir(parents=True, exist_ok=True)
         (home / "Pictures").mkdir(parents=True, exist_ok=True)
 
-        # 保存并覆盖四个 XDG 根目录，避免宿主的数据目录变量泄漏进临时 HOME。
-        for key in ("HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "WAYLAND_DISPLAY"):
+        # Save and override environment variables
+        for key in ("HOME", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "WAYLAND_DISPLAY", "NYXURI_TEST_MODE"):
             self._old_env[key] = os.environ.get(key)
         os.environ.pop("WAYLAND_DISPLAY", None)
         os.environ["HOME"] = str(home)
         os.environ["XDG_STATE_HOME"] = str(home / ".local" / "state")
         os.environ["XDG_CONFIG_HOME"] = str(home / ".config")
-        os.environ["XDG_CACHE_HOME"] = str(home / ".cache")
         os.environ["XDG_DATA_HOME"] = str(home / ".local" / "share")
+        os.environ["XDG_CACHE_HOME"] = str(home / ".cache")
+        os.environ["NYXURI_TEST_MODE"] = "1"
 
         # Default sandbox protections: intercept external host-mutating runners
         import subprocess
         self._theme_run_patcher = patch(
-            "nyxuri.desktop.theme.timed_run",
+            "nyxuri.system.theme.timed_run",
             return_value=subprocess.CompletedProcess([], 0, "", "")
         )
         self._theme_run_patcher.start()
+        self._kitty_patch = patch("nyxuri.system.theme._reload_kitty", create=True)
+        self._kitty_patch.start()
+        self._reload_patch = patch("nyxuri.deploy.forms.timed_run", return_value=subprocess.CompletedProcess([], 0))
+        self._reload_patch.start()
+
+        # Existing package fixtures model Arch; never select a manager from the test host.
+        self.release = home / "os-release"
+        self.release.write_text("ID=arch\n", encoding="utf-8")
+        self._release_patch = patch("nyxuri.system.platform._OS_RELEASE", self.release)
+        self._release_patch.start()
 
         # Reset cached Environment so next get_env() picks up new HOME
         core._ENV = None
@@ -60,6 +72,7 @@ class TempEnv:
         # _PICS_DIR_CACHE especially: get_pics_dir() otherwise returns a path
         # from a previously-deleted temp HOME, breaking wallpaper assertions.
         core._PICS_DIR_CACHE = None
+        core._XDG_DIR_CACHE.clear()
         import nyxuri.deploy.deploy as _deploy_core
         import nyxuri.deploy.manifest as _deploy_manifest
         _deploy_core._CONFIG_ITEMS_CACHE = []
@@ -70,13 +83,16 @@ class TempEnv:
         env.run_mode = "repo"
         env.mode_label = "Local Path"
         env.repo_dir = Path(__file__).resolve().parent.parent
-        env.units_src = env.repo_dir / "units"
-        env.shell_units_src = env.repo_dir / "shell" / "units"
+        env.plugins_src = env.repo_dir / "plugins"
+        env.shell_units_src = env.repo_dir / "shell" / "plugins"
         self.env = env
 
         return self
 
     def __exit__(self, *exc):
+        self._reload_patch.stop()
+        self._kitty_patch.stop()
+        self._release_patch.stop()
         if self._theme_run_patcher:
             self._theme_run_patcher.stop()
         # Restore environment variables

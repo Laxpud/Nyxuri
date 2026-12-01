@@ -1,4 +1,4 @@
-"""为 Nyxuri Shell 源码工具解析 XDG 路径与 Shell 专属目录覆盖。"""
+"""Small XDG path helper used by Nyxuri Shell source-tree utility scripts."""
 
 from __future__ import annotations
 
@@ -18,8 +18,7 @@ class NyxuriPaths:
 
     @classmethod
     def from_environment(cls) -> "NyxuriPaths":
-        """先解析 XDG 根目录，再应用 Shell 覆盖；空 XDG 值使用默认位置。"""
-        home = Path(os.environ.get("HOME", str(Path.home())))
+        home = Path(os.environ.get("HOME") or str(Path.home()))
         config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
         data = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share")
         state = Path(os.environ.get("XDG_STATE_HOME") or home / ".local/state")
@@ -27,11 +26,11 @@ class NyxuriPaths:
         runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or cache / "nyxuri/runtime")
         return cls(
             home=home,
-            config_home=Path(os.environ.get("NYXURI_SHELL_CONFIG_HOME", config / "nyxuri")),
-            data_home=Path(os.environ.get("NYXURI_SHELL_DATA_HOME", data / "nyxuri")),
-            state_home=Path(os.environ.get("NYXURI_SHELL_STATE_HOME", state / "nyxuri")),
-            cache_home=Path(os.environ.get("NYXURI_SHELL_CACHE_HOME", cache / "nyxuri")),
-            runtime_home=Path(os.environ.get("NYXURI_SHELL_RUNTIME_HOME", runtime / "nyxuri")),
+            config_home=Path(os.environ.get("NYXURI_SHELL_CONFIG_HOME") or config / "nyxuri"),
+            data_home=Path(os.environ.get("NYXURI_SHELL_DATA_HOME") or data / "nyxuri"),
+            state_home=Path(os.environ.get("NYXURI_SHELL_STATE_HOME") or state / "nyxuri"),
+            cache_home=Path(os.environ.get("NYXURI_SHELL_CACHE_HOME") or cache / "nyxuri"),
+            runtime_home=Path(os.environ.get("NYXURI_SHELL_RUNTIME_HOME") or runtime / "nyxuri"),
         )
 
 

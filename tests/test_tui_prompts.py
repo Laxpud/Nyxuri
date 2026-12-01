@@ -31,7 +31,7 @@ class TestMultibyteInput(unittest.TestCase):
         import pty
         import threading
         import time
-        from nyxuri import tui
+        from nyxuri.ui import tui
         for text in ("中", "é", "😀", "日"):
             master, slave = pty.openpty()
             saved = sys.stdin
@@ -73,7 +73,7 @@ class TestEndOfInputCancelsPrompts(unittest.TestCase):
         return calls
 
     def test_menu_run_returns_on_end_of_input(self):
-        from nyxuri import tui
+        from nyxuri.ui import tui
         calls = self._stub(tui)
         menu = tui.Menu("rollback_select_title", [tui.MenuItem(label="a"), tui.MenuItem(label="b")],
                         hint_key="rollback_select_hint", compact=True)
@@ -81,7 +81,7 @@ class TestEndOfInputCancelsPrompts(unittest.TestCase):
         self.assertEqual(calls["count"], 1)
 
     def test_checkbox_list_run_cancels_on_end_of_input(self):
-        from nyxuri import tui
+        from nyxuri.ui import tui
         calls = self._stub(tui)
         checklist = tui.CheckboxList("master_title", [
             tui.CheckboxEntry(key="k1", label="a"),
@@ -91,14 +91,14 @@ class TestEndOfInputCancelsPrompts(unittest.TestCase):
         self.assertEqual(calls["count"], 1)
 
     def test_raw_line_reader_cancels_on_end_of_input(self):
-        from nyxuri import tui
+        from nyxuri.ui import tui
         calls = self._stub(tui)
-        switcher = tui.PresetSwitcher.__new__(tui.PresetSwitcher)
-        self.assertIsNone(tui.PresetSwitcher._read_line_raw(switcher, "prompt: "))
+        switcher = tui.FormSwitcher.__new__(tui.FormSwitcher)
+        self.assertIsNone(tui.FormSwitcher._read_line_raw(switcher, "prompt: "))
         self.assertEqual(calls["count"], 1)
 
     def test_every_prompt_loop_matches_end_of_input(self):
-        source = (Path(__file__).resolve().parent.parent / "nyxuri" / "tui.py").read_text(encoding="utf-8")
+        source = (Path(__file__).resolve().parent.parent / "nyxuri" / "ui" / "tui.py").read_text(encoding="utf-8")
         for branch in (
             'elif key in ("ESC", "EXIT", "EOF"):',
             'elif key in ("0", "q", "Q", "ESC", "EXIT", "EOF"):',
@@ -110,7 +110,7 @@ class TestEndOfInputCancelsPrompts(unittest.TestCase):
 class TestMouseEventsDoNotBreakTextPrompts(unittest.TestCase):
     """read_key() yields MouseEvent rather than str inside a mouse-tracking screen.
 
-    _read_line_raw runs from PresetSwitcher.run(), which enables SGR mouse
+    _read_line_raw runs from FormSwitcher.run(), which enables SGR mouse
     tracking, so a click on the save-name prompt fed a MouseEvent into len(k).
     Every earlier branch compared with ``in``, which tolerates a non-string, so
     only the printable branch could raise, and it raised TypeError.
@@ -118,59 +118,24 @@ class TestMouseEventsDoNotBreakTextPrompts(unittest.TestCase):
 
     def _switcher(self, tui, keys):
         self.enterContext(patch.object(tui, "read_key", side_effect=list(keys)))
-        return tui.PresetSwitcher.__new__(tui.PresetSwitcher)
+        return tui.FormSwitcher.__new__(tui.FormSwitcher)
 
     def test_mouse_events_are_ignored_while_typing(self):
-        from nyxuri import tui
+        from nyxuri.ui import tui
         switcher = self._switcher(tui, ["a", tui.MouseEvent("PRESS", 10, 5), "b", "ENTER"])
-        self.assertEqual(tui.PresetSwitcher._read_line_raw(switcher, "name> "), "ab")
+        self.assertEqual(tui.FormSwitcher._read_line_raw(switcher, "name> "), "ab")
 
     def test_wheel_events_are_ignored_while_typing(self):
-        from nyxuri import tui
+        from nyxuri.ui import tui
         switcher = self._switcher(tui, [tui.MouseEvent("WHEEL_UP", 3, 3), "c", "ENTER"])
-        self.assertEqual(tui.PresetSwitcher._read_line_raw(switcher, "name> "), "c")
+        self.assertEqual(tui.FormSwitcher._read_line_raw(switcher, "name> "), "c")
 
     def test_mouse_event_before_escape_still_cancels(self):
-        from nyxuri import tui
+        from nyxuri.ui import tui
         switcher = self._switcher(tui, [tui.MouseEvent("PRESS", 1, 1), "ESC"])
-        self.assertIsNone(tui.PresetSwitcher._read_line_raw(switcher, "name> "))
+        self.assertIsNone(tui.FormSwitcher._read_line_raw(switcher, "name> "))
 
     def test_only_string_keys_reach_the_printable_branch(self):
-        source = (Path(__file__).resolve().parent.parent / "nyxuri" / "tui.py").read_text(encoding="utf-8")
+        source = (Path(__file__).resolve().parent.parent / "nyxuri" / "ui" / "tui.py").read_text(encoding="utf-8")
         self.assertIn("elif isinstance(k, str) and len(k) == 1 and k.isprintable():", source)
         self.assertNotIn("elif len(k) == 1 and k.isprintable():", source)
-
-
-class TestLifecycleConflictPrompt(unittest.TestCase):
-    """已批准的生命周期验收：冲突取消不进入事务，普通确认不等于覆盖。"""
-
-    def test_noninteractive_auto_yes_preserves_conflicts(self):
-        from nyxuri import tui
-        with TempEnv(), patch("sys.stdin.isatty", return_value=False), \
-             patch.dict(os.environ, {"NYXURI_AUTO_YES": "1"}):
-            result = _quiet(tui.choose_conflict_policy, ["fish"],
-                            conflicts={"fish": ["config.fish"]})
-        self.assertIs(result, False)
-
-    def test_scroll_then_eof_cancels_before_unit_transaction(self):
-        from nyxuri import tui
-        with TempEnv() as temp, patch("sys.stdin.isatty", return_value=True), \
-             patch.object(tui, "interactive_screen", side_effect=contextlib.nullcontext), \
-             patch.object(tui, "read_key", side_effect=["DOWN", "EOF"]), \
-             patch("nyxuri.kernel.transaction.plan_on", return_value=["fish"]), \
-             patch("nyxuri.kernel.transaction.plan_conflicts", return_value=[f"file-{i}" for i in range(100)]), \
-             patch("nyxuri.kernel.transaction.unit_on") as transact:
-            workshop = tui.UnitWorkshop()
-            _quiet(workshop._switch, "fish", True)
-            transact.assert_not_called()
-            self.assertFalse((temp.env.state_dir / "state.json").exists())
-            self.assertIsNotNone(workshop._report)
-
-    def test_orphan_enable_reports_without_leaving_workshop(self):
-        from nyxuri import tui
-        with TempEnv(), patch("nyxuri.kernel.transaction.plan_on", side_effect=KeyError("removed")), \
-             patch("nyxuri.kernel.transaction.unit_on") as transact:
-            workshop = tui.UnitWorkshop()
-            workshop._switch("removed", True)
-            self.assertIn("removed", " ".join(workshop._report))
-            transact.assert_not_called()

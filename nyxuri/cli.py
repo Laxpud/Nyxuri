@@ -5,35 +5,37 @@ import subprocess
 import sys
 from typing import List
 
-from nyxuri.core import (
+from nyxuri.system.env import (
     CLI_CMD,
     Colors,
     PENDING_UPGRADE_ENV,
     PENDING_UPGRADE_MENU_ENV,
     PROJECT_NAME,
-)
-from nyxuri.core import (
+    XDGLayoutError,
+    validate_xdg_layout,
     acquire_lock,
     check_path_occlusion,
     ensure_nyxuri_symlink,
     exec_cli,
     get_env,
     init_logger,
-    validate_xdg_layout,
-    XDGLayoutError,
 )
-
+from nyxuri.system.platform import resolve_requirements, supply_blocked
+from nyxuri.system.i18n import msg, text
 from nyxuri.deploy import test_deploy
-from nyxuri.desktop.presets import (
-    apply_preset,
-    delete_preset,
-    edit_preset,
-    list_presets,
-    save_preset,
+from nyxuri.deploy.forms import (
+    apply_form,
+    delete_form,
+    edit_form,
+    list_forms,
+    save_form,
 )
-from nyxuri.pkg.deps import ensure_aur_helper, run_dep_menu_loop, run_optional_apps_menu_loop
-from nyxuri.sysdoctor import generate_bug_report, run_doctor
-from nyxuri.kernel import ledger, registry, transaction
+from nyxuri.deploy import sources as lifecycle
+from nyxuri.system.pkg import run_dep_menu_loop
+from nyxuri.system.doctor import generate_bug_report, run_doctor
+from nyxuri.state import store
+from nyxuri.deploy import catalog, engine
+from nyxuri.deploy.manifest import living_path
 from nyxuri.state import (
     backup_configs,
     delete_backup,
@@ -41,12 +43,12 @@ from nyxuri.state import (
     rollback_configs,
     uninstall_nyxuri,
 )
-from nyxuri.core import msg
-from nyxuri.desktop import bridge
-from nyxuri.pkg.net import safe_git_checkout_ref, safe_git_pull
-from nyxuri.tui import press_any_key, prompt_confirm, select_language
-from nyxuri.installer.menus import deps_menu_loop, main_menu_loop
-from nyxuri.installer.workflows import (
+from nyxuri.system import ask, shell as bridge
+from nyxuri.system.net import safe_git_checkout_ref, safe_git_pull
+from nyxuri.system.ask import prompt_confirm
+from nyxuri.ui.tui import press_any_key, select_language
+from nyxuri.ui.menus import main_menu_loop
+from nyxuri.ui.workflows import (
     check_new_deps_post_update,
     install_configs_workflow,
     offer_overwrite_upgrade,
@@ -65,25 +67,25 @@ def exit_usage(usage: str) -> None:
     sys.exit(2)
 
 
-# --- KM3 core verbs (unit-model.md §5) ----------------------------------------
+# --- KM3 core verbs (plugin-model.md §5) ----------------------------------------
 #
 # Four canonical verbs — list / on / off / doctor — are the market-facing
-# surface; every switch flip routes through nyxuri.transaction, and this
+# surface; every switch flip routes through engine, and this
 # layer only adds disclosure, prose and exit codes. The legacy alias table
 # was executed at KM3.5: old names are plain unknown commands.
 
 
-def _package_installer(unit_id: str, missing: List[str]) -> bool:
-    """Thin alias: the shared transaction installer lives in deps (CLI and
+def _package_installer(plugin_id: str, missing: List[str]) -> bool:
+    """Thin alias: the shared package installer lives in pkg (CLI and
     TUI must inject the exact same package-manager behavior)."""
-    from nyxuri.pkg.deps import unit_package_installer
+    from nyxuri.system.pkg import plugin_package_installer
 
-    return unit_package_installer(unit_id, missing)
+    return plugin_package_installer(plugin_id, missing)
 
 
 def _report_steps(steps) -> int:
-    """Turn transaction Steps into bilingual prose; 0 only if every unit won."""
-    from nyxuri.tui import format_steps
+    """Turn execution Steps into bilingual prose; 0 only if every plugin won."""
+    from nyxuri.ui.tui import format_steps
 
     lines = format_steps(steps)
     for line in lines:
@@ -92,70 +94,55 @@ def _report_steps(steps) -> int:
 
 
 def _cmd_on(sub_args: List[str]) -> int:
-    """nyxuri on <unit> [--preset <name>] — disclose, then transact."""
-    usage = f"{CLI_CMD} on <unit> [--preset <name>] [--force]"
+    """nyxuri on <plugin> [--form <name>] — disclose, then apply."""
+    usage = f"{CLI_CMD} on <plugin> [--form <name>]"
     rest = list(sub_args)
-    unit = rest.pop(0) if rest and not rest[0].startswith("-") else ""
-    if not unit:
+    plugin = rest.pop(0) if rest and not rest[0].startswith("-") else ""
+    if not plugin:
         exit_usage(usage)
-    preset = None
-    force = False
+    form = None
     while rest:
         cur = rest.pop(0)
-        if cur == "--preset":
-            preset = rest.pop(0) if rest else ""
-            if not preset:
+        if cur == "--form":
+            form = rest.pop(0) if rest else ""
+            if not form:
                 exit_usage(usage)
-        elif cur == "--force":
-            force = True
         else:
             exit_usage(usage)
     try:
-        plan = transaction.plan_on(unit)
+        plan = engine.plan_on(plugin)
     except KeyError:
-        print(msg("cli_unknown_unit", unit), file=sys.stderr)
+        print(msg("cli_unknown_plugin", plugin), file=sys.stderr)
         return 2
-    from nyxuri.tui import choose_conflict_policy
-    decision = choose_conflict_policy(plan, presets={unit: preset} if preset else {}, force=force)
-    if decision is None:
-        print(msg("cli_aborted"))
-        return 1
-    enabled = {u for u, rec in ledger.all_units().items() if rec.get("state") == "enabled"}
-    incoming = [u for u in plan if u not in enabled or ledger.get_deployment(u).get("pending")]
+    enabled = {u for u, rec in store.all_plugins().items() if rec.get("state") == "enabled"}
+    incoming = [u for u in plan if u not in enabled]
     if incoming:
         print(msg("cli_plan_on", " → ".join(incoming)))
     need_install: List[str] = []
+    pkg_lines: List[str] = []
     for uid in incoming:
-        from nyxuri.pkg.requirements import resolve_requirements
-        manifest = registry.load_unit(uid)
-        requirements = resolve_requirements(manifest)
-        if not requirements.supported:
-            print(msg("pkg_unit_unsupported", uid, requirements.reason), file=sys.stderr)
-            return 1
-        missing = transaction.missing_packages(manifest)
-        manual = [name for name in missing if name in requirements.manual]
-        if manual:
-            print(msg("pkg_manual_missing", ", ".join(manual)), file=sys.stderr)
-            if requirements.reason:
-                print(msg("pkg_source_hint", uid, requirements.reason), file=sys.stderr)
-            return 1
+        missing = engine.missing_packages(catalog.load_plugin(uid))
         if missing:
             need_install.extend(missing)
-            print(msg("cli_plan_packages", uid, ", ".join(missing)))
-    if need_install and not prompt_confirm("cli_confirm_install", "y"):
+            line = msg("cli_plan_packages", uid, ", ".join(missing))
+            pkg_lines.append(line)
+            print(line)
+    if supply_blocked(need_install):
+        return 1
+    if need_install and not prompt_confirm("cli_confirm_install", "y", context=pkg_lines):
         print(msg("cli_aborted"), file=sys.stderr)
         return 1
     return _report_steps(
-        transaction.unit_on(unit, preset=preset, force=decision, install_packages=_package_installer)
+        engine.plugin_on(plugin, form=form, install_packages=_package_installer)
     )
 
 
 def _cmd_off(sub_args: List[str]) -> int:
-    """nyxuri off <unit> [--cascade] — guard, disclose, then transact."""
-    usage = f"{CLI_CMD} off <unit> [--cascade]"
+    """nyxuri off <plugin> [--cascade] — guard, disclose, then deactivate."""
+    usage = f"{CLI_CMD} off <plugin> [--cascade]"
     rest = list(sub_args)
-    unit = rest.pop(0) if rest and not rest[0].startswith("-") else ""
-    if not unit:
+    plugin = rest.pop(0) if rest and not rest[0].startswith("-") else ""
+    if not plugin:
         exit_usage(usage)
     cascade = False
     while rest:
@@ -165,21 +152,84 @@ def _cmd_off(sub_args: List[str]) -> int:
         else:
             exit_usage(usage)
     try:
-        plan = transaction.plan_off(unit)
+        plan = engine.plan_off(plugin)
     except KeyError:
-        print(msg("cli_unknown_unit", unit), file=sys.stderr)
+        print(msg("cli_unknown_plugin", plugin), file=sys.stderr)
         return 2
-    dependents = [u for u in plan if u != unit]
+    dependents = [u for u in plan if u != plugin]
     if dependents and not cascade:
-        print(msg("cli_off_blocked", unit, ", ".join(dependents)), file=sys.stderr)
+        print(msg("cli_off_blocked", plugin, ", ".join(dependents)), file=sys.stderr)
         return 1
     if dependents:
         print(msg("cli_plan_off_cascade", ", ".join(dependents)))
-    return _report_steps(transaction.unit_off(unit, cascade=cascade))
+    return _report_steps(engine.plugin_off(plugin, cascade=cascade))
+
+
+def _cmd_add(sub_args: List[str]) -> int:
+    """nyxuri add <git-url|local-dir> [--enable] — install a third-party plugin."""
+    usage = f"{CLI_CMD} add <git-url|local-dir> [--enable]"
+    rest = list(sub_args)
+    source = rest.pop(0) if rest and not rest[0].startswith("-") else ""
+    enable = False
+    while rest:
+        cur = rest.pop(0)
+        if cur == "--enable":
+            enable = True
+        else:
+            exit_usage(usage)
+    if not source:
+        exit_usage(usage)
+    try:
+        result = lifecycle.add(source)
+    except ValueError as exc:
+        print(msg("cli_add_refused", source, str(exc)), file=sys.stderr)
+        return 2
+    print(msg("cli_add_done", result["id"], result["dir"]))
+    if enable:
+        print(msg("cli_add_enabling", result["id"]))
+        return _cmd_on([result["id"]])
+    print(msg("cli_add_off_hint" if ask.owns_tty() else "tui_add_off_hint", result["id"]))
+    return 0
+
+
+def _cmd_remove(sub_args: List[str]) -> int:
+    """nyxuri remove <plugin> [-y] — uninstall a third-party plugin."""
+    usage = f"{CLI_CMD} remove <plugin> [-y]"
+    rest = list(sub_args)
+    plugin = rest.pop(0) if rest and not rest[0].startswith("-") else ""
+    yes = False
+    while rest:
+        cur = rest.pop(0)
+        if cur in ("-y", "--yes"):
+            yes = True
+        else:
+            exit_usage(usage)
+    if not plugin:
+        exit_usage(usage)
+    try:
+        lifecycle.require_third_party(plugin)
+    except KeyError:
+        print(msg("cli_unknown_plugin", plugin), file=sys.stderr)
+        return 2
+    except ValueError as exc:
+        print(msg("cli_remove_official", plugin, str(exc)), file=sys.stderr)
+        return 2
+    if not yes and sys.stdin.isatty():
+        if not prompt_confirm("cli_confirm_remove", "n", destructive=True, args=(plugin,)):
+            print(msg("cli_aborted"), file=sys.stderr)
+            return 1
+    result = lifecycle.remove(plugin)
+    if result.get("off_failed"):
+        print(msg("cli_remove_off_failed", plugin), file=sys.stderr)
+        return 1
+    print(msg("cli_remove_done", plugin))
+    if result.get("backup"):
+        print(msg("cli_remove_backup", result["backup"]))
+    return 0
 
 
 def _state_cell(state: str, width: int) -> str:
-    """Ledger state as a width-fixed colored cell."""
+    """Plugin state as a width-fixed colored cell."""
     if state == "enabled":
         text, color = state, Colors.BOLD_GREEN
     elif state == "disabled":
@@ -190,32 +240,38 @@ def _state_cell(state: str, width: int) -> str:
 
 
 def _cmd_list(sub_args: List[str]) -> int:
-    """nyxuri list [unit] — the whole blueprint, or one unit in detail."""
+    """nyxuri list [plugin] — the whole blueprint, or one plugin in detail."""
     if len(sub_args) > 1:
-        exit_usage(f"{CLI_CMD} list [unit]")
+        exit_usage(f"{CLI_CMD} list [plugin]")
     if sub_args:
-        return _show_unit_detail(sub_args[0])
-    recs = ledger.all_units()
-    ids = sorted(set(registry.unit_ids()) | set(recs))
+        return _show_plugin_detail(sub_args[0])
+    recs = store.all_plugins()
+    ids = sorted(set(catalog.plugin_ids()) | set(recs))
     if not ids:
         print(msg("cli_list_none"))
         return 0
     print(msg("cli_list_header"))
     for uid in ids:
         rec = recs.get(uid) or {}
-        print(f"  {uid:<24}{_state_cell(rec.get('state', ''), 12)}{rec.get('preset', '-')}")
+        print(f"  {uid:<24}{_state_cell(rec.get('state', ''), 12)}{rec.get('form', '-')}")
     return 0
 
 
-def _show_unit_detail(unit: str) -> int:
-    """One unit: manifest declarations joined with its ledger record."""
-    known = unit in registry.unit_ids()
-    if not known and unit not in ledger.all_units():
-        print(msg("cli_unknown_unit", unit), file=sys.stderr)
+def _show_plugin_detail(plugin: str) -> int:
+    """One plugin: manifest declarations joined with its state record."""
+    known = plugin in catalog.plugin_ids()
+    if not known and plugin not in store.all_plugins():
+        print(msg("cli_unknown_plugin", plugin), file=sys.stderr)
         return 2
-    print(f"{Colors.BOLD}{unit}{Colors.RESET}")
+    print(f"{Colors.BOLD}{plugin}{Colors.RESET}")
+    declaration = None
     if known:
-        m = registry.load_unit(unit)
+        try:
+            declaration = catalog.load_plugin(plugin)
+        except (KeyError, ValueError, OSError) as exc:
+            print(f"  {msg('cli_detail_manifest_unreadable', str(exc))}", file=sys.stderr)
+    if declaration is not None:
+        m = declaration
         if m.label:
             print(f"  {msg('cli_detail_label')}: {m.label}")
         if m.category:
@@ -223,32 +279,19 @@ def _show_unit_detail(unit: str) -> int:
         if m.runtime:
             print(f"  {msg('cli_detail_runtime')}")
         else:
-            from nyxuri.deploy.manifest import living_path
             print(f"  {msg('cli_detail_target')}: {living_path(m, get_env().config_dir)}")
         if m.dependencies:
             print(f"  {msg('cli_detail_dependencies')}: {', '.join(m.dependencies)}")
-        from nyxuri.pkg.requirements import resolve_requirements
-        requirements = resolve_requirements(m)
-        pkgs = (*requirements.packages_repo, *requirements.packages_aur,
-                *requirements.packages_flatpak)
+        pkgs = resolve_requirements(m).description()
         if pkgs:
             print(f"  {msg('cli_detail_packages')}: {', '.join(pkgs)}")
-        if requirements.manual:
-            print(f"  {msg('pkg_manual_label')}: {', '.join(requirements.manual)}")
-        if not requirements.supported:
-            print(f"  {msg('pkg_unsupported_label')}: {requirements.reason}")
-        elif requirements.reason:
-            print(msg("pkg_source_hint", unit, requirements.reason))
         if m.requires_root or m.system_paths:
             paths = f" ({', '.join(m.system_paths)})" if m.system_paths else ""
             print(f"  {msg('cli_detail_privilege')}: root{paths}")
-    rec = ledger.get_unit(unit)
+    rec = store.get_plugin(plugin)
     if rec:
         print(f"  {msg('cli_detail_state')}: {rec.get('state', '-')}")
-        print(f"  {msg('cli_detail_preset')}: {rec.get('preset', '-')}")
-        pending = ledger.get_deployment(unit).get("pending")
-        if pending:
-            print(f"  {msg('cli_detail_pending')}: {pending}")
+        print(f"  {msg('cli_detail_form')}: {rec.get('form', '-')}")
         if rec.get("vault"):
             print(f"  {msg('cli_detail_vault')}: {rec['vault']}")
         if rec.get("updated"):
@@ -256,54 +299,48 @@ def _show_unit_detail(unit: str) -> int:
     else:
         print(f"  {msg('cli_detail_never_switched')}")
     try:
-        audit = transaction.audit_units(unit)
+        audit = engine.audit_plugins(plugin)
     except KeyError:
         audit = {}
-    if audit.get(unit):
-        print(f"  {msg('cli_detail_audit')}: {audit[unit]}")
+    if audit.get(plugin):
+        print(f"  {msg('cli_detail_audit')}: {audit[plugin]}")
     return 0
 
 
 def _print_audit(report: dict) -> None:
-    """Three-state reconciliation table (Synced / Drifted / Ghost)."""
+    """Three-state status table (Synced / Drifted / Ghost)."""
     if not report:
         print(msg("cli_audit_clean"))
         return
     print(msg("cli_audit_header"))
     marks = {
-        transaction.STATE_SYNCED: (Colors.BOLD_GREEN, "[✓]"),
-        transaction.STATE_DRIFTED: (Colors.BOLD_YELLOW, "[!]"),
-        transaction.STATE_GHOST: (Colors.BOLD_RED, "[✗]"),
-        "Pending": (Colors.BOLD_YELLOW, "[!]"),
-        "Orphan": (Colors.BOLD_RED, "[!]"),
+        engine.STATE_SYNCED: (Colors.BOLD_GREEN, "[✓]"),
+        engine.STATE_DRIFTED: (Colors.BOLD_YELLOW, "[!]"),
+        engine.STATE_GHOST: (Colors.BOLD_RED, "[✗]"),
     }
     for uid in sorted(report):
         color, mark = marks.get(report[uid], (Colors.DIM, "[•]"))
         print(f"  {color}{mark}{Colors.RESET} {uid:<24}{report[uid]}")
     # The three states are verdicts with an action now (#139): drift is a
-    # protected user change, a ghost is an adoptable unit — say so.
-    if transaction.STATE_DRIFTED in report.values():
-        print(msg("cli_audit_drifted_hint"))
-    if transaction.STATE_GHOST in report.values():
-        print(msg("cli_audit_ghost_hint"))
-    if "Pending" in report.values():
-        print(msg("cli_audit_pending_hint"))
-    if "Orphan" in report.values():
-        print(msg("cli_audit_orphan_hint"))
+    # protected user change, a ghost is an adoptable plugin — say so.
+    if engine.STATE_DRIFTED in report.values():
+        print(msg("cli_audit_drifted_hint" if ask.owns_tty() else "tui_audit_drifted_hint"))
+    if engine.STATE_GHOST in report.values():
+        print(msg("cli_audit_ghost_hint" if ask.owns_tty() else "tui_audit_ghost_hint"))
 
 
 def _cmd_doctor(sub_args: List[str]) -> int:
-    """nyxuri doctor [unit] — audit first, system checkup as the annex."""
+    """nyxuri doctor [plugin] — status check first, system checkup as the annex."""
     if len(sub_args) > 1:
-        exit_usage(f"{CLI_CMD} doctor [unit]")
-    unit = sub_args[0] if sub_args else None
+        exit_usage(f"{CLI_CMD} doctor [plugin]")
+    plugin = sub_args[0] if sub_args else None
     try:
-        report = transaction.audit_units(unit)
+        report = engine.audit_plugins(plugin)
     except KeyError:
-        print(msg("cli_unknown_unit", unit), file=sys.stderr)
+        print(msg("cli_unknown_plugin", plugin), file=sys.stderr)
         return 2
     _print_audit(report)
-    if unit is None:
+    if plugin is None:
         run_doctor()
     return 0
 
@@ -331,10 +368,17 @@ def _cmd_snapshot(sub_args: List[str]) -> int:
 
 
 def _cmd_rollback(sub_args: List[str]) -> int:
-    if len(sub_args) > 1:
-        exit_usage(f"{CLI_CMD} rollback [index]")
-    target = sub_args[0] if sub_args else ""
-    return 0 if rollback_configs(target) else 1
+    usage = f"{CLI_CMD} rollback [index] [--keep-custom]"
+    keep_custom = False
+    target = ""
+    for arg in sub_args:
+        if arg == "--keep-custom":
+            keep_custom = True
+        elif not target and not arg.startswith("-"):
+            target = arg
+        else:
+            exit_usage(usage)
+    return 0 if rollback_configs(target, keep_custom=keep_custom) else 1
 
 
 def _cmd_uninstall(sub_args: List[str]) -> int:
@@ -347,16 +391,9 @@ def _cmd_uninstall(sub_args: List[str]) -> int:
 
 
 def _cmd_deps(sub_args: List[str]) -> int:
-    sub = sub_args[0].lower() if sub_args else ""
-    if len(sub_args) > 1 or sub not in ("", "core", "apps", "opt", "optional"):
-        exit_usage(f"{CLI_CMD} deps [core|apps]")
-    if sub == "core":
-        ok = run_dep_menu_loop()
-    elif sub in ("apps", "opt", "optional"):
-        ok = run_optional_apps_menu_loop()
-    else:
-        ok = deps_menu_loop()
-    return 0 if ok else 1
+    if sub_args and (len(sub_args) > 1 or sub_args[0].lower() != "core"):
+        exit_usage(f"{CLI_CMD} deps [core]")
+    return 0 if run_dep_menu_loop() else 1
 
 
 def _cmd_bug(sub_args: List[str]) -> int:
@@ -372,15 +409,13 @@ def _cmd_test(sub_args: List[str]) -> int:
     return 0 if test_deploy() else 1
 
 
-def _cmd_preset(sub_args: List[str]) -> int:
-    """nyxuri preset <app> [list|apply <name>|save <name>|edit <name>|delete <name>|parts|part <slot> <name>]"""
-    usage = f"{CLI_CMD} preset <app> [list|apply <name>|save <name>|edit <name>|delete <name>|parts|part <slot> <name>]"
-    force = "--force" in sub_args
-    if force:
-        sub_args = list(sub_args)
-        sub_args.remove("--force")
-        if len(sub_args) < 2 or sub_args[1] not in ("apply", "part"):
-            exit_usage(usage)
+def _cmd_use(sub_args: List[str]) -> int:
+    """nyxuri use <plugin> [list|<name>|save <name>|edit <name>|delete <name>|slots|slot <axis> <name>]
+
+    The form verb (R0-2): whole-config axis when the value names a variant,
+    slot axis via the explicit ``slot`` subaction.
+    """
+    usage = f"{CLI_CMD} use <plugin> [list|<name>|save <name>|edit <name>|delete <name>|slots|slot <axis> <name>]"
     if len(sub_args) < 2:
         exit_usage(usage)
     app = sub_args[0]
@@ -388,53 +423,61 @@ def _cmd_preset(sub_args: List[str]) -> int:
     name = sub_args[2] if len(sub_args) > 2 else ""
     if action == "list":
         if len(sub_args) > 2:
-            exit_usage(f"{CLI_CMD} preset {app} list")
-        list_presets(app)
+            exit_usage(f"{CLI_CMD} use {app} list")
+        list_forms(app)
         return 0
-    if action == "parts":
+    if action == "slots":
         if len(sub_args) > 2:
-            exit_usage(f"{CLI_CMD} preset {app} parts")
-        from nyxuri.deploy.preset import list_parts
-        from nyxuri.kernel.ledger import read_ledger
-        slots = list_parts(app)
+            exit_usage(f"{CLI_CMD} use {app} slots")
+        from nyxuri.deploy.forms import list_slots
+        from nyxuri.state.store import get_form_slots
+        slots = list_slots(app)
         if not slots:
-            print(f"[!] {app} 暂无可用零件插槽")
+            print(f"[!] {app} 暂无可用槽位轴")
             return 0
-        current_parts = read_ledger().get("parts", {})
-        print(f"\n── {app} 零件插槽 ──\n")
+        current_slots = get_form_slots(app)
+        print(f"\n── {app} 槽位轴 ──\n")
         for slot, info in slots.items():
-            curr = current_parts.get(f"{app}:{slot}", info.get("default", "default"))
+            curr = current_slots.get(slot, info.get("default", "default"))
             print(f"  [{slot}] 目标: {info.get('target', '')} (当前: {curr})")
             for var in info.get("variants", []):
                 mark = "*" if var == curr else " "
                 print(f"    {mark} {var}")
         print()
         return 0
-    if action == "part":
+    if action == "slot":
         if len(sub_args) != 4:
-            exit_usage(f"{CLI_CMD} preset {app} part <slot> <name>")
+            exit_usage(f"{CLI_CMD} use {app} slot <axis> <name>")
         slot = sub_args[2]
         part_name = sub_args[3]
-        from nyxuri.deploy.preset import apply_part
-        if apply_part(app, slot, part_name, force=force):
-            print(f"[✓] 已切换 {app} 零件 [{slot}]: {part_name}")
+        from nyxuri.deploy.forms import use_form
+        if use_form(app, slot, part_name):
+            print(f"[✓] 已切换 {app} 槽位 [{slot}]: {part_name}")
             return 0
         else:
-            print(f"[✗] 切换 {app} 零件 [{slot}]: {part_name} 失败")
+            print(f"[✗] 切换 {app} 槽位 [{slot}]: {part_name} 失败")
             return 1
-    if action in ("apply", "save", "edit", "delete"):
+    if action in ("save", "edit", "delete"):
         if not name or len(sub_args) > 3:
-            exit_usage(f"{CLI_CMD} preset {app} {action} <name>")
-        fn = {"apply": apply_preset, "save": save_preset, "edit": edit_preset, "delete": delete_preset}[action]
-        return 0 if (fn(app, name, force=force) if action == "apply" else fn(app, name)) else 1
-    exit_usage(usage)
+            exit_usage(f"{CLI_CMD} use {app} {action} <name>")
+        fn = {"save": save_form, "edit": edit_form, "delete": delete_form}[action]
+        return 0 if fn(app, name) else 1
+    # bare value = switch the whole-config axis
+    if len(sub_args) > 2 or not _is_safe_component_arg(action):
+        exit_usage(usage)
+    return 0 if apply_form(app, action) else 1
+
+
+def _is_safe_component_arg(value: str) -> bool:
+    """Reject option-shaped tokens before they reach the form engine."""
+    return not value.startswith("-")
 
 
 def _cmd_theme(sub_args: List[str]) -> int:
     sub = sub_args[0] if sub_args else "toggle"
     if len(sub_args) > 1 or sub not in ("toggle", "dark", "light", "sync", "status"):
         exit_usage(f"{CLI_CMD} theme [toggle|dark|light|sync|status]")
-    from nyxuri.desktop.theme import status, sync
+    from nyxuri.system.theme import status, sync
     if sub == "status":
         return status()
     return sync(sub)
@@ -448,9 +491,15 @@ _SHELL_EXPERIMENTAL_NOTE = (
 
 def _cmd_shell(sub_args: List[str]) -> int:
     sub = sub_args[0] if sub_args else "status"
-    usage = f"{CLI_CMD} shell [get|set <noctalia|nyxuri-shell> [bin_path]|switch [<noctalia|nyxuri-shell> [bin_path]]|status] [EXPERIMENTAL]"
-    from nyxuri.kernel.ledger import active_shell, nyxuri_shell_bin
-    from nyxuri.desktop.shell_switcher import normalize_shell_name, probe_running_shell, resolve_custom_bin, hot_switch_shell
+    usage = f"{CLI_CMD} shell [get|set <noctalia|nyxuri-shell> [bin_path]|switch [<noctalia|nyxuri-shell> [bin_path]]|restart|status] [EXPERIMENTAL]"
+    from nyxuri.state.store import active_shell, nyxuri_shell_bin
+    from nyxuri.system.shell import (normalize_shell_name, probe_running_shell, resolve_custom_bin,
+                                     hot_switch_shell, restart_shell)
+    tui_mode = not ask.owns_tty()
+    exp_note = text(
+        "[实验性] Nyxuri Shell 仍在积极开发中，界面与功能尚未定型，暂不建议作为主力日常使用。",
+        _SHELL_EXPERIMENTAL_NOTE,
+    ) if tui_mode else _SHELL_EXPERIMENTAL_NOTE
     if sub == "get":
         if len(sub_args) > 1:
             exit_usage(usage)
@@ -462,18 +511,43 @@ def _cmd_shell(sub_args: List[str]) -> int:
         current = active_shell()
         cbin = nyxuri_shell_bin()
         if current == "nyxuri-shell":
-            print(_SHELL_EXPERIMENTAL_NOTE)
+            print(exp_note)
         effective_bin = resolve_custom_bin(cbin)
         running_name, running_pid = probe_running_shell()
-        print(f"Active Shell: {current}")
-        print(f"Running Instance: {running_name}" + (f" (PID: {running_pid})" if running_pid else " (not running)"))
-        if current in ("nyxuri-shell", "custom") or cbin:
-            print(f"Nyxuri Shell Binary: {cbin or effective_bin or '<unset>'}")
-            if effective_bin and os.path.isfile(effective_bin) and os.access(effective_bin, os.X_OK):
-                print("Nyxuri Shell Status: Ready")
-            else:
-                print("Nyxuri Shell Status: Not executable (will fallback to Noctalia)")
+        if tui_mode:
+            print(text(f"当前外壳: {current}", f"Active Shell: {current}"))
+            run_desc = (f"PID {running_pid}" if running_pid else text("未运行", "not running"))
+            print(text(f"运行实例: {running_name} ({run_desc})", f"Running Instance: {running_name} ({run_desc})"))
+            if current in ("nyxuri-shell", "custom") or cbin:
+                print(text(f"Nyxuri Shell 程序: {cbin or effective_bin or '<未设置>'}",
+                           f"Nyxuri Shell Binary: {cbin or effective_bin or '<unset>'}"))
+                if effective_bin and os.path.isfile(effective_bin) and os.access(effective_bin, os.X_OK):
+                    print(text("Nyxuri Shell 状态: 就绪", "Nyxuri Shell Status: Ready"))
+                else:
+                    print(text("Nyxuri Shell 状态: 不可执行（将回退到 Noctalia）",
+                               "Nyxuri Shell Status: Not executable (will fallback to Noctalia)"))
+        else:
+            print(f"Active Shell: {current}")
+            print(f"Running Instance: {running_name}" + (f" (PID: {running_pid})" if running_pid else " (not running)"))
+            if current in ("nyxuri-shell", "custom") or cbin:
+                print(f"Nyxuri Shell Binary: {cbin or effective_bin or '<unset>'}")
+                if effective_bin and os.path.isfile(effective_bin) and os.access(effective_bin, os.X_OK):
+                    print("Nyxuri Shell Status: Ready")
+                else:
+                    print("Nyxuri Shell Status: Not executable (will fallback to Noctalia)")
         return 0
+    elif sub == "restart":
+        if len(sub_args) > 1:
+            exit_usage(usage)
+        running_name, _ = probe_running_shell()
+        if running_name == "nyxuri-shell":
+            print(exp_note)
+        success, message = restart_shell()
+        if success:
+            print(f"[✓] {message}")
+            return 0
+        print(f"[✗] {message}", file=sys.stderr)
+        return 1
     elif sub in ("set", "switch"):
         if sub == "switch" and len(sub_args) == 1:
             current = active_shell()
@@ -489,12 +563,15 @@ def _cmd_shell(sub_args: List[str]) -> int:
             bin_path = sub_args[2] if len(sub_args) > 2 else None
 
         if target == "nyxuri-shell":
-            print(_SHELL_EXPERIMENTAL_NOTE)
+            print(exp_note)
 
         success, message = hot_switch_shell(target, bin_path)
         if success:
-            action_verb = "switched" if sub == "switch" else "set"
-            print(f"Shell {action_verb} to: {target}" + (f" ({bin_path})" if bin_path else ""))
+            if tui_mode:
+                print(text(f"已切换外壳到: {target}", f"Shell set to: {target}") + (f" ({bin_path})" if bin_path else ""))
+            else:
+                action_verb = "switched" if sub == "switch" else "set"
+                print(f"Shell {action_verb} to: {target}" + (f" ({bin_path})" if bin_path else ""))
             print(f"[✓] {message}")
             return 0
         else:
@@ -504,8 +581,69 @@ def _cmd_shell(sub_args: List[str]) -> int:
         exit_usage(usage)
 
 
+def _cmd_update_plugin(sub_args: List[str]) -> int:
+    """nyxuri update <plugin> [-y] — third-party plugin update (参数分派)."""
+    usage = f"{CLI_CMD} update <plugin> [-y]"
+    rest = list(sub_args)
+    plugin = rest.pop(0) if rest and not rest[0].startswith("-") else ""
+    yes = False
+    while rest:
+        cur = rest.pop(0)
+        if cur in ("-y", "--yes"):
+            yes = True
+        else:
+            exit_usage(usage)
+    if not plugin:
+        exit_usage(usage)
+    try:
+        preview = lifecycle.update(plugin)
+    except KeyError:
+        print(msg("cli_unknown_plugin", plugin), file=sys.stderr)
+        return 2
+    except ValueError as exc:
+        print(msg("cli_update_refused", plugin, str(exc)), file=sys.stderr)
+        return 1
+    print(msg("cli_update_preview", plugin, preview["ref"]))
+    diff = preview.get("diff") or ""
+    if diff:
+        print(diff)
+    else:
+        print(msg("cli_update_no_diff"))
+        return 0
+    if not yes and sys.stdin.isatty():
+        ctx = [msg("cli_update_preview", plugin, preview["ref"]), *diff.splitlines()]
+        if not prompt_confirm("cli_confirm_update", "y", context=ctx):
+            print(msg("cli_aborted"), file=sys.stderr)
+            return 1
+    try:
+        applied = lifecycle.update_apply(plugin, preview)
+    except ValueError as exc:
+        print(msg("cli_update_refused", plugin, str(exc)), file=sys.stderr)
+        return 1
+    print(msg("cli_update_done", plugin))
+    if applied.get("redeployed"):
+        print(msg("cli_update_redeployed", plugin))
+    else:
+        print(msg("cli_update_disabled_hint" if ask.owns_tty() else "tui_update_disabled_hint", plugin))
+    return 0
+
+
 def _cmd_update(sub_args: List[str]) -> int:
-    usage = f"{CLI_CMD} update [--local] [--force|--deploy|--no-deploy] [--to <tag|commit>]"
+    # 参数分派（S1-0 裁决）: a positional token that names a REGISTERED
+    # plugin routes to the third-party lifecycle; anything else (bare
+    # flags, --to values, unknown tokens) keeps the engine self-update
+    # untouched. `update --to kitty` stays an engine checkout.
+    skip_next = False
+    for cur in sub_args:
+        if skip_next:
+            skip_next = False
+            continue
+        if cur == "--to":
+            skip_next = True
+            continue
+        if not cur.startswith("-") and catalog.plugin_dir(cur) is not None:
+            return _cmd_update_plugin(sub_args)
+    usage = f"{CLI_CMD} update [--deploy|--force|--no-deploy] [--local|--to <tag|commit>]"
     flag = ""
     to_ref = ""
     local = False
@@ -515,7 +653,7 @@ def _cmd_update(sub_args: List[str]) -> int:
             to_ref = next(it, "")
             if not to_ref or to_ref.startswith("-"):
                 exit_usage(usage)
-        elif cur == "--local":
+        elif cur == "--local" and not local:
             local = True
         elif cur in ("--force", "--deploy", "--no-deploy"):
             if flag:
@@ -526,7 +664,7 @@ def _cmd_update(sub_args: List[str]) -> int:
     if local:
         if to_ref or flag == "--no-deploy":
             exit_usage(usage)
-        return 0 if offer_overwrite_upgrade(flag) else 1
+        return 0 if offer_overwrite_upgrade(flag or "--deploy") else 1
     env = get_env()
     check_path_occlusion()
     if to_ref:
@@ -539,30 +677,27 @@ def _cmd_update(sub_args: List[str]) -> int:
             capture_output=True, text=True, check=False,
         )
         if head.returncode == 0 and head.stdout.strip():
-            from nyxuri.kernel.ledger import update_ledger
-            update_ledger(last_update_head=head.stdout.strip())
-        # KM5: the linear migrations module was liquidated — the ledger is the
+            from nyxuri.state.store import update_state
+            update_state(last_update_head=head.stdout.strip())
+        # KM5: the linear migrations module was liquidated — state.json is the
         # only truth and the nyxniri-era tombstones are years past their sweep.
         # Hand the deploy over to a fresh process so it runs on the updated
         # engine code instead of the modules loaded before the pull.
         if not exec_cli(env, **{PENDING_UPGRADE_ENV: flag}):
             return 1
-    if update_result is False:
+    if update_result is not True:
         print(msg("updating_failed"), file=sys.stderr)
-        return 1
-    if update_result is None:
-        print(msg("update_skipped_local_hint"), file=sys.stderr)
         return 1
     return 0
 
 
 def _cmd_clean(sub_args: List[str]) -> int:
-    from nyxuri.desktop.clean import main as clean
+    from nyxuri.system.clean import main as clean
     return clean(sub_args)
 
 
 def _cmd_pkg(sub_args: List[str]) -> int:
-    from nyxuri.pkg.fzf import main as packages
+    from nyxuri.system.pkg import main as packages
     return packages(sub_args)
 
 
@@ -574,39 +709,41 @@ def _cmd_help(sub_args: List[str]) -> int:
 
 
 COMMANDS = {
-    "on":        (_cmd_on,        f"{CLI_CMD} on <unit> [--preset <name>] [--force]"),
-    "enable":    (_cmd_on,        f"{CLI_CMD} on <unit> [--preset <name>] [--force]"),
-    "off":       (_cmd_off,       f"{CLI_CMD} off <unit> [--cascade]"),
-    "disable":   (_cmd_off,       f"{CLI_CMD} off <unit> [--cascade]"),
-    "list":      (_cmd_list,      f"{CLI_CMD} list [unit]"),
+    "on":        (_cmd_on,        f"{CLI_CMD} on <plugin> [--form <name>]"),
+    "enable":    (_cmd_on,        f"{CLI_CMD} on <plugin> [--form <name>]"),
+    "off":       (_cmd_off,       f"{CLI_CMD} off <plugin> [--cascade]"),
+    "disable":   (_cmd_off,       f"{CLI_CMD} off <plugin> [--cascade]"),
+    "use":       (_cmd_use,       f"{CLI_CMD} use <plugin> [list|<name>|save <name>|edit <name>|delete <name>|slots|slot <axis> <name>]"),
+    "add":       (_cmd_add,       f"{CLI_CMD} add <git-url|local-dir> [--enable]"),
+    "remove":    (_cmd_remove,    f"{CLI_CMD} remove <plugin> [-y]"),
+    "list":      (_cmd_list,      f"{CLI_CMD} list [plugin]"),
     "pkg":       (_cmd_pkg,       f"{CLI_CMD} pkg <install|upgrade|remove|search|info|installed>"),
     "clean":     (_cmd_clean,     f"{CLI_CMD} clean [-n] [--only <tasks>]"),
     "install":   (_cmd_install,   f"{CLI_CMD} install [full|config]"),
     "snapshot":  (_cmd_snapshot,  f"{CLI_CMD} snapshot [note|list|delete [index]]"),
-    "rollback":  (_cmd_rollback,  f"{CLI_CMD} rollback [index]"),
+    "rollback":  (_cmd_rollback,  f"{CLI_CMD} rollback [index] [--keep-custom]"),
     "uninstall": (_cmd_uninstall, f"{CLI_CMD} uninstall [--all|standard|restore|purge]"),
-    "doctor":    (_cmd_doctor,    f"{CLI_CMD} doctor [unit]"),
-    "deps":      (_cmd_deps,      f"{CLI_CMD} deps [core|apps]"),
+    "doctor":    (_cmd_doctor,    f"{CLI_CMD} doctor [plugin]"),
+    "deps":      (_cmd_deps,      f"{CLI_CMD} deps [core]"),
     "bug":       (_cmd_bug,       f"{CLI_CMD} bug"),
     "test":      (_cmd_test,      f"{CLI_CMD} test"),
-    "preset":    (_cmd_preset,    f"{CLI_CMD} preset <app> [list|apply <name>|save <name>|edit <name>|delete <name>|parts|part <slot> <name>]"),
     "theme":     (_cmd_theme,     f"{CLI_CMD} theme [toggle|dark|light|sync|status]"),
-    "shell":     (_cmd_shell,     f"{CLI_CMD} shell [get|set <noctalia|nyxuri-shell> [bin_path]|switch [<noctalia|nyxuri-shell> [bin_path]]|status] [EXPERIMENTAL]"),
-    "update":    (_cmd_update,    f"{CLI_CMD} update [--local] [--force|--deploy|--no-deploy] [--to <tag|commit>]"),
+    "shell":     (_cmd_shell,     f"{CLI_CMD} shell [get|set <noctalia|nyxuri-shell> [bin_path]|switch [<noctalia|nyxuri-shell> [bin_path]]|restart|status] [EXPERIMENTAL]"),
+    "update":    (_cmd_update,    f"{CLI_CMD} update [<plugin> [-y] | --deploy|--force|--no-deploy] [--local|--to <tag|commit>]"),
     "help":      (_cmd_help,      f"{CLI_CMD} help"),
 }
 
 
 def main() -> None:
     """Main CLI entrypoint."""
-    # 即使 Environment 已缓存，也检查本次进程环境；拒绝必须早于锁、日志与迁移。
+    if os.geteuid() == 0 or os.getuid() == 0:
+        print(msg("err_root_denied"), file=sys.stderr)
+        sys.exit(1)
+
     try:
         validate_xdg_layout()
     except XDGLayoutError as exc:
         print(str(exc), file=sys.stderr)
-        sys.exit(1)
-    if os.geteuid() == 0 or os.getuid() == 0:
-        print(msg("err_root_denied"), file=sys.stderr)
         sys.exit(1)
 
     # These tools own no deployment state; fzf probes and clean previews stay read-only.
@@ -614,12 +751,23 @@ def main() -> None:
     if args and args[0] in ("pkg", "clean"):
         sys.exit(COMMANDS[args[0]][0](args[1:]))
 
+    try:
+        store.read_state()
+    except store.StateError as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(1)
     acquire_lock()
     init_logger()
     get_env()
-    # The event delivery is the outer layer's job (unit-model.md §6): wire
+    try:
+        from nyxuri.deploy.atomic import recover_interrupted_swaps
+
+        recover_interrupted_swaps()
+    except Exception:
+        pass
+    # The event delivery is the outer layer's job (plugin-model.md §6): wire
     # the Shell bridge once so every verb (CLI, TUI, installer menus) that
-    # lands a unit transaction notifies the running shell over its own IPC.
+    # lands a plugin update notifies the running shell over its own IPC.
     bridge.wire()
     ensure_nyxuri_symlink()
 
@@ -644,6 +792,8 @@ def main() -> None:
 
     if pending_flag is not None:
         deploy_ok = offer_overwrite_upgrade(pending_flag)
+        if deploy_ok and pending_flag != "--no-deploy":
+            check_new_deps_post_update()
         print(msg("updating_done" if deploy_ok else "updating_failed"))
         if not sys.stdin.isatty():
             sys.exit(0 if deploy_ok else 1)

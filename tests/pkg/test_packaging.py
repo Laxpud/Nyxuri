@@ -4,8 +4,8 @@ The AUR package is a toolbox, not a desktop:
 
   depends    = ENGINE_DEPENDS only ('python') — pacman must not force a
                desktop onto the user
-  optdepends = every unit's manifest packages (deployable + optional,
-               labeled by unit) ∪ CORE_DEPS ∪ AUR_DEPS ∪ ENGINE_OPTDEPENDS
+  optdepends = every plugin's manifest packages (deployable + optional,
+               labeled by plugin) ∪ CORE_DEPS ∪ AUR_DEPS ∪ ENGINE_OPTDEPENDS
   catalog.toml never reaches the PKGBUILD — it only feeds the
   `nyxuri deps apps` menu of recommended install shortcuts.
 """
@@ -20,7 +20,6 @@ import os
 import re
 import subprocess
 import tempfile
-from unittest.mock import patch
 
 
 _GENDEPS = Path(__file__).resolve().parents[2] / "packaging" / "gen-deps.py"
@@ -34,7 +33,7 @@ def _load_gendeps():
 
 
 class TestGenDeps(unittest.TestCase):
-    """T1 policy: depends=engine-only; optdepends=units ∪ session ∪ engine bases."""
+    """T1 policy: depends=engine-only; optdepends=plugins ∪ session ∪ engine bases."""
 
     def setUp(self):
         self._ctx = TempEnv()
@@ -49,13 +48,13 @@ class TestGenDeps(unittest.TestCase):
 
     def test_depends_is_engine_runtime_only(self):
         # The whole tree is pure Python + QML + scripts: pacman installs the
-        # toolbox, the desktop is assembled later via `nyxuri on <unit>`.
+        # toolbox, the desktop is assembled later via `nyxuri on <plugin>`.
         self.assertEqual(self.depends, ["python"])
 
     def test_unit_packages_land_in_optdepends_labeled_by_unit(self):
-        # Deployable units' packages (kitty/niri/fish/...), companion libs
+        # Deployable plugins' packages (kitty/niri/fish/...), companion libs
         # (noctalia's python-gobject/gtk-layer-shell/wl-clipboard) and the
-        # portal unit all surface as optdepends with their unit label.
+        # portal plugin all surface as optdepends with their plugin label.
         for pkg in ("kitty", "niri", "fish", "fastfetch", "noctalia",
                     "python-gobject", "gtk-layer-shell", "wl-clipboard",
                     "xdg-desktop-portal", "starship"):
@@ -65,6 +64,12 @@ class TestGenDeps(unittest.TestCase):
         self.assertEqual(labels["python-gobject"], "noctalia")
         self.assertEqual(labels["python-cairo"], "noctalia")
         self.assertEqual(labels["xdg-desktop-portal"], "XDG Portals")
+
+    def test_native_platform_overrides_never_enter_arch_package_metadata(self):
+        self.assertTrue({"python3-gi-cairo", "ffmpeg-free", "adw-gtk3-theme", "librime-tools",
+                         "rime-ice", "Material Symbols Rounded"}.isdisjoint(self.opt_names))
+        self.assertIn("adw-gtk-theme", self.opt_names)
+        self.assertIn("rime-ice-git", self.opt_names)
 
     def test_session_toolchain_lands_in_optdepends(self):
         # CORE_DEPS/AUR_DEPS are the session toolchain — optdepends, never hard.
@@ -81,12 +86,11 @@ class TestGenDeps(unittest.TestCase):
         # 31 shell QML files import Qt5Compat.GraphicalEffects and quickshell
         # does not depend on qt6-5compat — the chroot build's namcap found it.
         self.assertIn("qt6-5compat", self.opt_names)
-        # key-cli is a deliberate known gap (Clavis upstream backend, planned
-        # to be brought in-repo): it must NOT silently appear here.
+        # key-cli is external and deprecated: it must NOT appear here.
         self.assertNotIn("key-cli", self.opt_names)
 
     def test_optional_unit_packages_stay_optdepends(self):
-        # Optional units (zed/fcitx5-rime/greeter/mango) are optdepends —
+        # Optional plugins (zed/fcitx5-rime/greeter/mango) are optdepends —
         # nothing they declare may re-enter hard depends.
         for pkg in ("zed", "rime-ice-git", "greetd", "noctalia-greeter", "mangowm"):
             self.assertNotIn(pkg, self.depends)
@@ -113,24 +117,11 @@ class TestGenDeps(unittest.TestCase):
             self.assertNotIn(leaked, self.opt_names, leaked)
 
     def test_optdepends_is_deduplicated_and_labeled(self):
-        # Several units may declare the same package (e.g. CORE_DEPS ∩ unit
+        # Several plugins may declare the same package (e.g. CORE_DEPS ∩ plugin
         # manifests) — first claim wins, no duplicates may survive.
         self.assertEqual(len(self.opt_names), len(set(self.opt_names)))
         for pkg, label in self.optdepends:
             self.assertTrue(label, f"optdepends entry {pkg} needs a label")
-
-    def test_ubuntu_runtime_selection_does_not_rewrite_aur_package_metadata(self):
-        # AUR metadata is generated from source declarations, regardless of
-        # the host where the generator happens to run.
-        with patch("nyxuri.pkg.platform.current_platform", return_value="ubuntu"):
-            depends, optdepends = self.gendeps.compute_depends(self.repo_root)
-        names = {name for name, _ in optdepends}
-        self.assertEqual(depends, ["python"])
-        self.assertIn("python-gobject", names)
-        self.assertIn("rime-ice-git", names)
-        self.assertNotIn("python3-gi", names)
-        self.assertNotIn("python3-gi-cairo", names)
-        self.assertNotIn("qml6-module-qtquick-controls", names)
 
     def test_render_and_update_roundtrip(self):
         rendered = self.gendeps._render(self.depends, self.optdepends)

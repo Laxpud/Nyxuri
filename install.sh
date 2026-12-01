@@ -21,8 +21,7 @@ say() { if _lang_is_zh; then printf '%s' "$1"; else printf '%s' "${2:-$1}"; fi; 
 CACHE_DIR="$HOME/.cache/nyxuri"
 BOOTSTRAP_URL="https://raw.githubusercontent.com/ech678/Nyxuri/main/install.sh"
 
-# 尚未获取引擎源码时也必须拒绝不支持的 XDG 布局；校验在 main 中、缓存写入前执行。
-# 这里只使用 Python 标准库，语义与 core.validate_xdg_layout 保持一致。
+# Reject split layouts before the repository or its validator is available.
 validate_bootstrap_xdg_layout() {
     python3 -I -c '
 import os
@@ -114,17 +113,16 @@ engine_is_complete() {
     # Sentinels: launcher + engine top files + one file per package + blueprint probes.
     [ -f "$target_dir/nyxuri/launcher.sh" ] || return 1
     [ -f "$target_dir/nyxuri/translations.toml" ] || return 1
-    for module in cli core sysdoctor tui; do
-        [ -f "$target_dir/nyxuri/$module.py" ] || return 1
-    done
-    for sentinel in kernel/transaction deploy/atomic pkg/deps state/backup desktop/theme installer/menus; do
+    [ -f "$target_dir/nyxuri/cli.py" ] || return 1
+    for sentinel in deploy/atomic state/backup system/theme ui/tui; do
         [ -f "$target_dir/nyxuri/$sentinel.py" ] || return 1
     done
-    [ -f "$target_dir/catalog.toml" ] || return 1
-    # 蓝图探测: fish 主配置 + 壁纸 merge hook
-    [ -d "$target_dir/units" ] \
-        && [ -f "$target_dir/units/fish/config.fish" ] \
-        && [ -f "$target_dir/units/wallpapers/hooks/install-pack" ]
+    # 蓝图探测: fish 主配置 + 壁纸 merge hook + 一个 packages-only 插件声明
+    # （R0-2: catalog.toml 并轨，供给声明住 plugins/<name>/manifest.toml）
+    [ -d "$target_dir/plugins" ] \
+        && [ -f "$target_dir/plugins/fish/config.fish" ] \
+        && [ -f "$target_dir/plugins/wallpapers/hooks/install-pack" ] \
+        && [ -f "$target_dir/plugins/theme/manifest.toml" ]
 }
 
 legacy_tree_detected() {
@@ -216,12 +214,11 @@ main() {
         exit 1
     fi
 
-    # 布局门禁先于源码 chmod、缓存拉取和迁移；校验失败不尝试修改环境继续安装。
     validate_bootstrap_xdg_layout || exit 1
 
     # 5. Local repository execution
     if [ -n "$script_dir" ] \
-        && { [ -d "$script_dir/nyxuri" ] || [ -d "$script_dir/units" ]; }; then
+        && { [ -d "$script_dir/nyxuri" ] || [ -d "$script_dir/plugins" ]; }; then
         if ! engine_is_complete "$script_dir"; then
             printf '%s[✗] %s: %s%s\n' "$RED" "$(say "Nyxuri 源码不完整" "Nyxuri source is incomplete")" "$script_dir" "$OFF" >&2
             printf '    %s\n' "$(say "请恢复或重新克隆仓库后再运行 ./install.sh。" "Restore or clone the repository again, then rerun ./install.sh.")" >&2

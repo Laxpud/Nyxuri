@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Run the pinned installer in a disposable home, never in the user's fish session."""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from nyxuri.system.net import fetch_raw_with_fallback
+from fisher_files import DIRECTORIES, allowed, digest, fish_paths, read_receipt, save_receipt
+
+BOOTSTRAP_COMMIT = "791da644d33d392216f6b1a9b5fc1e470db6d7f2"
+BOOTSTRAP_SHA256 = "0fb6c81ae3003e95b5671766fa6c25c3597066e29965b7772f6c1b007387356d"
+PLUGINS = (
+    f"jorgebucaran/fisher@{BOOTSTRAP_COMMIT}",
+    "jorgebucaran/autopair.fish@4d1752ff5b39819ab58d7337c69220342e9de0e2",
+    "PatrickF1/fzf.fish@6a6136998879dcc1f29a405dfdd6b92c5f229c39",
+)
+
+
+def install(payload, dest, marker):
+    owned = read_receipt(marker)
+    pending = []
+    for folder in sorted(DIRECTORIES):
+        directory = payload / folder
+        if directory.is_symlink():
+            raise ValueError(f"Unexpected Fisher symlink: {directory}")
+        for src in directory.rglob("*"):
+            rel = src.relative_to(payload).as_posix()
+            target = dest / rel
+            if not src.is_symlink() and src.is_dir():
+                continue
+            if src.is_symlink() or not src.is_file() or not allowed(dest, rel):
+                raise ValueError(f"Unsafe Fisher path: {rel}")
+            if target.exists():
+                if not target.is_file():
+                    raise ValueError(f"Not a regular file: {target}")
+                old = digest(target)
+                if old == digest(src):
+                    continue  # Equal user files are not a grant of ownership.
+                if old != owned.get(rel):
+                    raise ValueError(f"Keeping personal Fisher file: {target}")
+            pending.append((rel, src, target))
+    if not (payload / "functions/fisher.fish").is_file():
+        raise ValueError("Incomplete Fisher payload")
+    for rel, src, target in pending:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if rel in owned and target.exists():
+            with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as temp:
+                temp.write(src.read_bytes())
+            os.replace(temp.name, target)
+        else:
+            with target.open("xb") as output:
+                output.write(src.read_bytes())
+        owned[rel] = digest(src)
+        save_receipt(marker, owned)
+
+
+def main():
+    if not shutil.which("fish"):
+        print("[!] fish is not installed")
+        return 1
+    with tempfile.TemporaryDirectory(prefix="nyxuri-fisher-") as temporary:
+        root = Path(temporary)
+        bootstrap, payload = root / "bootstrap.fish", root / "payload"
+        payload.mkdir()
+        if not fetch_raw_with_fallback("jorgebucaran/fisher", BOOTSTRAP_COMMIT, "functions/fisher.fish",
+                                       bootstrap, BOOTSTRAP_SHA256):
+            print("[!] Fisher bootstrap download failed")
+            return 1
+        env = dict(os.environ, HOME=temporary, XDG_CONFIG_HOME=str(root / "config"),
+                   XDG_DATA_HOME=str(root / "data"), XDG_STATE_HOME=str(root / "state"),
+                   XDG_CACHE_HOME=str(root / "cache"), XDG_RUNTIME_DIR=str(root / "run"))
+        (root / "run").mkdir(mode=0o700)
+        try:
+            subprocess.run(["fish", "--no-config", "-c",
+                            "set --global fisher_path $argv[2]; source -- $argv[1]; fisher install $argv[3..-1]",
+                            "--", str(bootstrap), str(payload), *PLUGINS],
+                           cwd=root, env=env, timeout=60, check=True)
+            install(payload, *fish_paths())
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            print(f"[!] Fisher setup failed: {exc}", file=sys.stderr)
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

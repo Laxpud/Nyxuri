@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Withdraw unchanged seed files; schema history, dictionaries and builds belong to Rime."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fcitx_assets import ASSETS, THEME, digest, paths, receipt, save
+
+
+def main():
+    data, marker = paths()
+    try:
+        owned = receipt(marker)
+        if not owned:
+            return 0
+        for rel in ASSETS:
+            path = data / rel
+            if str(rel) in owned and path == path.resolve() and path.is_file() and digest(path) == owned[str(rel)]:
+                path.unlink()
+        for directory in (data / THEME / "templates", data / THEME):
+            if directory == directory.resolve():
+                try:
+                    directory.rmdir()
+                except OSError:
+                    pass  # Other skin files or personal overrides still live here.
+        save(marker, {})
+    except (ValueError, OSError) as exc:
+        print(f"[!] Fcitx cleanup failed: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

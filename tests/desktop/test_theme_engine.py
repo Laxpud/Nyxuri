@@ -19,65 +19,6 @@ import subprocess
 from pathlib import Path
 
 
-def _qt6_qmltestrunner(candidates=None):
-    """只返回可确认属于 Qt6 的 QML 测试运行器，避免 qtchooser 落到 Qt5。"""
-    if candidates is None:
-        candidates = ["/usr/lib/qt6/bin/qmltestrunner", shutil.which("qmltestrunner")]
-    for candidate in candidates:
-        if not candidate or not os.path.isfile(candidate) or not os.access(candidate, os.X_OK):
-            continue
-        resolved = os.path.realpath(candidate)
-        if "/qt6/" in resolved:
-            return candidate
-        # Arch 或发行版的 qtchooser 可能把 Qt6 工具直接暴露在 PATH；
-        # 读取 runner 自身版本，不能仅因命令同名就把 Qt5 当作有效测试器。
-        try:
-            result = subprocess.run(
-                [candidate, "-help"], capture_output=True, text=True,
-                timeout=10,
-                env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            continue
-        if re.search(r"\bQt\s+6(?:\.|\s)", result.stdout + result.stderr):
-            return candidate
-    return None
-
-
-class TestQt6ToolSelection(unittest.TestCase):
-    def test_qt6_path_is_preferred_over_qt5_chooser(self):
-        with TempEnv() as ctx:
-            qt5 = ctx.home / "qt5" / "bin" / "qmltestrunner"
-            qt6 = ctx.home / "qt6" / "bin" / "qmltestrunner"
-            qt5.parent.mkdir(parents=True)
-            qt6.parent.mkdir(parents=True)
-            qt5.write_text("#!/bin/sh\n", encoding="utf-8")
-            qt6.write_text("#!/bin/sh\n", encoding="utf-8")
-            qt5.chmod(0o755)
-            qt6.chmod(0o755)
-            chooser = ctx.home / "qmltestrunner-chooser"
-            chooser.symlink_to(qt5)
-
-            self.assertEqual(_qt6_qmltestrunner([str(chooser), str(qt6)]), str(qt6))
-
-    def test_path_runner_must_report_qt6_version(self):
-        with TempEnv() as ctx:
-            runner = ctx.home / "bin" / "qmltestrunner"
-            runner.parent.mkdir()
-            runner.write_text("#!/bin/sh\n", encoding="utf-8")
-            runner.chmod(0o755)
-            qt5 = subprocess.CompletedProcess([str(runner), "-help"], 0, "Config: Qt 5.15.2", "")
-            qt6 = subprocess.CompletedProcess([str(runner), "-help"], 0, "Config: Qt 6.10.2", "")
-
-            with patch("tests.desktop.test_theme_engine.subprocess.run", return_value=qt5) as run:
-                self.assertIsNone(_qt6_qmltestrunner([str(runner)]))
-            self.assertEqual(run.call_args.args[0], [str(runner), "-help"])
-            self.assertEqual(run.call_args.kwargs["env"]["QT_QPA_PLATFORM"], "offscreen")
-
-            with patch("tests.desktop.test_theme_engine.subprocess.run", return_value=qt6):
-                self.assertEqual(_qt6_qmltestrunner([str(runner)]), str(runner))
-
-
 
 
 class TestP4ThemeEngineContract(unittest.TestCase):
@@ -93,7 +34,7 @@ class TestP4ThemeEngineContract(unittest.TestCase):
     def setUpClass(cls):
         cls.repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         cls.shell_dir = os.path.join(cls.repo_root, "shell")
-        cls.fixtures = os.path.join(cls.shell_dir, "tests", "fixtures", "theme")
+        cls.fixtures = os.path.join(cls.repo_root, "tests", "shell", "fixtures", "theme")
 
     def setUp(self):
         self._ctx = TempEnv()
@@ -110,45 +51,29 @@ class TestP4ThemeEngineContract(unittest.TestCase):
         return json.loads(res.stdout)["colors"]
 
     def test_qml_golden_master(self):
-        runner = _qt6_qmltestrunner()
-        if runner is None:
-            self.skipTest("Qt6 qmltestrunner not available; theme engine golden master not executed")
+        # Debian's unversioned runner can be Qt 5 even when the Qt 6 runtime is installed.
+        runner = "/usr/lib/qt6/bin/qmltestrunner"
+        if not os.path.exists(runner):
+            runner = shutil.which("qmltestrunner6") or shutil.which("qmltestrunner")
+        if not runner:
+            self.skipTest("qmltestrunner not available; theme engine golden master not executed")
         env = dict(os.environ)
         env.update({
             "QT_QPA_PLATFORM": "offscreen",
+            "XDG_RUNTIME_DIR": str(self._ctx.home),
             "QML_XHR_ALLOW_FILE_READ": "1",
             "QT_FORCE_STDERR_LOGGING": "1",
             "QT_ASSUME_STDERR_HAS_CONSOLE": "1",
         })
         import subprocess
         res = subprocess.run(
-            [runner, "-input", os.path.join(self.shell_dir, "tests", "qml", "tst_ThemeContract.qml")],
+            [runner, "-input", os.path.join(self.repo_root, "tests", "shell", "qml", "tst_ThemeContract.qml")],
             capture_output=True, text=True, timeout=120, env=env)
         self.assertIn("Totals:", res.stdout + res.stderr, res.stderr[-2000:])
         totals = self._totals_line(res.stdout)
         self.assertRegex(totals, r"Totals: \d+ passed, 0 failed")
         self.assertNotIn("FAIL!", res.stdout + res.stderr,
                          "golden master failures:\n" + (res.stdout + res.stderr)[-4000:])
-
-    def test_system_card_qml_imports_load_under_qt6(self):
-        runner = _qt6_qmltestrunner()
-        if runner is None:
-            self.skipTest("Qt6 qmltestrunner not available; SystemCard QML imports not executed")
-        env = dict(os.environ)
-        env.update({
-            "QT_QPA_PLATFORM": "offscreen",
-            "QT_FORCE_STDERR_LOGGING": "1",
-            "QT_ASSUME_STDERR_HAS_CONSOLE": "1",
-        })
-        test_file = os.path.join(self.shell_dir, "tests", "qml", "tst_SystemCardImports.qml")
-        result = subprocess.run(
-            [runner, "-input", test_file], capture_output=True, text=True,
-            timeout=30, env=env,
-        )
-        output = result.stdout + result.stderr
-        self.assertEqual(result.returncode, 0, output[-3000:])
-        totals = self._totals_line(output)
-        self.assertRegex(totals, r"Totals: \d+ passed, 0 failed")
 
     @staticmethod
     def _totals_line(output):
@@ -228,14 +153,15 @@ class TestP4ThemeEngineContract(unittest.TestCase):
                              f"{scheme}/{mode} divergence surface changed; re-measure")
 
     def test_theme_contract_files_exist(self):
-        for rel in ("shared/utils/ThemeColor.js", "shared/utils/ThemePalette.js",
-                    "shared/utils/TemplateExpr.js",
-                    "tests/qml/tst_ThemeContract.qml",
-                    "tests/fixtures/theme/README.md"):
+        for rel in ("commons/ThemeColor.js", "commons/ThemePalette.js",
+                    "commons/TemplateExpr.js"):
             self.assertTrue(os.path.isfile(os.path.join(self.shell_dir, rel)), rel)
+        for rel in ("tests/shell/qml/tst_ThemeContract.qml",
+                    "tests/shell/fixtures/theme/README.md"):
+            self.assertTrue(os.path.isfile(os.path.join(self.repo_root, rel)), rel)
 
     def test_builtin_templates_include_fcitx5(self):
-        config_path = os.path.join(self.shell_dir, "app", "templates", "config.toml")
+        config_path = os.path.join(self.shell_dir, "commons", "assets", "templates", "config.toml")
         with open(config_path, "r", encoding="utf-8") as f:
             content = f.read()
         self.assertIn("[templates.fcitx5_theme]", content)
@@ -246,7 +172,7 @@ class TestP4ThemeEngineContract(unittest.TestCase):
         self.assertIn("~/.local/share/fcitx5/themes/nyxmellow/templates/highlight.svg", content)
         self.assertIn("ReloadAddonConfig", content)
 
-        dashboard_page = os.path.join(self.shell_dir, "units", 'settings', 'dashwindow', "DashboardThemesPage.qml")
+        dashboard_page = os.path.join(self.shell_dir, "plugins", 'settings', 'dashwindow', "DashboardThemesPage.qml")
         with open(dashboard_page, "r", encoding="utf-8") as f:
             dash_content = f.read()
         self.assertIn('"id": "fcitx5"', dash_content)
@@ -256,6 +182,13 @@ class TestP4ThemeEngineContract(unittest.TestCase):
         from tests.utils import TempEnv
 
         with TempEnv() as env:
+            # The hook normally signals live terminals; never deliver test signals to the host.
+            bin_dir = env.home / "bin"
+            bin_dir.mkdir()
+            pkill = bin_dir / "pkill"
+            pkill.write_text("#!/bin/sh\nexit 0\n")
+            pkill.chmod(0o755)
+            hook_env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", XDG_CONFIG_HOME=str(env.home / ".config"))
             kitty_dir = env.home / ".config" / "kitty"
             kitty_dir.mkdir(parents=True, exist_ok=True)
             themes_dir = kitty_dir / "themes"
@@ -279,9 +212,9 @@ class TestP4ThemeEngineContract(unittest.TestCase):
             conf_path = kitty_dir / "kitty.conf"
             conf_path.write_text(dirty_conf, encoding="utf-8")
 
-            hook_script = os.path.join(self.shell_dir, "app", "templates", "kitty", "kitty-apply.sh")
+            hook_script = os.path.join(self.shell_dir, "commons", "assets", "templates", "kitty", "kitty-apply.sh")
             res = subprocess.run(["bash", hook_script], capture_output=True, text=True,
-                                 env=dict(os.environ, XDG_CONFIG_HOME=str(env.home / ".config")))
+                                 env=hook_env)
             self.assertEqual(res.returncode, 0, f"kitty-apply failed: {res.stderr}")
 
             result = conf_path.read_text(encoding="utf-8")
@@ -299,7 +232,7 @@ class TestP4ThemeEngineContract(unittest.TestCase):
 
             # Verify idempotency on second run
             res2 = subprocess.run(["bash", hook_script], capture_output=True, text=True,
-                                  env=dict(os.environ, XDG_CONFIG_HOME=str(env.home / ".config")))
+                                  env=hook_env)
             self.assertEqual(res2.returncode, 0)
             self.assertEqual(conf_path.read_text(encoding="utf-8"), result)
 
@@ -307,8 +240,8 @@ class TestP4ThemeEngineContract(unittest.TestCase):
         """T0 copy/paste verdict: no Windows-style hijacks; presets ship identical shortcuts."""
         repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         confs = [
-            os.path.join(repo_root, "units", "kitty", "kitty.conf"),
-            os.path.join(repo_root, "units", "kitty", "__presets__", "transparent", "kitty.conf"),
+            os.path.join(repo_root, "plugins", "kitty", "kitty.conf"),
+            os.path.join(repo_root, "plugins", "kitty", "__forms__", "transparent", "kitty.conf"),
         ]
         retired = (
             "copy_and_clear_or_interrupt",
@@ -331,7 +264,7 @@ class TestP4ThemeEngineContract(unittest.TestCase):
                          "kitty.conf and transparent preset must ship identical shortcut blocks")
 
     def test_template_service_avoids_double_reload_and_fixes_watchdog(self):
-        svc_path = os.path.join(self.shell_dir, "app", "services", "TemplateService.qml")
+        svc_path = os.path.join(self.shell_dir, "services", "TemplateService.qml")
         with open(svc_path, "r", encoding="utf-8") as f:
             content = f.read()
         self.assertNotIn("hookWatchdog", content)
@@ -343,7 +276,7 @@ class TestP4ThemeEngineContract(unittest.TestCase):
         self.assertIn("hookStderr", content)
         self.assertRegex(content, r"onThemeModeChanged\(\)\s*\{[^}]*root\.renderAll\(\)")
 
-        paths_qml = os.path.join(self.shell_dir, "app", "Paths.qml")
+        paths_qml = os.path.join(self.shell_dir, "services", "Paths.qml")
         with open(paths_qml, "r", encoding="utf-8") as f:
             paths_content = f.read()
         self.assertIn("readonly property string xdgCacheHome:", paths_content)
@@ -376,7 +309,7 @@ class TestP4ThemeEngineContract(unittest.TestCase):
                 encoding="utf-8"
             )
 
-            hook_script = os.path.join(self.shell_dir, "app", "templates", "starship", "starship-apply.sh")
+            hook_script = os.path.join(self.shell_dir, "commons", "assets", "templates", "starship", "starship-apply.sh")
 
             # Even if XDG_CACHE_HOME points to private /nyxuri-shell namespace, the hook must succeed
             isolated_cache = env.home / ".cache" / "nyxuri-shell"

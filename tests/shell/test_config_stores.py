@@ -35,7 +35,7 @@ class TestConfigSectionHardening(unittest.TestCase):
     """
 
     def _source(self):
-        return (Path(__file__).resolve().parents[2] / "shell" / "app" / "services"
+        return (Path(__file__).resolve().parents[2] / "shell" / "services"
                 / "PersonalizationConfig.qml").read_text(encoding="utf-8")
 
     def _loader(self):
@@ -49,24 +49,27 @@ class TestConfigSectionHardening(unittest.TestCase):
             "const wallpaper = configSection(source.wallpaper)",
             "const theme = configSection(source.theme)",
             "const effects = configSection(source.effects)",
-            "const keystone = configSection(source.keystone)",
-            "const media = configSection(keystone.media)",
+            "const island = configSection(source.island)",
             "const bar = configSection(source.bar)",
+            "const tray = configSection(bar.tray)",
             "const sidebar = configSection(source.sidebar)",
+            "const notif = configSection(source.notifications)",
+            "const spot = configSection(source.spotlight)",
             "const desktopCards = configSection(source.desktopCards)",
             "const transition = configSection(wallpaper.transition)",
             "const overview = configSection(wallpaper.overview)",
             "const parallax = configSection(wallpaper.parallax)",
             "const autoCycle = configSection(wallpaper.autoCycle)",
             "const fonts = configSection(theme.fonts)",
-            "const horizontalClock = configSection(keystone.horizontalClock)",
-            "const keyhole = configSection(keystone.keyhole)",
+            "const horizontalClock = configSection(island.horizontalClock)",
         ):
             self.assertIn(declaration, loader)
 
     def test_no_section_keeps_a_truthy_non_object(self):
         loader = self._loader()
-        for section in ("wallpaper", "theme", "effects", "keystone", "bar", "sidebar",
+        self.assertNotIn("asObject", loader)
+        self.assertNotIn("data.", loader)
+        for section in ("wallpaper", "theme", "effects", "island", "bar", "sidebar",
                         "desktopCards", "hotCorners"):
             self.assertNotIn("parsed.%s || {}" % section, loader)
 
@@ -95,90 +98,58 @@ class TestConfigSectionHardening(unittest.TestCase):
 class TestConfigStoreFailureHandling(unittest.TestCase):
     """An unreadable store must be reported, never repaired by overwriting it.
 
-    The catch-all in onLoaded used to set shouldRepair, and onLoadFailed reset
-    every field to its default before saving, so one syntax error replaced the
-    whole user config with defaults. Both handlers now consult the FileViewError
-    the way DockService, DisplayColor and NotificationService already do.
+    Under P3 unified config, ConfigService is the single center of gravity
+    managing config.toml. A syntax or parse error must preserve the user's
+    existing file instead of overwriting it with defaults. Domain stores
+    delegate persistence to ConfigService rather than hosting separate FileViews.
     """
 
     def _source(self, name="PersonalizationConfig.qml"):
-        return (Path(__file__).resolve().parents[2] / "shell" / "app" / "services"
+        return (Path(__file__).resolve().parents[2] / "shell" / "services"
                 / name).read_text(encoding="utf-8")
 
     def _handler(self, source, signal, following):
         start = source.index(signal)
         return source[start:source.index(following, start)]
 
-    def test_personalization_keeps_the_file_when_parsing_fails(self):
-        source = self._source()
-        catch = source[source.index("} catch (error) {", source.index("onLoaded:")):]
-        self.assertIn("shouldRepair = false;", catch[:catch.index("onLoadFailed")])
-        self.assertNotIn("shouldRepair = true;", catch[:catch.index("onLoadFailed")])
-
-    def test_personalization_only_seeds_a_missing_store(self):
-        handler = self._handler(self._source(), "onLoadFailed:", "onSaveFailed:")
-        self.assertIn("error === FileViewError.FileNotFound", handler)
-        self.assertIn("root.save();", handler)
-        self.assertIn("console.warn", handler)
-
-    def test_personalization_reports_save_failures(self):
-        handler = self._handler(self._source(), "onSaveFailed:", "Component.onDestruction")
-        self.assertIn("console.warn", handler)
-
-    def test_ui_preferences_only_seeds_a_missing_store(self):
-        handler = self._handler(self._source("UiPreferences.qml"), "onLoadFailed:", "onSaveFailed:")
-        self.assertIn("error === FileViewError.FileNotFound", handler)
-        self.assertIn("root.save();", handler)
-        self.assertIn("console.warn", handler)
-
-    def test_ui_preferences_reports_save_failures(self):
-        handler = self._handler(self._source("UiPreferences.qml"), "onSaveFailed:", "Timer {")
-        self.assertIn("console.warn", handler)
-
-    AUXILIARY_STORES = (
-        "app/services/IdleService.qml",
-        "units/bar/tray/TrayService.qml",
-        "units/sidebars/quicksettings/QuickToggleConfig.qml",
-    )
-
     def _relative(self, relative):
         return (Path(__file__).resolve().parents[2] / "shell" / relative).read_text(encoding="utf-8")
 
-    @staticmethod
-    def _catch_block(source):
-        marker = "} catch (error) {"
-        start = source.index(marker)
-        depth = 0
-        for index in range(start + len(marker) - 1, len(source)):
-            if source[index] == "{":
-                depth += 1
-            elif source[index] == "}":
-                depth -= 1
-                if depth == 0:
-                    return source[start:index + 1]
-        raise AssertionError("unterminated catch block")
+    def test_config_service_keeps_the_file_when_parsing_fails(self):
+        source = self._source("ConfigService.qml")
+        catch = source[source.index("} catch (error) {", source.index("onLoaded:")):]
+        self.assertIn("leaving existing config untouched", catch)
+        self.assertNotIn("root.save();", catch[:catch.index("onLoadFailed")])
 
-    def test_auxiliary_stores_keep_the_file_when_parsing_fails(self):
-        for relative in self.AUXILIARY_STORES:
-            block = self._catch_block(self._relative(relative))
-            self.assertNotIn("root.save", block, relative)
-            self.assertIn("leaving the existing", block, relative)
+    def test_config_service_only_seeds_a_missing_store(self):
+        handler = self._handler(self._source("ConfigService.qml"), "onLoadFailed:", "onSaveFailed:")
+        self.assertIn("error === FileViewError.FileNotFound", handler)
+        self.assertIn("root.saveNow();", handler)
+        self.assertIn("console.warn", handler)
 
-    def test_auxiliary_stores_only_seed_a_missing_file(self):
-        for relative in self.AUXILIARY_STORES:
+    def test_config_service_reports_save_failures(self):
+        handler = self._handler(self._source("ConfigService.qml"), "onSaveFailed:", "Component.onDestruction")
+        self.assertIn("console.warn", handler)
+
+    DOMAIN_STORES = (
+        "services/PersonalizationConfig.qml",
+        "services/UiPreferences.qml",
+        "services/IdleService.qml",
+        "services/DisplayColor.qml",
+        "plugins/dock/DockService.qml",
+        "plugins/sidebars/quicksettings/QuickToggleConfig.qml",
+    )
+
+    def test_domain_stores_delegate_to_config_service(self):
+        """Domain stores must not maintain separate FileViews; they delegate to ConfigService."""
+        for relative in self.DOMAIN_STORES:
             source = self._relative(relative)
-            handler = self._handler(source, "onLoadFailed:", "onSaveFailed:")
-            self.assertIn("error === FileViewError.FileNotFound", handler, relative)
-            self.assertIn("console.warn", handler, relative)
-
-    def test_auxiliary_stores_report_save_failures(self):
-        for relative in self.AUXILIARY_STORES:
-            source = self._relative(relative)
-            self.assertIn("onSaveFailed", source, relative)
+            self.assertNotIn("FileView {", source, f"{relative} should not have an independent FileView")
+            self.assertIn("ConfigService", source, f"{relative} should connect to ConfigService")
 
     STATEFUL_STORES = (
-        "units/sidebars/dashboard/infotools/InfoDrawerState.qml",
-        "units/sidebars/dashboard/infotools/TodoService.qml",
+        "plugins/sidebars/dashboard/infotools/InfoDrawerState.qml",
+        "plugins/sidebars/dashboard/infotools/TodoService.qml",
     )
 
     def test_stateful_stores_only_seed_a_missing_file(self):
@@ -194,7 +165,7 @@ class TestConfigStoreFailureHandling(unittest.TestCase):
 
     def test_info_drawer_skips_the_rewrite_after_a_failed_parse(self):
         handler = self._handler(
-            self._relative("units/sidebars/dashboard/infotools/InfoDrawerState.qml"),
+            self._relative("plugins/sidebars/dashboard/infotools/InfoDrawerState.qml"),
             "onLoaded:", "onLoadFailed:")
         self.assertIn("let loaded = false;", handler)
         self.assertIn("loaded = true;", handler)
@@ -210,7 +181,7 @@ class TestSystemThemeProbeGuard(unittest.TestCase):
     """
 
     def _poller(self):
-        source = (Path(__file__).resolve().parents[2] / "shell" / "app" / "services"
+        source = (Path(__file__).resolve().parents[2] / "shell" / "services"
                   / "UiPreferences.qml").read_text(encoding="utf-8")
         start = source.index("id: themePoller")
         return source[start:source.index("id: systemThemeWriter", start)]
@@ -236,7 +207,7 @@ class TestUiPreferencesDarkModeMirror(unittest.TestCase):
     """
 
     def _source(self):
-        return (Path(__file__).resolve().parents[2] / "shell" / "app" / "services"
+        return (Path(__file__).resolve().parents[2] / "shell" / "services"
                 / "UiPreferences.qml").read_text(encoding="utf-8")
 
     def test_dark_mode_initializes_from_the_theme_mode(self):
@@ -252,3 +223,137 @@ class TestUiPreferencesDarkModeMirror(unittest.TestCase):
         source = self._source()
         self.assertNotIn("readonly property bool darkMode", source)
         self.assertIn("root.darkMode = enabled;", source)
+
+
+class TestLayeredTomlEngine(unittest.TestCase):
+    """Layered merge, diff-against-base, schema validation, and session split."""
+
+    def _run_js(self, script_body):
+        import shutil
+        if not shutil.which("node"):
+            self.skipTest("node required for JS engine tests")
+        cfg_dir = Path(__file__).resolve().parents[2] / "shell" / "services" / "config"
+        def load_pragma_lib(name):
+            src = (cfg_dir / name).read_text(encoding="utf-8")
+            return "\n".join(line for line in src.splitlines() if not line.strip().startswith(".pragma"))
+
+        bundle = (
+            "const Engine = (() => {\n" + load_pragma_lib("ConfigLayerEngine.js")
+            + "\nreturn { isPlainObject, deepEqual, deepMerge, diffAgainstBase, buildLayeredConfig, getAtPath, setAtPath, deleteAtPath, changedTopSections };\n})();\n"
+            + "const Schema = (() => {\n" + load_pragma_lib("ConfigSchema.js")
+            + "\nreturn { buildDefaults, normalizeTree };\n})();\n"
+            + "const Defs = (() => {\n" + load_pragma_lib("SchemaDefs.js")
+            + "\nreturn { SCHEMA };\n})();\n"
+            + script_body
+        )
+        res = subprocess.run(["node", "-e", bundle], capture_output=True, text=True, check=True)
+        return json.loads(res.stdout)
+
+    def test_layered_merge_origins_and_minimal_diff(self):
+        result = self._run_js("""
+            const ctx = {
+                defaultWallpaperFolder: "/home/u/Pictures/Wallpapers",
+                currentWallpaper: "/state/current",
+                systemLanguage: "en_US",
+                defaultRecordingVideoDirectory: "/home/u/Videos/Recordings",
+                defaultRecordingGifDirectory: "/home/u/Pictures/GIFs",
+                defaultRecordingMicrophoneDirectory: "/home/u/Music/Recordings/Microphone",
+                defaultRecordingSystemAudioDirectory: "/home/u/Music/Recordings/System"
+            };
+            const defaults = Schema.buildDefaults(Defs.SCHEMA, ctx);
+            const layered = Engine.buildLayeredConfig(
+                defaults,
+                [
+                    { label: "config.toml", data: { theme: { mode: "light" }, effects: { shellBlurEnabled: false } } },
+                    { label: "conf.d/10-effects.toml", data: { effects: { shellBlurEnabled: true }, notifications: { width: 420 } } }
+                ],
+                { theme: { mode: "dark" } }
+            );
+            const diffReset = Engine.diffAgainstBase(
+                Engine.setAtPath(layered.effective, "theme.mode", "light"),
+                layered.userBase
+            );
+            console.log(JSON.stringify({
+                mode: layered.effective.theme.mode,
+                blur: layered.effective.effects.shellBlurEnabled,
+                notifW: layered.effective.notifications.width,
+                originMode: layered.origins["theme.mode"],
+                originNotif: layered.origins["notifications.width"],
+                diffReset: diffReset || null,
+                changedSections: Engine.changedTopSections(layered.userBase, layered.effective)
+            }));
+        """)
+        self.assertEqual(result["mode"], "dark")
+        self.assertTrue(result["blur"])
+        self.assertEqual(result["notifW"], 420)
+        self.assertEqual(result["originMode"], {"layer": "override", "source": "overrides.toml"})
+        self.assertEqual(result["originNotif"], {"layer": "user", "source": "conf.d/10-effects.toml"})
+        # Reverting theme.mode back to userBase ("light") empties the override diff completely!
+        self.assertIsNone(result["diffReset"])
+        self.assertEqual(result["changedSections"], ["theme"])
+
+    def test_schema_normalizes_invalid_fields_without_dropping_siblings(self):
+        result = self._run_js("""
+            const ctx = {
+                defaultWallpaperFolder: "/w",
+                currentWallpaper: "/s/current",
+                systemLanguage: "en_US",
+                defaultRecordingVideoDirectory: "/v",
+                defaultRecordingGifDirectory: "/g",
+                defaultRecordingMicrophoneDirectory: "/m",
+                defaultRecordingSystemAudioDirectory: "/a"
+            };
+            const diags = [];
+            const normalized = Schema.normalizeTree({
+                theme: { mode: "neon", cursorSize: 999 },
+                notifications: { width: "bad", timeoutMs: 2500 },
+                plugins: { "demo.plugin": { enabledOption: true } }
+            }, Defs.SCHEMA, ctx, diags);
+            console.log(JSON.stringify({ normalized, diags }));
+        """)
+        n = result["normalized"]
+        self.assertEqual(n["theme"]["mode"], "dark")
+        self.assertEqual(n["theme"]["cursorSize"], 128)
+        self.assertEqual(n["notifications"]["width"], 380)
+        self.assertEqual(n["notifications"]["timeoutMs"], 2500)
+        self.assertEqual(n["plugins"]["demo.plugin"]["enabledOption"], True)
+        paths = {d["path"] for d in result["diags"]}
+        self.assertIn("theme.mode", paths)
+        self.assertIn("notifications.width", paths)
+
+
+class TestSessionStateAndPluginSettingsSplit(unittest.TestCase):
+    """Volatile runtime state lives in SessionState; PluginSettings delegates to ConfigService."""
+
+    def _service(self, name):
+        return (Path(__file__).resolve().parents[2] / "shell" / "services" / name).read_text(encoding="utf-8")
+
+    def test_plugin_settings_delegates_to_config_service_without_fileview(self):
+        src = self._service("PluginSettings.qml")
+        self.assertNotIn("FileView {", src)
+        self.assertIn("ConfigService", src)
+        self.assertIn('"plugins"', src)
+
+    def test_volatile_state_excluded_from_config_serialization(self):
+        idle = self._service("IdleService.qml")
+        idle_policy_json = idle[idle.index("function policyJson()"):idle.index("function savePolicy()")]
+        self.assertNotIn("inhibited", idle_policy_json)
+        self.assertIn("SessionState.setIdleInhibited", idle)
+
+        uip = self._service("UiPreferences.qml")
+        uip_export = uip[uip.index("function exportPreferences()"):uip.index("function save()")]
+        for volatile in ("dndEnabled", "drawerGridLayout", "systemCards", "controlPlaneResourceSampling"):
+            self.assertNotIn(volatile, uip_export)
+        self.assertIn("SessionState.setDndEnabled", uip)
+        self.assertIn("SessionState.setCardLayouts", uip)
+
+        pc = self._service("PersonalizationConfig.qml")
+        pc_json = pc[pc.index("function toJson()"):pc.index("function barSectionJson()")]
+        self.assertNotIn("recentColors", pc_json)
+        self.assertIn("SessionState.pushRecentWallpaperColor", pc)
+
+    def test_session_state_has_safe_file_handling(self):
+        ss = self._service("SessionState.qml")
+        self.assertIn("FileViewError.FileNotFound", ss)
+        self.assertIn("_writeInFlight", ss)
+        self.assertIn("leaving existing session state untouched", ss)

@@ -1,0 +1,4 @@
+# Hide this bar outside the laxpud form. Noctalia also recreates same-named bars
+# from GUI overrides, so simply omitting the layout wouldn't disable it.
+[bar.Laxpud_bar]
+enabled = false

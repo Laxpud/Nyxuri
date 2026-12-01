@@ -1,0 +1,27 @@
+# Shell ui plugin (plugin-model.md §6): runtime-only — the switch lives
+# in the ledger and the running shell projects it; no files ship from here.
+schemaVersion = 1
+id = "shell.notifications"
+kinds = ["popup:notification"]
+label = "Notifications"
+order = 60
+
+[entryPoints]
+"popup:notification" = "NotificationPopupHost.qml"
+
+[[settings]]
+id = "notifications"
+source = "NotificationsPage.qml"
+title = "Notifications"
+description = "Popup position, size, timeout, and opacity"
+context = "ControlCenterWindow"
+icon = "notifications"
+group = "surfaces"
+order = 60
+
+[[settings]]
+id = "notifications.section.popups"
+route = "notifications"
+title = "Popups"
+context = "NotificationsPage"
+icon = "notifications"

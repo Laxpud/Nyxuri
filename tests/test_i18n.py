@@ -19,9 +19,9 @@ ENGINE_DIR = REPO_ROOT / "nyxuri"
 
 
 def _scan_targets():
-    """Engine modules + unit hook scripts (KM3: hooks are product code)."""
+    """Engine modules + plugin hook scripts (KM3: hooks are product code)."""
     yield from ENGINE_DIR.rglob("*.py")
-    hooks = REPO_ROOT / "units"
+    hooks = REPO_ROOT / "plugins"
     for path in sorted(hooks.glob("*/hooks/*")):
         if path.is_file():
             yield path
@@ -68,8 +68,6 @@ def _collect_prompt_confirm_calls() -> set:
 # Key prefixes built at runtime via f-strings (AST scan cannot see them).
 # Must point at the construction site when adding a new prefix.
 DYNAMIC_KEY_PREFIXES = (
-    "app_",         # nyxuri/deps.py: msg(f"app_{app.replace('-', '_')}")
-    "apps_cat_",    # nyxuri/deps.py: msg(f"apps_cat_{cat}")
     "preset_src_",  # nyxuri/deploy/preset.py: msg(f"preset_src_{source}")
 )
 
@@ -135,38 +133,6 @@ class TestI18nKeyIntegrity(unittest.TestCase):
         self.assertEqual(orphans, set(),
                          f"Orphan i18n keys (defined in TRANSLATIONS but never referenced): {sorted(orphans)}")
 
-    def test_dynamic_menu_keys_resolve(self):
-        """Dynamic keys exempted from orphan checks must still exist.
-
-        The reverse direction of the orphan check: every app_* / apps_cat_* key
-        the deps menu can construct at runtime (catalog.toml entries plus
-        optional units) must have a TRANSLATIONS entry, otherwise the menu
-        renders the raw key. This is the blind spot that once let
-        app_greeter/app_mango/app_wallpapers show as literal key names.
-        """
-        import tomllib
-
-        repo_root = Path(__file__).resolve().parents[1]
-        required = set()
-        with open(repo_root / "catalog.toml", "rb") as f:
-            catalog = tomllib.load(f)
-        for entry_id, entry in catalog.items():
-            if isinstance(entry, dict):
-                required.add(f"app_{entry_id.replace('-', '_')}")
-                if entry.get("category"):
-                    required.add(f"apps_cat_{entry['category']}")
-        for manifest in sorted((repo_root / "units").glob("*/manifest.toml")):
-            with open(manifest, "rb") as f:
-                data = tomllib.load(f)
-            if data.get("optional") is True:
-                required.add(f"app_{manifest.parent.name.replace('-', '_')}")
-                if data.get("category"):
-                    required.add(f"apps_cat_{data['category']}")
-
-        missing = required - self.translation_keys
-        self.assertEqual(missing, set(),
-                         f"Menu keys without translations (raw key names would render): {sorted(missing)}")
-
 
 class TestTemplateSubstitution(unittest.TestCase):
     """Both languages must accept the same arguments and resolve constants."""
@@ -177,7 +143,7 @@ class TestTemplateSubstitution(unittest.TestCase):
         self.addCleanup(self.env.__exit__, None, None, None)
 
     def test_catalog_languages_and_arguments(self):
-        from nyxuri.core import TRANSLATIONS
+        from nyxuri.system.i18n import TRANSLATIONS
         formatter = string.Formatter()
         self.assertTrue(TRANSLATIONS)
         for key, entry in TRANSLATIONS.items():
@@ -192,7 +158,7 @@ class TestTemplateSubstitution(unittest.TestCase):
                 self.assertEqual(*fields)
 
     def test_language_switch_and_fallback(self):
-        from nyxuri import core as i18n
+        from nyxuri.system import i18n
         self.addCleanup(i18n.set_lang, i18n.get_lang())
         for language in ("zh", "en", "zh"):
             i18n.set_lang(language)
@@ -202,7 +168,7 @@ class TestTemplateSubstitution(unittest.TestCase):
         self.assertEqual(i18n.msg("unknown_key", "sample"), "unknown_key (sample)")
 
     def test_no_double_brace_residual(self):
-        from nyxuri.core import TRANSLATIONS
+        from nyxuri.system.i18n import TRANSLATIONS
         offenders = []
         for key, entry in TRANSLATIONS.items():
             for lang, val in entry.items():
