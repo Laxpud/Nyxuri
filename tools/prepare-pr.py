@@ -148,7 +148,7 @@ def main() -> int:
         epilog="Uses local refs without fetching. Run git fetch upstream first when needed. "
                "Exclusions are root-relative literal file/directory paths, not gitignore patterns.",
     )
-    parser.add_argument("--source", default="ubuntu", help="source ref (default: ubuntu)")
+    parser.add_argument("--source", default="laxpud", help="source ref (default: laxpud)")
     parser.add_argument("--base", default="upstream/main", help="target ref (default: upstream/main)")
     parser.add_argument("--exclude-file", default=".pr-exclude",
                         help="exclusion file, relative to the repository root by default")

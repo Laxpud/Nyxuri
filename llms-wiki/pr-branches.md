@@ -36,7 +36,7 @@ git fetch upstream
 python3 tools/prepare-pr.py --dry-run
 ```
 
-默认比较 `ubuntu` 与 `upstream/main`，可用 `--source` 和 `--base` 指定其他引用。
+默认比较 `laxpud` 与 `upstream/main`，可用 `--source` 和 `--base` 指定其他引用。
 预览显示提交 ID、包含和排除的路径，不创建分支、worktree 或提交，也不检查补丁能否无冲突应用。
 没有唯一共同祖先时停止，不自行猜测应使用哪段历史。
 
