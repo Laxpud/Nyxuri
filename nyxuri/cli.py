@@ -223,7 +223,8 @@ def _show_unit_detail(unit: str) -> int:
         if m.runtime:
             print(f"  {msg('cli_detail_runtime')}")
         else:
-            print(f"  {msg('cli_detail_target')}: {get_env().config_dir / (m.target or unit)}")
+            from nyxuri.deploy.manifest import living_path
+            print(f"  {msg('cli_detail_target')}: {living_path(m, get_env().config_dir)}")
         if m.dependencies:
             print(f"  {msg('cli_detail_dependencies')}: {', '.join(m.dependencies)}")
         from nyxuri.pkg.requirements import resolve_requirements

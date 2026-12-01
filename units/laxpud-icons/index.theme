@@ -1,0 +1,12 @@
+[Icon Theme]
+Name=Laxpud Icons
+Comment=Personal icon overlay inheriting hicolor, Adwaita, and Breeze
+Inherits=hicolor,Adwaita,breeze
+Directories=apps
+
+[apps]
+Size=48
+Type=Scalable
+MinSize=16
+MaxSize=512
+Context=Applications

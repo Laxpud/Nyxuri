@@ -1,0 +1,10 @@
+# Laxpud-Icons 图标来源与许可说明
+
+`Laxpud-Icons` 是个人图标覆写层（overlay），通过 `index.theme` 的 `Inherits=hicolor,Adwaita,breeze`
+引用系统已安装的图标主题，不复制或重新分发这些基础主题中的文件。
+
+## 包含的第三方图标
+
+| 文件 | 来源 | 许可证 | 说明 |
+| --- | --- | --- | --- |
+| `templates/fcitx-rime.svg` | [Simple Icons (`simple-icons:rime`)](https://simpleicons.org/) | CC0 1.0 Universal | 用于 Rime 输入法托盘图标（指示性使用）；保留原版 `0 0 24 24` 视口，仅将填充色改为由 Noctalia 动态渲染的 `on_surface` 占位符 |

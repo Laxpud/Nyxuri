@@ -79,5 +79,7 @@ cursor {
 // ==========================================================
 // 动态引入 Noctalia 生成的主题配色 (受 Manifest preserve 保护)
 include optional=true "noctalia.kdl"
+// 动态引入 Nyxuri 图标主题单元生成的会话隔离配置 (受 Manifest preserve 保护)
+include optional=true "icons.kdl"
 
 include "__custom__.kdl"

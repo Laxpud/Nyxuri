@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""激活 Laxpud-Icons：渲染初始 Rime 图标、刷新缓存，并配置 Niri 专用 dconf 开关。"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+from nyxuri.core import get_env  # noqa: E402
+from nyxuri.desktop.owned_outputs import (  # noqa: E402
+    _noctalia_instance_running,
+    write_output,
+    write_symlink,
+)
+
+THEME_NAME = "Laxpud-Icons"
+DEFAULT_COLOR = "#e5e1e3"
+RIME_ICON_ALIASES = (
+    "org.fcitx.Fcitx5.fcitx-rime.svg",
+    "fcitx_rime_im.svg",
+    "org.fcitx.Fcitx5.fcitx_rime_im.svg",
+)
+
+
+def _timed(argv: list[str], timeout: float, **kwargs):
+    """有界执行外部命令，缺命令或超时返回 None，交由调用方按可选步骤降级处理。"""
+    try:
+        return subprocess.run(argv, timeout=timeout, check=False, **kwargs)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _ensure_rime_icon(icons_dir: Path, *, force: bool) -> bool:
+    """确保 Rime 图标就绪：优先触发 Noctalia 实时渲染，离线或无实例时写入默认前景色兜底。"""
+    target_svg = icons_dir / "apps" / "fcitx-rime.svg"
+    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("noctalia") and _noctalia_instance_running():
+        _timed(
+            ["noctalia", "msg", "templates-apply"],
+            30,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    if target_svg.is_file():
+        return True
+
+    # 离线安装、沙箱测试或 Noctalia 尚未启动时先落一版暗色兜底 SVG，
+    # 后续 Noctalia 渲染同一路径时会按 external-outputs 身份无冲突覆盖。
+    template_path = icons_dir / "templates" / "fcitx-rime.svg"
+    if not template_path.is_file():
+        print(f"[!] Rime icon template missing: {template_path}", file=sys.stderr)
+        return False
+    rendered = template_path.read_text(encoding="utf-8").replace(
+        "{{ colors.on_surface.default.hex }}", DEFAULT_COLOR
+    )
+    if not write_output(
+        "laxpud-icons",
+        "laxpud-icons",
+        target_svg,
+        rendered.encode("utf-8"),
+        force=force,
+    ):
+        return False
+    return True
+
+
+def _ensure_rime_aliases(icons_dir: Path, *, force: bool) -> bool:
+    """为 Fcitx5 反向域名与 Rime 子模式图标名建立相对软链，统一指向 fcitx-rime.svg。"""
+    apps_dir = icons_dir / "apps"
+    for alias in RIME_ICON_ALIASES:
+        if not write_symlink("laxpud-icons", "laxpud-icons", apps_dir / alias, "fcitx-rime.svg", force=force):
+            return False
+    return True
+
+
+def _refresh_icon_cache(icons_dir: Path) -> None:
+    """在系统提供 gtk-update-icon-cache 时刷新主题缓存，加快托盘与桌面环境识别。"""
+    if shutil.which("gtk-update-icon-cache"):
+        _timed(
+            ["gtk-update-icon-cache", "-f", "-t", str(icons_dir)],
+            10,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+
+def _mount_niri_dconf_switch(*, force: bool) -> bool:
+    """生成仅作用于 Niri 会话的 dconf profile，并通过 niri/icons.kdl 可选插槽挂载。
+
+    在编译库中锁定 /org/gnome/desktop/interface/icon-theme，保证即便 GNOME 在
+    user-db 中写入了其他图标主题（如 Ubuntu 的 Yaru），Niri 内仍优先使用 Laxpud-Icons，
+    同时保留 color-scheme 等其他键对 user-db 的正常读写，且不影响非 Niri 会话。
+    """
+    env = get_env()
+    if not shutil.which("dconf"):
+        print("[!] dconf CLI not in PATH; skipped Niri-scoped icon switch")
+        return True
+
+    state_root = env.state_dir / "icons" / "laxpud-icons"
+    settings_path = state_root / "settings"
+    profile_path = state_root / "profile"
+
+    with tempfile.TemporaryDirectory(prefix="nyxuri-laxpud-icons-") as tmp_dir:
+        tmp_root = Path(tmp_dir)
+        keyfile_dir = tmp_root / "keyfiles"
+        (keyfile_dir / "locks").mkdir(parents=True)
+        (keyfile_dir / "00-icons").write_text(
+            f"[org/gnome/desktop/interface]\nicon-theme='{THEME_NAME}'\n",
+            encoding="utf-8",
+        )
+        (keyfile_dir / "locks" / "00-icons").write_text(
+            "/org/gnome/desktop/interface/icon-theme\n",
+            encoding="utf-8",
+        )
+        compiled_path = tmp_root / "settings"
+        result = _timed(
+            ["dconf", "compile", str(compiled_path), str(keyfile_dir)],
+            10,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        if result is None or result.returncode != 0 or not compiled_path.is_file():
+            detail = (result.stderr or "").strip() if result else "dconf compile timed out"
+            print(f"[!] dconf compile failed: {detail}", file=sys.stderr)
+            return False
+        compiled_bytes = compiled_path.read_bytes()
+
+    if not write_output("laxpud-icons", "laxpud-icons", settings_path, compiled_bytes, force=force):
+        return False
+
+    profile_content = f"user-db:user\nfile-db:{settings_path}\n"
+    if not write_output(
+        "laxpud-icons",
+        "laxpud-icons",
+        profile_path,
+        profile_content.encode("utf-8"),
+        force=force,
+    ):
+        return False
+
+    # 仅在 Niri 配置目录已存在时写入可选插槽，避免在未部署 Niri 的环境凭空创建目录。
+    niri_dir = env.config_dir / "niri"
+    if not niri_dir.is_dir():
+        return True
+
+    icons_kdl = (
+        "// 由 Nyxuri laxpud-icons 单元生成：仅在 Niri 会话内启用 Laxpud-Icons 图标主题，\n"
+        "// 不修改全局 gsettings，避免影响 GNOME / KDE 等其他桌面会话。\n"
+        "environment {\n"
+        f"    DCONF_PROFILE {json.dumps(str(profile_path))}\n"
+        "}\n"
+    )
+    return write_output(
+        "laxpud-icons",
+        "laxpud-icons",
+        niri_dir / "icons.kdl",
+        icons_kdl.encode("utf-8"),
+        force=force,
+    )
+
+
+def main() -> int:
+    env = get_env()
+    icons_dir = Path(
+        os.environ.get("NYXURI_UNIT_DEST", env.home / ".local" / "share" / "icons" / THEME_NAME)
+    )
+    force = os.environ.get("NYXURI_FORCE") == "1"
+
+    if not _ensure_rime_icon(icons_dir, force=force):
+        return 1
+    if not _ensure_rime_aliases(icons_dir, force=force):
+        return 1
+    _refresh_icon_cache(icons_dir)
+    if not _mount_niri_dconf_switch(force=force):
+        return 1
+
+    print(f"[✓] {THEME_NAME} activated (dynamic Rime icon + Niri session switch)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

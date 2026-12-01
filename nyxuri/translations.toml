@@ -726,6 +726,10 @@ en = "Mission Center (System Monitor)"
 zh = "Fcitx5 + 雾凇拼音 (输入法)"
 en = "Fcitx5 + Rime Ice (Input Method)"
 
+[app_laxpud_icons]
+zh = "Laxpud Icons (个人图标覆写层)"
+en = "Laxpud Icons (Personal Icon Overlay)"
+
 [app_greeter]
 zh = "Noctalia Greeter (greetd 登录界面)"
 en = "Noctalia Greeter (greetd login screen)"

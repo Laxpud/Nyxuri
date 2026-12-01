@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""停用 Laxpud-Icons：撤回受管外部产物，并清理图标缓存与残留空目录。"""
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+from nyxuri.core import get_env  # noqa: E402
+from nyxuri.desktop.owned_outputs import withdraw_outputs  # noqa: E402
+
+THEME_NAME = "Laxpud-Icons"
+
+
+def _prune_empty(paths: list[Path]) -> None:
+    """按从子到父顺序尝试删除空目录，若目录中仍有用户文件则静默保留。"""
+    for path in paths:
+        try:
+            path.rmdir()
+        except OSError:
+            pass
+
+
+def main() -> int:
+    env = get_env()
+    icons_dir = Path(
+        os.environ.get("NYXURI_UNIT_DEST", env.home / ".local" / "share" / "icons" / THEME_NAME)
+    )
+
+    withdraw_outputs(consumer="laxpud-icons", ordinary_only=True)
+    (icons_dir / "icon-theme.cache").unlink(missing_ok=True)
+    _prune_empty([
+        icons_dir / "apps",
+        icons_dir / "templates",
+        icons_dir,
+        env.state_dir / "icons" / "laxpud-icons",
+        env.state_dir / "icons",
+    ])
+    print(f"[✓] {THEME_NAME} outputs withdrawn; user files preserved")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

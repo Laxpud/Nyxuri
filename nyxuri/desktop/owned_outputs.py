@@ -132,6 +132,30 @@ def write_output(producer: str, consumer: str, path: Path, content: bytes, *, re
     return True
 
 
+def write_symlink(producer: str, consumer: str, path: Path, link_target: str, *, force: bool = False) -> bool:
+    """提交符号链接产物并保留首次原值；保护已有陌生文件或后续个人改动。"""
+    path = _safe(path)
+    with _locked():
+        data = _read()
+        current = _capture(path)
+        record = data["outputs"].get(str(path))
+        desired = {"kind": "symlink", "value": link_target}
+        grant = _consume_authorization(path, producer, consumer, current)
+        conflict = (_identity(current) != record["last"] if record
+                    else current["kind"] != "missing" and current != desired)
+        if conflict and not (force or grant):
+            print(f"[!] external output conflict; preserved: {path}", file=sys.stderr)
+            return False
+        original = record["original"] if record else current
+        data["outputs"][str(path)] = {"producer": producer, "consumer": consumer,
+                                     "original": original, "last": _identity(current)}
+        _save(data)
+        _restore(path, desired)
+        data["outputs"][str(path)]["last"] = _identity(desired)
+        _save(data)
+    return True
+
+
 def _authorization_path() -> Path:
     return get_env().state_dir / "external-output-authorizations.json"
 
@@ -354,6 +378,7 @@ def _specs() -> dict:
     env = get_env()
     pool = env.config_dir / "nyxuri/templates"
     skin = env.home / ".local/share/fcitx5/themes/nyxmellow"
+    laxpud_icons = env.home / ".local/share/icons/Laxpud-Icons"
     return {
         "nyxuri_gtk3": ("theme", pool / "gtk-3.0.css", env.config_dir / "gtk-3.0/gtk.css"),
         "nyxuri_gtk4": ("theme", pool / "gtk-4.0.css", env.config_dir / "gtk-4.0/gtk.css"),
@@ -366,6 +391,7 @@ def _specs() -> dict:
         "nyxuri_qt5": ("theme", pool / "qtct.conf", env.config_dir / "qt5ct/colors/noctalia.conf"),
         "nyxuri_qt6": ("theme", pool / "qtct.conf", env.config_dir / "qt6ct/colors/noctalia.conf"),
         "nyxuri_kitty": ("kitty", pool / "kitty.conf", env.config_dir / "kitty/themes/noctalia.conf"),
+        "laxpud_rime_icon": ("laxpud-icons", laxpud_icons / "templates/fcitx-rime.svg", laxpud_icons / "apps/fcitx-rime.svg"),
     }
 
 
@@ -549,6 +575,26 @@ def _reload_kitty_after_commit(producer: str, target: Path) -> bool:
         return succeeded
 
 
+def _refresh_icon_cache_after_commit(target: Path) -> bool:
+    """动态图标落盘后刷新所属主题目录缓存，触发托盘图标监听重载。"""
+    if not shutil.which("gtk-update-icon-cache"):
+        return True
+    theme_dir = target.parent.parent
+    if not (theme_dir / "index.theme").is_file():
+        return True
+    try:
+        subprocess.run(
+            ["gtk-update-icon-cache", "-f", "-t", str(theme_dir)],
+            timeout=10,
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return True
+
+
 def commit_template(name: str, producer: str = "noctalia") -> bool:
     """暂存渲染结果提交时再核对开关，阻止 off 之前排队的旧渲染复活文件。"""
     consumer, _, target = _specs()[name]
@@ -559,7 +605,11 @@ def commit_template(name: str, producer: str = "noctalia") -> bool:
     stage = get_env().state_dir / "template-staging" / producer / name
     if not write_output(producer, consumer, target, stage.read_bytes(), require_enabled=True):
         return False
-    return _reload_kitty_after_commit(producer, target) if consumer == "kitty" else True
+    if consumer == "kitty":
+        return _reload_kitty_after_commit(producer, target)
+    if consumer == "laxpud-icons":
+        return _refresh_icon_cache_after_commit(target)
+    return True
 
 
 def _validate_content(value: dict) -> None:
@@ -631,6 +681,16 @@ def _declared_output_paths() -> set[Path]:
     rime = env.home / ".local/share/fcitx5/rime"
     # user.yaml归librime维护，会追加构建时间等运行态；不能把它当可恢复的模板目标。
     paths.add(rime / "default.custom.yaml")
+    # laxpud-icons 会话级图标开关写入的 Niri 插槽、dconf 产物与 Rime 别名软链，一并纳入快照边界。
+    paths.add(env.config_dir / "niri/icons.kdl")
+    icons_state = env.state_dir / "icons/laxpud-icons"
+    paths.update(icons_state / name for name in ("settings", "profile"))
+    icons_apps = env.home / ".local/share/icons/Laxpud-Icons/apps"
+    paths.update(icons_apps / name for name in (
+        "org.fcitx.Fcitx5.fcitx-rime.svg",
+        "fcitx_rime_im.svg",
+        "org.fcitx.Fcitx5.fcitx_rime_im.svg",
+    ))
     return paths
 
 

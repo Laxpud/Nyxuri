@@ -1,0 +1,9 @@
+# Laxpud-Icons — 个人图标覆写层（继承原生应用图标，按 Noctalia 配色动态渲染 Rime 图标）
+target = "~/.local/share/icons/Laxpud-Icons"
+merge = true
+optional = true
+packages = []
+label = "Laxpud Icons"
+category = "system"
+post_install = "activate"
+post_remove = "deactivate"
