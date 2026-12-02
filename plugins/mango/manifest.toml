@@ -17,3 +17,4 @@ supported = false
 
 [platforms.fedora]
 supported = false
+reason = "Terra's mangowm does not recognize dwindle_smart_resize in the shipped configuration."

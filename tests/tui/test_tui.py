@@ -71,7 +71,8 @@ class TestRuntimeGuard(unittest.TestCase):
         from types import ModuleType
         from nyxuri.tui import runtime_problem
 
-        with TempEnv(), patch.dict(sys.modules, {"textual": None}):
+        # Collection may already have loaded textual.content when Textual is installed.
+        with TempEnv(), patch.dict(sys.modules, {"textual.content": None}):
             self.assertTrue(runtime_problem())
             fake = {name: ModuleType(name) for name in ("textual", "textual.content", "textual.theme", "textual.widgets")}
             fake["textual.content"].Content = object

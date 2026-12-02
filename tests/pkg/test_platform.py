@@ -37,7 +37,7 @@ class TestPlatform(unittest.TestCase):
                 query.assert_not_called()
 
     def test_installed_bootc_does_not_imply_booted(self):
-        self.ctx.release.write_text("ID=fedora\nVARIANT_ID=workstation\n")
+        self.ctx.release.write_text("ID=fedora\nVERSION_ID=44\nVARIANT_ID=workstation\n")
         for booted, expected in (("{}", "unsupported"), ("null", "fedora")):
             result = subprocess.CompletedProcess([], 0, '{"status":{"booted":' + booted + '}}', "")
             with self.subTest(booted=booted), patch("pathlib.Path.exists", return_value=False), \
@@ -81,8 +81,12 @@ class TestPlatform(unittest.TestCase):
             self.assertNotIn("matugen", core.packages_repo)
             self.assertIn("JetBrainsMono Nerd Font", core.manual)
             self.assertIn("Material Symbols Outlined", platform.shell_runtime_requirements(distro).manual)
-        self.assertIn("ffmpeg-free", platform.core_requirements("fedora").packages_repo)
-        self.assertIn("qs", platform.shell_runtime_requirements("fedora").manual)
+        core = platform.core_requirements("fedora")
+        self.assertTrue({"cliphist", "ffmpeg-free"}.issubset(core.packages_repo))
+        self.assertEqual(core.manual, ["starship", "JetBrainsMono Nerd Font"])
+        shell = platform.shell_runtime_requirements("fedora")
+        self.assertTrue({"quickshell", "matugen"}.issubset(shell.packages_repo))
+        self.assertEqual(shell.manual, ["Material Symbols Rounded", "Material Symbols Outlined"])
 
     def test_fonts_require_exact_installed_family(self):
         families = "Some Font,Material Symbols Outlined\nJetBrainsMono Nerd Font Mono\nMaterial Symbols Rounded Extra\n"
@@ -104,18 +108,30 @@ class TestPlatform(unittest.TestCase):
         binary.chmod(0o644)
         self.assertFalse(platform.manual_resource_installed("nyx-sample"))
 
-    def test_fedora_41_niri_is_not_offered_even_before_package_install(self):
+    def test_only_maintained_fedora_releases_offer_packages(self):
         niri = load_manifest(self.ctx.env.plugins_src / "niri")
-        self.ctx.release.write_text("ID=fedora\nVERSION_ID=41\n")
-        requirements = platform.resolve_requirements(niri, "fedora")
-        self.assertFalse(requirements.supported)
-        self.assertIn("25.08", requirements.reason)
+        cases = [(f"VERSION_ID={v}", f"Fedora {v} is end of life") for v in (41, 42, 43)]
+        cases += [("", "VERSION_ID"), ("VERSION_ID=rawhide", "VERSION_ID"),
+                  ("VERSION_ID=44.1", "VERSION_ID"), ("VERSION_ID=46\nRELEASE_TYPE=development", "prerelease"),
+                  ('VERSION_ID="44"', ""), ("VERSION_ID=45\nRELEASE_TYPE=stable", "")]
+        with patch("pathlib.Path.exists", return_value=False), patch("shutil.which", return_value=None):
+            for release, reason in cases:
+                with self.subTest(release=release):
+                    self.ctx.release.write_text(f"ID=fedora\n{release}\n")
+                    self.assertEqual(platform.current_platform(), "unsupported" if reason else "fedora")
+                    requirements = platform.resolve_requirements(niri)
+                    self.assertEqual(requirements.supported, not reason)
+                    if reason:
+                        self.assertIn(reason, requirements.reason)
+                        self.assertIn("Fedora 44+", requirements.reason)
+                        self.assertFalse(platform.core_requirements().supported)
+                        self.assertFalse(platform.shell_runtime_requirements().supported)
 
     def test_niri_uses_installed_validator_and_version(self):
         path = self.ctx.home / "config.kdl"
-        self.ctx.release.write_text("ID=fedora\nVERSION_ID=42\n")
+        self.ctx.release.write_text("ID=fedora\nVERSION_ID=44\n")
         with patch("shutil.which", return_value="/usr/bin/niri"), patch.object(platform, "_query", side_effect=[
-            subprocess.CompletedProcess([], 0, "", ""), subprocess.CompletedProcess([], 0, "niri 25.08"),
+            subprocess.CompletedProcess([], 0, "", ""), subprocess.CompletedProcess([], 0, "niri 25.11"),
         ]) as query:
             self.assertIn("26.04", platform.check_niri_config_compat(path))
             self.assertEqual([call.args[0] for call in query.call_args_list], [["niri", "validate", "-c", str(path)], ["niri", "--version"]])

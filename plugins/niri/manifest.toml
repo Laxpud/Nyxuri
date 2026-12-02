@@ -38,4 +38,4 @@ packages = ["niri"]
 
 [platforms.fedora]
 packages = ["niri"]
-reason = "Requires updated niri >= 26.04 on Fedora 42/43; Fedora 41 ships 25.08."
+reason = "The configuration requires niri >= 26.04; enable Fedora updates on Fedora 44."

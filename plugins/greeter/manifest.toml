@@ -25,4 +25,4 @@ packages = ["greetd", "noctalia-greeter"]
 
 [platforms.fedora]
 supported = false
-reason = "No official noctalia-greeter RPM on Fedora 41-43; Arch greeter hook is incompatible with Fedora greetd/SELinux defaults."
+reason = "No Fedora hook validates Terra's greeter session or handles the greetd user, restorecon and the 0750 polkit rules directory."

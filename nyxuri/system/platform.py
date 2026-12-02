@@ -15,9 +15,10 @@ _ATOMIC_VARIANTS = {
     "silverblue", "kinoite", "sericea", "onyx", "sway-atomic", "budgie-atomic",
     "cosmic-atomic", "iot", "coreos",
 }
-_FEDORA_SCOPE = "Only traditional dnf/dnf5 Fedora is supported, not rpm-ostree or bootc."
+_FEDORA_MIN_RELEASE = 44
+_FEDORA_SCOPE = f"Use a maintained, mutable Fedora {_FEDORA_MIN_RELEASE}+ release with dnf/dnf5."
 _FONTS = {"JetBrainsMono Nerd Font", "Material Symbols Rounded", "Material Symbols Outlined"}
-_NIRI_NOTE = "Fedora needs niri >= 26.04; Fedora 41 ships 25.08. Use updated Fedora 42/43 packages."
+_NIRI_NOTE = "The shipped configuration requires niri >= 26.04. Update niri from Fedora updates."
 
 
 def _os_release() -> dict[str, str]:
@@ -25,7 +26,7 @@ def _os_release() -> dict[str, str]:
     try:
         for line in _OS_RELEASE.read_text(encoding="utf-8").splitlines():
             key, separator, value = line.partition("=")
-            if separator and key in {"ID", "ID_LIKE", "VARIANT_ID", "VERSION_ID"}:
+            if separator and key in {"ID", "ID_LIKE", "VARIANT_ID", "VERSION_ID", "RELEASE_TYPE"}:
                 values[key] = value.strip().strip('"').strip("'").lower()
     except OSError:
         pass
@@ -58,12 +59,30 @@ def _immutable_fedora(release) -> bool:
     return False
 
 
+def _fedora_problem(release) -> str:
+    if _immutable_fedora(release):
+        return f"Fedora rpm-ostree or bootc systems are not supported. {_FEDORA_SCOPE}"
+    # Rawhide also has a numeric VERSION_ID; it is not a maintained release.
+    if release.get("RELEASE_TYPE", "stable") != "stable":
+        return f"Fedora prereleases are not supported. {_FEDORA_SCOPE}"
+    version = release.get("VERSION_ID", "")
+    try:
+        major = int(version)
+    except ValueError:
+        major = None
+    if major is None or str(major) != version:
+        return f"Fedora VERSION_ID is missing or not a release number. {_FEDORA_SCOPE}"
+    if major < _FEDORA_MIN_RELEASE:
+        return f"Fedora {major} is end of life. {_FEDORA_SCOPE}"
+    return ""
+
+
 def current_platform() -> str:
     release = _os_release()
     distro_id = release.get("ID", "")
     id_like = release.get("ID_LIKE", "").split()
     if distro_id == "fedora":
-        return "unsupported" if _immutable_fedora(release) else "fedora"
+        return "unsupported" if _fedora_problem(release) else "fedora"
     if distro_id in {"ubuntu", "kubuntu", "xubuntu", "lubuntu", "ubuntustudio"} or "ubuntu" in id_like:
         return "ubuntu"
     if distro_id in {"arch", "cachyos"} or "arch" in id_like or Path("/etc/cachyos-release").exists():
@@ -75,9 +94,10 @@ def current_platform() -> str:
 
 
 def unsupported_platform_reason() -> str:
-    if _os_release().get("ID") == "fedora":
-        return _FEDORA_SCOPE
-    return "Supported platforms: Arch, Ubuntu and traditional dnf/dnf5 Fedora."
+    release = _os_release()
+    if release.get("ID") == "fedora":
+        return _fedora_problem(release) or _FEDORA_SCOPE
+    return f"Supported platforms: Arch, Ubuntu and maintained mutable Fedora {_FEDORA_MIN_RELEASE}+."
 
 
 def dnf_command() -> str:
@@ -139,10 +159,6 @@ def resolve_requirements(item, platform: str | None = None) -> PackageRequiremen
         return PackageRequirements(supported=False, reason=f"{name}: no {platform} package mapping declared")
     if not override.get("supported", True):
         return PackageRequirements(supported=False, reason=override.get("reason") or f"{name} is not supported on {platform}")
-    if platform == "fedora" and "niri" in override.get("packages", []):
-        release = _os_release()
-        if release.get("ID") == "fedora" and release.get("VERSION_ID") == "41":
-            return PackageRequirements(supported=False, reason=_NIRI_NOTE)
     return PackageRequirements(list(override.get("packages", [])), [],
                                list(override.get("packages_flatpak", item.packages_flatpak)),
                                list(override.get("manual", [])), reason=override.get("reason", ""))
@@ -164,8 +180,8 @@ def core_requirements(platform: str | None = None) -> PackageRequirements:
     if platform == "fedora":
         return PackageRequirements([
             "wlsunset", "fish", "kitty", "fastfetch", "eza", "ffmpeg-free", "jq", "tmux", "inotify-tools",
-            "fzf", "jetbrains-mono-fonts", "google-noto-sans-cjk-vf-fonts", "qt6-qtimageformats",
-        ], manual=["starship", "cliphist", "JetBrainsMono Nerd Font"])
+            "fzf", "jetbrains-mono-fonts", "google-noto-sans-cjk-vf-fonts", "qt6-qtimageformats", "cliphist",
+        ], manual=["starship", "JetBrainsMono Nerd Font"])
     return PackageRequirements(supported=False, reason=unsupported_platform_reason())
 
 
@@ -182,8 +198,9 @@ def shell_runtime_requirements(platform: str | None = None) -> PackageRequiremen
         ], manual=symbols)
     if platform == "fedora":
         return PackageRequirements([
-            "qt6-qtdeclarative", "qt6-qt5compat", "qt6-qtimageformats", "qt6-qtwayland", "jq", "fontconfig",
-        ], manual=["qs", "matugen", *symbols])
+            "quickshell", "matugen", "qt6-qtdeclarative", "qt6-qt5compat", "qt6-qtimageformats",
+            "qt6-qtwayland", "jq", "fontconfig",
+        ], manual=symbols)
     return PackageRequirements(supported=False, reason=unsupported_platform_reason())
 
 
@@ -206,8 +223,6 @@ def manual_resource_installed(name: str) -> bool:
 
 
 def niri_version_problem() -> str:
-    if _os_release().get("VERSION_ID") == "41":
-        return _NIRI_NOTE
     if shutil.which("niri"):
         version = re.search(r"\b(\d+)\.(\d+)\b", _output(["niri", "--version"], 5))
         if version and tuple(map(int, version.groups())) < (26, 4):

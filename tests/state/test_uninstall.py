@@ -167,8 +167,10 @@ class TestUninstallRecovery(unittest.TestCase):
     def test_system_package_hint_uses_actual_platform(self):
         self.env.run_mode = 'system'
         for distro in ('arch', 'ubuntu', 'fedora'):
-            self.ctx.release.write_text(f'ID={distro}\n')
-            with self.subTest(distro=distro), patch.object(uninstall, 'msg', side_effect=lambda key, *args: key):
+            release = 'ID=fedora\nVERSION_ID=45' if distro == 'fedora' else f'ID={distro}'
+            self.ctx.release.write_text(release)
+            with self.subTest(distro=distro), patch('nyxuri.system.platform._immutable_fedora', return_value=False), \
+                 patch.object(uninstall, 'msg', side_effect=lambda key, *args: key):
                 self.output.reset_mock()
                 self.assertTrue(uninstall.uninstall_nyxuri('safe'))
                 self.output.assert_any_call('uninstall_system_hint' if distro == 'arch' else 'uninstall_system_package_generic')

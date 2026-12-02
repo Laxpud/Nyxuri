@@ -12,4 +12,4 @@ label = "XDG Portals"
 packages = ["xdg-desktop-portal", "xdg-desktop-portal-gtk", "xdg-desktop-portal-gnome"]
 
 [platforms.fedora]
-packages = ["xdg-desktop-portal", "xdg-desktop-portal-gtk", "xdg-desktop-portal-gnome", "gnome-keyring", "nautilus"]
+packages = ["xdg-desktop-portal", "xdg-desktop-portal-gtk", "xdg-desktop-portal-gnome", "xdg-desktop-portal-wlr", "gnome-keyring", "nautilus"]

@@ -542,6 +542,14 @@ class TestRealRepoManifests(unittest.TestCase):
         self.assertEqual(m.preserve_values,
                          {"noctalia-config.toml": ["enable_ddcutil", "builtin_ids"]})
         self.assertEqual(m.preserve, [])
+        self.assertEqual(m.platforms["fedora"], {
+            "packages": ["noctalia", "python3-gobject", "python3-cairo", "gtk3", "gtk-layer-shell"],
+        })
+
+    def test_fedora_portal_routes_have_native_backends(self):
+        portal = manifest.load_manifest_for("xdg-desktop-portal")
+        self.assertTrue({"gnome-keyring", "nautilus", "xdg-desktop-portal-wlr"}.issubset(
+            portal.platforms["fedora"]["packages"]))
 
     def test_icon_overlay_has_no_native_package_on_any_supported_platform(self):
         from nyxuri.system.platform import resolve_requirements

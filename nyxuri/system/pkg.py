@@ -300,6 +300,10 @@ class DependencyProbe:
             if problem:
                 return ["unsupported: " + problem]
         missing = [name for name in (*requirements.packages_repo, *requirements.packages_aur) if not self.installed(name)]
+        if self.platform == "fedora" and "matugen" in requirements.packages_repo and "matugen" not in missing:
+            # The 3.1 RPM lacks the wallpaper palette option. Help never runs user template hooks.
+            if run(["matugen", "--source-color-index", "0", "image", "--help"], capture=True, timeout=5).returncode:
+                missing.append("unsupported: Shell palettes require a matugen build with --source-color-index")
         missing.extend(name for name in requirements.packages_flatpak if name not in self.flatpaks)
         missing.extend("manual: " + name for name in requirements.manual if not hosts.manual_resource_installed(name))
         return missing

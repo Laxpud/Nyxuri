@@ -311,12 +311,14 @@ class TestPluginSupply(unittest.TestCase):
         from nyxuri.deploy import catalog, engine
         from nyxuri.system import platform
 
-        with TempEnv() as ctx, patch.object(platform, "installed_package_names", return_value={"zed"}), \
+        with TempEnv() as ctx, patch.object(platform, "_immutable_fedora", return_value=False), \
+             patch.object(platform, "installed_package_names", return_value={"zed"}), \
              patch.object(platform, "manual_resource_installed", return_value=False), patch("shutil.which", return_value=None):
-            ctx.release.write_text("ID=fedora")
+            ctx.release.write_text("ID=fedora\nVERSION_ID=44\n")
             self.assertEqual(engine.missing_packages(catalog.load_plugin("zed")), ["manual: zed"])
             installer = MagicMock()
-            for name, reason in (("zed", "manual: zed"), ("greeter", "unsupported: No official")):
+            for name, reason in (("zed", "manual: zed"), ("greeter", "unsupported: No Fedora hook"),
+                                 ("mango", "dwindle_smart_resize")):
                 steps = engine.plugin_on(name, install_packages=installer)
                 self.assertFalse(steps[-1].ok)
                 self.assertIn(reason, steps[-1].detail)
@@ -341,8 +343,8 @@ class TestPluginSupply(unittest.TestCase):
     def test_orbit_checks_gi_cairo_on_fedora(self):
         from nyxuri.system import doctor
 
-        with TempEnv() as ctx:
-            ctx.release.write_text("ID=fedora")
+        with TempEnv() as ctx, patch.object(doctor.hosts, "_immutable_fedora", return_value=False):
+            ctx.release.write_text("ID=fedora\nVERSION_ID=44\n")
             target = ctx.env.config_dir / "noctalia/tools"
             target.mkdir(parents=True)
             (target / "orbit-launcher.py").touch(mode=0o755)

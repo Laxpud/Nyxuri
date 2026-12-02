@@ -392,11 +392,11 @@ class TestDistroGuard(unittest.TestCase):
     def test_ubuntu_and_mutable_fedora_reach_fresh_install_selection(self):
         from nyxuri.ui.workflows import install_configs_workflow
 
-        for distro in ("ubuntu", "fedora"):
-            with self.subTest(distro=distro), patch("shutil.which", return_value=None), \
+        for release in ("ID=ubuntu", "ID=fedora\nVERSION_ID=45"):
+            with self.subTest(release=release), patch("nyxuri.system.platform._immutable_fedora", return_value=False), \
                  patch("sys.stdin.isatty", return_value=True), \
                  patch("nyxuri.ui.workflows.run_master_component_menu", return_value=None) as menu:
-                self._ctx.release.write_text(f"ID={distro}\n")
+                self._ctx.release.write_text(release)
                 self.assertTrue(install_configs_workflow("full"))
                 menu.assert_called_once_with(is_update=False, mode="full")
 

@@ -185,6 +185,10 @@ class TestNativePackageAdapters(unittest.TestCase):
     def setUp(self):
         self.ctx = self.enterContext(TempEnv())
         self.enterContext(patch("shutil.which", return_value=None))
+        self.enterContext(patch.object(pkg.hosts, "_immutable_fedora", return_value=False))
+
+    def set_release(self, distro):
+        self.ctx.release.write_text({"fedora": "ID=fedora\nVERSION_ID=44\n", "ubuntu": "ID=ubuntu\n"}[distro])
 
     @staticmethod
     def result(output="", rc=0, error=""):
@@ -192,7 +196,7 @@ class TestNativePackageAdapters(unittest.TestCase):
 
     def test_remove_and_upgrade_have_no_extra_removals(self):
         for platform, manager in (("ubuntu", "apt"), ("fedora", "dnf"), ("fedora", "dnf5")):
-            self.ctx.release.write_text(f"ID={platform}\n")
+            self.set_release(platform)
             exe = "apt-get" if manager == "apt" else manager
             option = [] if manager == "apt" else ["--setopt=clean_requirements_on_remove=False"]
             with self.subTest(manager=manager), patch.object(pkg, "run", return_value=self.result()) as run:
@@ -204,7 +208,7 @@ class TestNativePackageAdapters(unittest.TestCase):
                 self.assertEqual(run.call_args.args[0], ["sudo", exe, "upgrade"])
 
     def test_apt_accepts_index_backed_phased_and_pinned_versions(self):
-        self.ctx.release.write_text("ID=ubuntu")
+        self.set_release("ubuntu")
         policy = "  Candidate: 3\n  Version table:\n     3 500 (phased 30%)\n        500 http://example.test index\n *** 2 100\n        100 /var/lib/dpkg/status\n     1 500\n        500 file:/repo index\n"
         with patch.object(pkg.hosts, "installed_package_names", return_value={"already", "pinned"}), \
              patch.object(pkg, "run", side_effect=[self.result(" 500 http://example.test index"), self.result(policy),
@@ -216,7 +220,7 @@ class TestNativePackageAdapters(unittest.TestCase):
             ])
 
     def test_apt_rejects_missing_indexes_status_only_and_absent_candidate(self):
-        self.ctx.release.write_text("ID=ubuntu")
+        self.set_release("ubuntu")
         for outputs in ([" 100 /var/lib/dpkg/status"],
                         [" 500 https://repo", " Candidate: (none)\n 1 500\n 500 https://repo"],
                         [" 500 https://repo", " Candidate: 3\n *** 3 100\n 100 /var/lib/dpkg/status\n 2 500\n 500 https://repo"]):
@@ -225,8 +229,27 @@ class TestNativePackageAdapters(unittest.TestCase):
                 self.assertFalse(pkg.install("fish"))
                 self.assertTrue(all(c.args[0][0] == "apt-cache" for c in run.call_args_list))
 
+    def test_fedora_matugen_rpm_must_accept_the_shell_palette_option(self):
+        requirements = pkg.hosts.PackageRequirements(packages_repo=["matugen"])
+        probe = DependencyProbe("fedora")
+        for code in (0, 2):
+            with self.subTest(code=code), patch.object(probe, "installed", return_value=True), \
+                 patch.object(pkg, "run", return_value=self.result(rc=code)) as run:
+                problems = probe.missing(requirements)
+                self.assertEqual(bool(problems), bool(code))
+                if code:
+                    self.assertIn("--source-color-index", problems[0])
+                run.assert_called_once_with(["matugen", "--source-color-index", "0", "image", "--help"], capture=True, timeout=5)
+
+    def test_eol_fedora_stops_before_rpm_or_dnf(self):
+        self.ctx.release.write_text("ID=fedora\nVERSION_ID=43\n")
+        with patch.object(pkg, "run") as run, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertNotEqual(pkg.main(["install", "fish"]), 0)
+            self.assertIn("Fedora 43 is end of life", err.getvalue())
+            run.assert_not_called()
+
     def test_fedora_batch_filters_installed_duplicates_and_ffmpeg_provider(self):
-        self.ctx.release.write_text("ID=fedora")
+        self.set_release("fedora")
         with patch("shutil.which", side_effect=lambda n: "/bin/ffmpeg" if n == "ffmpeg" else None), \
              patch.object(pkg, "run", side_effect=[self.result(), self.result(rc=1), self.result(rc=1),
                                                    self.result("fish\n\nfish\n"), self.result()]) as run:
@@ -238,7 +261,7 @@ class TestNativePackageAdapters(unittest.TestCase):
             ])
 
     def test_fedora_cache_failure_is_distinct_from_missing_name(self):
-        self.ctx.release.write_text("ID=fedora")
+        self.set_release("fedora")
         for result, diagnostic in ((self.result("fish\n\n"), "Not available"),
                                    (self.result(rc=1, error="missing cache"), "missing cache"),
                                    (self.result(error="Ignoring repositories: updates"), "Ignoring")):
@@ -251,7 +274,7 @@ class TestNativePackageAdapters(unittest.TestCase):
 
     def test_bad_operands_and_aur_batches_never_reach_a_manager(self):
         for distro in ("ubuntu", "fedora"):
-            self.ctx.release.write_text(f"ID={distro}")
+            self.set_release(distro)
             with self.subTest(distro=distro), patch.object(pkg, "run") as run:
                 for bad in ("-y", "pkg*", "pkg\nname", "../file", "@group", "name;cmd"):
                     self.assertFalse(pkg.install(["fish", bad]))
@@ -261,7 +284,7 @@ class TestNativePackageAdapters(unittest.TestCase):
                 run.assert_not_called()
 
     def test_fedora_search_and_information_use_only_cached_metadata(self):
-        self.ctx.release.write_text("ID=fedora")
+        self.set_release("fedora")
         with patch.object(pkg, "run", side_effect=[self.result("=== Name Matched ===\nfish.x86_64 : Friendly shell\n"),
                                                    self.result(rc=1), self.result("fish info\n")]) as run, \
              contextlib.redirect_stdout(io.StringIO()) as out:
@@ -277,7 +300,7 @@ class TestNativePackageAdapters(unittest.TestCase):
         from nyxuri.system import clean
 
         for distro, argv in (("ubuntu", ["apt-get", "clean"]), ("fedora", ["dnf", "clean", "packages"])):
-            self.ctx.release.write_text(f"ID={distro}")
+            self.set_release(distro)
             with self.subTest(distro=distro), patch.object(clean, "HOME", self.ctx.home), patch.object(clean, "act") as act:
                 tasks = {task["key"]: task for task in clean.build_tasks({}, [])}
                 self.assertNotIn("orphans", tasks)
