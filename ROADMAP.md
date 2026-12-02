@@ -23,7 +23,7 @@
 | T5 | 多合成器解耦（门禁触发型） | 待开始 |
 | T2 | TUI Textual 重写：美学定稿 → 实测 → 引擎/界面接缝 → 全动词与单实例居中重构 → 旧界面退役 → 实机验收 | 进行中 |
 | U1 | Ubuntu 26.04 兼容：APT/dpkg 后端、插件平台声明、Shell 运行时预检与 Greeter/Fcitx5/Portal 迁移 | 已完成 |
-| F1 | Fedora 42/43 兼容：DNF/RPM 后端、不可变变体与 F41 Niri 门槛拒绝、手动探针与 Textual 回退 | 待验收 |
+| F1 | Fedora 44/45 兼容：DNF/RPM 后端、EOL/Rawhide/不可变拒绝、`updates` 与 `matugen` 探测、`python3-textual` 验收 | 待验收 |
 
 ### T4 Shell 可控性与透明化（立项三件套）
 
@@ -127,12 +127,12 @@ S0 的 niri 适配层（`CompositorDriver` + `NiriDriver` 单文件方言）已�
 ### U1 Ubuntu 26.04 兼容
 
 - **已落地**：APT/dpkg 后端、封闭 `[platforms.ubuntu]` 清单声明、Shell 离屏 QML 预检、默认 XDG 布局门禁、Fcitx5/Portal 合流迁移与 Greeter 包校验（随 P4 收束入 `nyxuri/system/{platform,pkg,greeter,shell}.py` 及插件 `hooks/` 自治）。
-- **边界与契约**：Niri 26.04 多输出截图、手动字体与额外 APT 源仍需用户自行准备；详规见 [Ubuntu 兼容](llms-wiki/ubuntu-compatibility.md)，平台字段见 [manifest-schema](llms-wiki/manifest-schema.md#平台依赖覆盖)。
+- **边界与契约**：Niri 26.04 多输出截图、手动字体与额外 APT 源仍需用户自行准备；详规见 [多发行版兼容](llms-wiki/distro-compatibility.md)，平台字段见 [manifest-schema](llms-wiki/manifest-schema.md#平台依赖覆盖)。
 
-### F1 Fedora 42/43 兼容
+### F1 Fedora 44/45 兼容
 
-- **已落地**：传统可变 `dnf`/`dnf5` + `rpm` 后端、`[platforms.fedora]` 清单声明、不可变变体（OSTree / Atomic / booted `bootc`）拒绝、Fedora 41 Niri `25.08` 门槛阻断、手动资源探针与 Textual 降级回退。
-- **边界与验证**：不自动开启 COPR / RPM Fusion / Terra，`mango` 与 `greeter` 显式不支持；当前已对照 Fedora 41–43 官方仓库元数据与隔离单测核验，图形登录会话实机验收待补。详规见 [Fedora 兼容](llms-wiki/fedora-compatibility.md)。
+- **已落地**：官方维护期传统可变 `dnf`/`dnf5` + `rpm` 后端、`[platforms.fedora]` 清单声明、F43 及以下 EOL / Rawhide / 不可变变体（OSTree / Atomic / booted `bootc`）拒绝、F44 `updates` 源下 `niri >= 26.04` 与 `noctalia` v5 接入、`matugen` 选项探测，以及 F44/45 官方 `python3-textual` 45 项无头 TUI 验收。
+- **边界与验证**：不自动开启 COPR / RPM Fusion / Terra，官方 `matugen 3.1.0` 不兼容（Terra `4.2.0` 已验证可用），`mango` 与 `greeter` 显式不支持；当前已对照 Fedora 44/45 官方及 Terra 仓库元数据、解包 RPM 与隔离单测核验，图形登录会话实机验收待补。详规见 [多发行版兼容](llms-wiki/distro-compatibility.md)。
 
 ## 分支策略（PR #148 · Ubuntu 支持）
 

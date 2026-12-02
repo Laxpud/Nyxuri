@@ -145,8 +145,10 @@ nyxhelp                        # 速查菜单（nyxhelp keys 看快捷键）
 
 ## 其他发行版
 
-- **Ubuntu 26.04**：已完成 APT/dpkg 后端、核心工具链、Niri 会话、Fcitx5/Portal 合流迁移与 Greeter 校验在插件架构上的适配；额外软件源（Niri、Noctalia、Quickshell）与手动字体仍需自行准备。详见 [Ubuntu 兼容](llms-wiki/ubuntu-compatibility.md)。
-- **Fedora 42/43**：已完成传统可变 `dnf`/`dnf5` 系统的适配（拒绝不可变 OSTree/bootc 变体，Fedora 41 因 Niri 25.08 过旧而阻断）；核心 RPM 与插件清单已接入，`starship`、`cliphist`、`noctalia`、`qs`、`matugen` 走手动资源探针，`greeter` 暂不支持。当前已对照仓库元数据与单测核验，图形登录会话实机验收待补。详见 [Fedora 兼容](llms-wiki/fedora-compatibility.md)。
+- **Ubuntu 26.04**：已完成 APT/dpkg 后端、核心工具链、Niri 会话、Fcitx5/Portal 合流迁移与 Greeter 校验在插件架构上的适配；额外 APT 源（`niri`、`noctalia`、`noctalia-greeter`、`quickshell`）与手动字体仍需自行准备。
+- **Fedora 44 / 45**：已完成官方维护期内传统可变 `dnf`/`dnf5` 稳定版的适配（拒绝 F43 及以下 EOL、Rawhide 与不可变 OSTree/Atomic/bootc 变体；F44 需启用 `updates` 源获取 `niri >= 26.04` 与 `noctalia` v5）。核心与 Shell RPM 已接入（`starship`、`zed` 与字体走手动探针，官方 `matugen 3.1.0` 缺少 `--source-color-index`，`mango` 与 `greeter` 暂不支持）。已对照仓库元数据、解包 RPM 与单测核验，图形登录会话实机验收待补。
+
+完整适配总表与各发行版注意事项见 [多发行版兼容](llms-wiki/distro-compatibility.md)。
 
 ## 社区
 

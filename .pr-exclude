@@ -1,7 +1,7 @@
 # 本 fork 的个人规则和 PR 准备工具，仅保留在自己的分支中。
 /.pr-exclude
 /tools/prepare-pr.py
-/llms-wiki/fork-workflow.md
+/llms-wiki/fork-rules.md
 /llms-wiki/pr-branches.md
 /fork-notes/
 

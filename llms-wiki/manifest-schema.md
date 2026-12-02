@@ -44,7 +44,7 @@
 
 ### 平台依赖覆盖
 
-Arch 系继续直接读取顶层 `packages`、`packages_aur` 和 `packages_flatpak`，`packaging/gen-deps.py` 也只消费顶层字段生成 AUR 元数据，确保 Debian / RPM 包名不会混进 `PKGBUILD`。Ubuntu 与 Fedora 通过封闭子表 `[platforms.<distro>]` 声明差异，解析与校验在 `nyxuri/deploy/manifest.py` 与 `nyxuri/system/platform.py`：
+Arch 系继续直接读取顶层 `packages`、`packages_aur` 和 `packages_flatpak`，`packaging/gen-deps.py` 也只消费顶层字段生成 AUR 元数据，确保 Debian / RPM 包名不会混进 `PKGBUILD`。Ubuntu 与 Fedora 通过封闭子表 `[platforms.<distro>]` 声明差异（跨发行版供给总表见 [多发行版兼容](distro-compatibility.md)），解析与校验在 `nyxuri/deploy/manifest.py` 与 `nyxuri/system/platform.py`：
 
 - **允许的 `<distro>` 键**：仅限 `ubuntu` 与 `fedora`（其余键解析即报错）。
 - **允许的子键（词表封闭）**：
@@ -61,8 +61,7 @@ Arch 系继续直接读取顶层 `packages`、`packages_aur` 和 `packages_flatp
 packages = ["noctalia", "python3-gi", "gir1.2-gtklayershell-0.1", "wl-clipboard", "python3-cairo", "python3-gi-cairo"]
 
 [platforms.fedora]
-packages = ["python3-gobject", "python3-cairo", "gtk3", "gtk-layer-shell", "wl-clipboard"]
-manual = ["noctalia"]
+packages = ["noctalia", "python3-gobject", "python3-cairo", "gtk3", "gtk-layer-shell"]
 ```
 
 ## 壳侧声明（ui 类）

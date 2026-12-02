@@ -47,7 +47,7 @@
 - [tui-charter](tui-charter.md): 宏观 TUI 设计宪章、减法降噪、控制感与 Pre-flight 清单
 - [tui-design-system](tui-design-system.md): TUI 视觉契约——记录 + 活动区 inline 形态、Omarchy 式居中栏、跟随终端 16 色、符号、空间与线框
 - [testing](testing.md): 测试策略与形状、TempEnv 隔离、mock 层级、测试镜像树
-- [fork-workflow](fork-workflow.md): `Laxpud/Nyxuri` 个人协作规则——分支职责、P4 代码/注释风格对齐、文档分工与 PR 边界
+- [fork-rules](fork-rules.md): `Laxpud/Nyxuri` 增量规则——分支职责、自治边界、多发行版适配红线与个人约定
 - [pr-branches](pr-branches.md): `tools/prepare-pr.py` 与 `.pr-exclude` 过滤流程，面向从个人分支导出干净 PR
 
 ## Reference
@@ -55,8 +55,7 @@
 - [operation-map](operation-map.md): 全部 CLI 命令目录（17 活动词 + enable/disable + help）
 - [delayed-decisions](delayed-decisions.md): 留待触发条件的事项、多合成器债务登记、被拒绝的规则
 - [i18n](i18n.md): 双语文案引擎（msg/text 协议）、宏变量替换与 translations.toml 契约
-- [ubuntu-compatibility](ubuntu-compatibility.md): Ubuntu 26.04 依赖供应、安装边界、Greeter/Fcitx5/Portal 限制
-- [fedora-compatibility](fedora-compatibility.md): Fedora 42/43 传统 DNF/RPM 支持范围、Niri 26.04 门槛与手动资源边界
+- [distro-compatibility](distro-compatibility.md): Ubuntu 26.04 与 Fedora 44/45 跨发行版依赖供给总表、安装边界与实测坑点
 - [roadmap](../ROADMAP.md): 跨域活跃待办（Shell 阶段明细见 shell/ROADMAP.md）
 
 ## Upstream（外部参考，冻结）

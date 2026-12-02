@@ -2,7 +2,7 @@
 
 > 本页记录 fork 的 PR 分支准备流程；实际行为以 [prepare-pr.py](../tools/prepare-pr.py) 为准。
 
-分支职责和授权边界见[个人协作规则](fork-workflow.md)。准备贡献时，脚本从 `upstream/main` 创建独立 worktree，只带入筛选后的净改动，不继承来源分支的个人提交历史。脚本只暂存改动，不提交、不推送、不创建 GitHub PR，也不切换当前工作目录的分支。
+分支职责和授权边界见[本 fork 规则](fork-rules.md)。准备贡献时，脚本从 `upstream/main` 创建独立 worktree，只带入筛选后的净改动，不继承来源分支的个人提交历史。脚本只暂存改动，不提交、不推送、不创建 GitHub PR，也不切换当前工作目录的分支。
 
 ## 排除清单
 
@@ -23,7 +23,7 @@
 - 上游已有的被排除文件保留目标上游版本，个人新增的被排除文件不加入 PR。
 - 重命名按删除旧路径、添加新路径分别筛选；重命名个人文件时，应同时考虑两个路径。
 
-仓库当前 `.pr-exclude` 除了排除 `tools/prepare-pr.py`、本页、`fork-workflow.md` 和 `fork-notes/`，也排除了包含个人入口链接的 `AGENTS.md` 与 `llms-wiki/llms.txt`。这样 PR 分支能直接保留上游版本的入口文件而不带出断链；但若本次 PR 新增了应被上游索引的正式文档（例如多发行版兼容页或 `plugins/` 下的正式说明），生成 PR worktree 后须手工在其中补齐上游 `llms.txt` 索引或公共文档路由，避免一并遗漏。
+仓库当前 `.pr-exclude` 除了排除 `tools/prepare-pr.py`、本页、`fork-rules.md` 和 `fork-notes/`，也排除了包含个人入口链接的 `AGENTS.md` 与 `llms-wiki/llms.txt`。这样 PR 分支能直接保留上游版本的入口文件而不带出断链；但若本次 PR 新增了应被上游索引的正式文档（例如多发行版兼容页或 `plugins/` 下的正式说明），生成 PR worktree 后须手工在其中补齐上游 `llms.txt` 索引或公共文档路由，避免一并遗漏。
 
 ## 使用
 

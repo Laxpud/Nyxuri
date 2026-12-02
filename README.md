@@ -145,8 +145,10 @@ nyxhelp                        # cheat sheet (nyxhelp keys for keybinds)
 
 ## Other Distributions
 
-- **Ubuntu 26.04**: APT/dpkg backend, core toolchain, Niri session, Fcitx5/Portal merge migration, and Greeter validation are adapted onto the plugin architecture; extra sources (Niri, Noctalia, Quickshell) and manual fonts still need user setup. See [Ubuntu Compatibility](llms-wiki/ubuntu-compatibility.md).
-- **Fedora 42/43**: Traditional mutable `dnf`/`dnf5` systems are adapted (immutable OSTree/bootc variants are refused; Fedora 41 ships Niri 25.08 and is blocked); core RPMs and plugin manifests are wired with manual supply checks (`starship`, `cliphist`, `noctalia`, `qs`, `matugen`, `greeter` unsupported). Verified against repository metadata and unit tests; graphical login-session acceptance is pending. See [Fedora Compatibility](llms-wiki/fedora-compatibility.md).
+- **Ubuntu 26.04**: APT/dpkg backend, core toolchain, Niri session, Fcitx5/Portal merge migration, and Greeter validation are adapted onto the plugin architecture; extra APT sources (`niri`, `noctalia`, `noctalia-greeter`, `quickshell`) and manual fonts still need user setup.
+- **Fedora 44 / 45**: Traditional mutable `dnf`/`dnf5` releases are adapted (EOL Fedora 43 and below, Rawhide, and immutable OSTree/Atomic/bootc variants are refused; Fedora 44 needs `updates` enabled for `niri >= 26.04` and `noctalia` v5). Core and Shell RPMs are wired (`starship`, `zed`, and fonts remain manual; stock `matugen 3.1.0` lacks `--source-color-index`; `mango` and `greeter` are unsupported). Verified against repository metadata, unpacked RPMs, and unit tests; graphical login-session acceptance is pending.
+
+See the full support matrix and per-distro notes in [Distro Compatibility](llms-wiki/distro-compatibility.md).
 
 ## Community
 

@@ -1,6 +1,6 @@
 # AGENTS.md (这个是给AI开发看的,当然你也可以看一下)
 
-> 本 fork（`Laxpud/Nyxuri`）的个人协作规则（分支职责、代码/注释风格对齐与 PR 边界）见 [llms-wiki/fork-workflow.md](llms-wiki/fork-workflow.md)。
+> 本 fork（`Laxpud/Nyxuri`）的个人协作规则（分支职责、代码/注释风格对齐与 PR 边界）见 [llms-wiki/fork-rules.md](llms-wiki/fork-rules.md)。
 
 ## 0. 关于作者 / 协作原则
 
