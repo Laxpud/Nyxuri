@@ -4,7 +4,7 @@
 
 ## 跨发行版适配总表
 
-以下为全部 14 个插件、核心工具链与 Nyxuri Shell 运行时的当前供给方式（Arch/CachyOS 原有顶层 `packages` / `packages_aur` 声明与 `packaging/` AUR 流程保持不变）：
+以下为全部 15 个插件、核心工具链与 Nyxuri Shell 运行时的当前供给方式（Arch/CachyOS 原有顶层 `packages` / `packages_aur` 声明与 `packaging/` AUR 流程保持不变）：
 
 | 项目 | Ubuntu（26.04） | Fedora（44 / 45 稳定版） | 关键备注 |
 | --- | --- | --- | --- |
@@ -24,6 +24,7 @@
 | `zed` | 手动探测（`zed`） | 手动探测（`zed`） | 探测 `zed` 可执行文件；Fedora 可由 Terra（`zed-cli`）或官方安装提供 |
 | `wallpapers` | 无系统包（`packages = []`） | 无系统包（`packages = []`） | 外部壁纸包仅在执行 `hooks/install-pack` 时需 `git`；视频壁纸可选 `mpvpaper` |
 | `laxpud-icons` | 无系统包（`packages = []`） | 无系统包（`packages = []`） | 本地资源与钩子自治 |
+| `laxpud-gtk` | 无系统包（`packages = []`） | 无系统包（`packages = []`） | 个人 GTK3/GTK4 纯配色模板，经 Noctalia drop-in 钩子自治 |
 
 ## 跨发行版共同边界
 

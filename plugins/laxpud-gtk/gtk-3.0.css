@@ -1,0 +1,100 @@
+/*
+ * GTK3 Material You 纯配色模板（laxpud 个人版）
+ * 配合 adw-gtk3(-dark) 仅映射配色令牌并去除窗口控制按钮常态底圆，与 GTK4/libadwaita 对齐。
+ *
+ * 由 Noctalia 经 zz-nyxuri-laxpud-gtk.toml 渲染到 ~/.config/gtk-3.0/gtk.css
+ */
+
+/* --- GTK3 legacy named colors → M3 映射（供旧 GTK3 与 Qt gtk3 平台主题读取） --- */
+@define-color theme_fg_color                   {{ colors.on_background.default.hex }};
+@define-color theme_text_color                 {{ colors.on_background.default.hex }};
+@define-color theme_bg_color                   {{ colors.surface_container_low.default.hex }};
+@define-color theme_base_color                 {{ colors.surface.default.hex }};
+@define-color theme_selected_bg_color          {{ colors.primary.default.hex }};
+@define-color theme_selected_fg_color          {{ colors.on_primary.default.hex }};
+@define-color insensitive_bg_color             {{ colors.surface.default.hex }};
+@define-color insensitive_fg_color             rgba({{ colors.on_surface.default.rgb_csv }}, 0.5);
+@define-color insensitive_base_color           {{ colors.surface_container.default.hex }};
+@define-color theme_unfocused_fg_color         {{ colors.on_background.default.hex }};
+@define-color theme_unfocused_text_color       {{ colors.on_surface_variant.default.hex }};
+@define-color theme_unfocused_bg_color         {{ colors.surface_container_low.default.hex }};
+@define-color theme_unfocused_base_color       {{ colors.surface.default.hex }};
+@define-color theme_unfocused_selected_bg_color {{ colors.secondary.default.hex }};
+@define-color theme_unfocused_selected_fg_color {{ colors.on_secondary.default.hex }};
+@define-color unfocused_insensitive_color      rgba({{ colors.on_surface.default.rgb_csv }}, 0.5);
+@define-color borders                          rgba({{ colors.outline.default.rgb_csv }}, 0.16);
+@define-color unfocused_borders                rgba({{ colors.outline.default.rgb_csv }}, 0.12);
+@define-color warning_color                    #FDD633;
+@define-color error_color                      {{ colors.error.default.hex }};
+@define-color success_color                    #81C995;
+@define-color wm_title                         {{ colors.on_surface.default.hex }};
+@define-color wm_unfocused_title               rgba({{ colors.on_surface_variant.default.rgb_csv }}, 0.7);
+@define-color wm_highlight                     rgba({{ colors.on_surface_variant.default.rgb_csv }}, 0.1);
+@define-color wm_bg                            {{ colors.surface_container.default.hex }};
+@define-color wm_unfocused_bg                  {{ colors.surface_container_low.default.hex }};
+@define-color wm_button_close_icon             {{ colors.on_surface.default.hex }};
+@define-color wm_button_close_hover_bg         {{ colors.secondary.default.hex }};
+@define-color wm_button_close_active_bg        {{ colors.outline.default.hex }};
+@define-color content_view_bg                  {{ colors.surface.default.hex }};
+@define-color placeholder_text_color           {{ colors.on_surface_variant.default.hex }};
+@define-color text_view_bg                     {{ colors.surface.default.hex }};
+
+/* --- libadwaita / adw-gtk3 named colors → M3 映射 --- */
+@define-color accent_bg_color            {{ colors.primary.default.hex }};
+@define-color accent_fg_color            {{ colors.on_primary.default.hex }};
+@define-color accent_color               {{ colors.primary.default.hex }};
+@define-color destructive_bg_color       {{ colors.error.default.hex }};
+@define-color destructive_fg_color       {{ colors.on_error.default.hex }};
+@define-color destructive_color          {{ colors.error.default.hex }};
+@define-color success_bg_color           #C5E1A5;
+@define-color success_fg_color           #33691E;
+@define-color warning_bg_color           #FFE082;
+@define-color warning_fg_color           #E65100;
+@define-color error_bg_color             {{ colors.error.default.hex }};
+@define-color error_fg_color             {{ colors.on_error.default.hex }};
+@define-color window_bg_color            {{ colors.surface_container_low.default.hex }};
+@define-color window_fg_color            {{ colors.on_surface.default.hex }};
+@define-color view_bg_color              {{ colors.surface.default.hex }};
+@define-color view_fg_color              {{ colors.on_surface.default.hex }};
+@define-color headerbar_bg_color         {{ colors.surface_container.default.hex }};
+@define-color headerbar_fg_color         {{ colors.on_surface.default.hex }};
+@define-color headerbar_border_color     {{ colors.on_surface.default.hex }};
+@define-color headerbar_backdrop_color   {{ colors.surface_container_low.default.hex }};
+@define-color headerbar_shade_color      rgba(0, 0, 0, 0.18);
+@define-color card_bg_color              {{ colors.surface_container.default.hex }};
+@define-color card_fg_color              {{ colors.on_surface.default.hex }};
+@define-color card_shade_color           rgba(0, 0, 0, 0.12);
+@define-color dialog_bg_color            {{ colors.surface_container_high.default.hex }};
+@define-color dialog_fg_color            {{ colors.on_surface.default.hex }};
+@define-color popover_bg_color           {{ colors.surface_container_high.default.hex }};
+@define-color popover_fg_color           {{ colors.on_surface.default.hex }};
+@define-color thumbnail_bg_color         {{ colors.surface_container_highest.default.hex }};
+@define-color thumbnail_fg_color         {{ colors.on_surface.default.hex }};
+@define-color shade_color                rgba(0, 0, 0, 0.25);
+@define-color scrollbar_outline_color    rgba(0, 0, 0, 0.5);
+@define-color sidebar_bg_color           {{ colors.surface_container.default.hex }};
+@define-color sidebar_fg_color           {{ colors.on_surface.default.hex }};
+@define-color sidebar_border_color       rgba({{ colors.outline_variant.default.rgb_csv }}, 0.35);
+@define-color sidebar_backdrop_color     {{ colors.surface_container_low.default.hex }};
+
+/* --- 窗口控制按钮：平时无圆圈底色，悬停/按下轻微高亮（与 GTK4 对齐） --- */
+button.titlebutton:not(.appmenu),
+headerbar.default-decoration button.titlebutton,
+.default-decoration.titlebar:not(headerbar) button.titlebutton,
+.ssd .titlebar.default-decoration button.titlebutton {
+    background-color: transparent;
+}
+
+button.titlebutton:not(.appmenu):hover,
+headerbar.default-decoration button.titlebutton:hover,
+.default-decoration.titlebar:not(headerbar) button.titlebutton:hover,
+.ssd .titlebar.default-decoration button.titlebutton:hover {
+    background-color: alpha(currentColor, 0.12);
+}
+
+button.titlebutton:not(.appmenu):active,
+headerbar.default-decoration button.titlebutton:active,
+.default-decoration.titlebar:not(headerbar) button.titlebutton:active,
+.ssd .titlebar.default-decoration button.titlebutton:active {
+    background-color: alpha(currentColor, 0.24);
+}

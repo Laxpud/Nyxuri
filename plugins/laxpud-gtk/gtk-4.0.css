@@ -1,0 +1,139 @@
+/*
+ * GTK4 Material You 纯配色模板（laxpud 个人版）
+ * 仅映射 libadwaita 1.9 配色令牌并保留原生控件几何与层次，移除 HyprYou widget 覆写，
+ * 并将窗口控制按钮改为平时透明无底圆、悬停/按下微亮。
+ *
+ * 由 Noctalia 经 zz-nyxuri-laxpud-gtk.toml 渲染到 ~/.config/gtk-4.0/gtk.css
+ */
+
+/* --- 语义色（模式无关，不应跟随壁纸） --- */
+@define-color warning_color              #FDD633;
+@define-color success_color              #81C995;
+@define-color success_bg_color           #C5E1A5;
+@define-color success_fg_color           #33691E;
+@define-color warning_bg_color           #FFE082;
+@define-color warning_fg_color           #E65100;
+
+/* --- 窗口控制按钮：平时无圆圈底色，悬停/按下轻微高亮 --- */
+windowcontrols > button > image {
+    background-color: transparent;
+}
+
+windowcontrols > button:hover > image {
+    background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+windowcontrols > button:active > image {
+    background-color: color-mix(in srgb, currentColor 24%, transparent);
+}
+
+/* ============================================================ */
+/*  Dark mode — libadwaita 1.9 M3 配色映射                      */
+/* ============================================================ */
+@media (prefers-color-scheme: dark) {
+
+@define-color accent_bg_color            {{ colors.primary.dark.hex }};
+@define-color accent_fg_color            {{ colors.on_primary.dark.hex }};
+@define-color accent_color               {{ colors.primary.dark.hex }};
+@define-color destructive_bg_color       {{ colors.error.dark.hex }};
+@define-color destructive_fg_color       {{ colors.on_error.dark.hex }};
+@define-color destructive_color          {{ colors.error.dark.hex }};
+@define-color error_bg_color             {{ colors.error.dark.hex }};
+@define-color error_fg_color             {{ colors.on_error.dark.hex }};
+@define-color error_color                {{ colors.error.dark.hex }};
+
+/* 遵循 libadwaita 原生明暗层次：view 最深 < window < sidebar/headerbar < dialog/popover */
+@define-color view_bg_color              {{ colors.surface.dark.hex }};
+@define-color view_fg_color              {{ colors.on_surface.dark.hex }};
+@define-color window_bg_color            {{ colors.surface_container_low.dark.hex }};
+@define-color window_fg_color            {{ colors.on_surface.dark.hex }};
+@define-color sidebar_bg_color           {{ colors.surface_container.dark.hex }};
+@define-color sidebar_fg_color           {{ colors.on_surface.dark.hex }};
+@define-color sidebar_backdrop_color     {{ colors.surface_container_low.dark.hex }};
+@define-color sidebar_border_color       rgba(0, 0, 0, 0.36);
+@define-color sidebar_shade_color        rgba(0, 0, 0, 0.25);
+@define-color secondary_sidebar_bg_color {{ colors.surface_container_low.dark.hex }};
+@define-color secondary_sidebar_fg_color {{ colors.on_surface.dark.hex }};
+@define-color secondary_sidebar_backdrop_color {{ colors.surface.dark.hex }};
+@define-color secondary_sidebar_border_color rgba(0, 0, 0, 0.36);
+@define-color headerbar_bg_color         {{ colors.surface_container.dark.hex }};
+@define-color headerbar_fg_color         {{ colors.on_surface.dark.hex }};
+@define-color headerbar_border_color     {{ colors.on_surface.dark.hex }};
+@define-color headerbar_backdrop_color   {{ colors.surface_container_low.dark.hex }};
+@define-color headerbar_shade_color      rgba(0, 0, 0, 0.36);
+@define-color card_bg_color              rgba({{ colors.on_surface.dark.rgb_csv }}, 0.08);
+@define-color card_fg_color              {{ colors.on_surface.dark.hex }};
+@define-color card_shade_color           rgba(0, 0, 0, 0.36);
+@define-color dialog_bg_color            {{ colors.surface_container_high.dark.hex }};
+@define-color dialog_fg_color            {{ colors.on_surface.dark.hex }};
+@define-color popover_bg_color           {{ colors.surface_container_high.dark.hex }};
+@define-color popover_fg_color           {{ colors.on_surface.dark.hex }};
+@define-color popover_shade_color        rgba(0, 0, 0, 0.25);
+@define-color thumbnail_bg_color         {{ colors.surface_container_highest.dark.hex }};
+@define-color thumbnail_fg_color         {{ colors.on_surface.dark.hex }};
+@define-color shade_color                rgba(0, 0, 0, 0.25);
+@define-color scrollbar_outline_color    rgba(0, 0, 0, 0.5);
+
+/* 覆盖 Ubuntu libadwaita 内置的 Yaru 橙色 accent 变量，使其跟随 Material You */
+:root {
+    --accent-bg-color: @accent_bg_color;
+    --accent-fg-color: @accent_fg_color;
+    --accent-color: @accent_color;
+}
+
+} /* end @media dark */
+
+/* ============================================================ */
+/*  Light mode — libadwaita 1.9 M3 配色映射                     */
+/* ============================================================ */
+@media (prefers-color-scheme: light) {
+
+@define-color accent_bg_color            {{ colors.primary.light.hex }};
+@define-color accent_fg_color            {{ colors.on_primary.light.hex }};
+@define-color accent_color               {{ colors.primary.light.hex }};
+@define-color destructive_bg_color       {{ colors.error.light.hex }};
+@define-color destructive_fg_color       {{ colors.on_error.light.hex }};
+@define-color destructive_color          {{ colors.error.light.hex }};
+@define-color error_bg_color             {{ colors.error.light.hex }};
+@define-color error_fg_color             {{ colors.on_error.light.hex }};
+@define-color error_color                {{ colors.error.light.hex }};
+
+/* 浅色层次：view 最亮 > window/headerbar > sidebar 微带底色 */
+@define-color view_bg_color              {{ colors.surface_container_lowest.light.hex }};
+@define-color view_fg_color              {{ colors.on_surface.light.hex }};
+@define-color window_bg_color            {{ colors.surface.light.hex }};
+@define-color window_fg_color            {{ colors.on_surface.light.hex }};
+@define-color sidebar_bg_color           {{ colors.surface_container_low.light.hex }};
+@define-color sidebar_fg_color           {{ colors.on_surface.light.hex }};
+@define-color sidebar_backdrop_color     {{ colors.surface_container.light.hex }};
+@define-color sidebar_border_color       rgba(0, 0, 0, 0.08);
+@define-color sidebar_shade_color        rgba(0, 0, 0, 0.06);
+@define-color secondary_sidebar_bg_color {{ colors.surface_container_low.light.hex }};
+@define-color secondary_sidebar_fg_color {{ colors.on_surface.light.hex }};
+@define-color secondary_sidebar_backdrop_color {{ colors.surface_container.light.hex }};
+@define-color secondary_sidebar_border_color rgba(0, 0, 0, 0.08);
+@define-color headerbar_bg_color         {{ colors.surface.light.hex }};
+@define-color headerbar_fg_color         {{ colors.on_surface.light.hex }};
+@define-color headerbar_border_color     {{ colors.on_surface.light.hex }};
+@define-color headerbar_backdrop_color   {{ colors.surface_container_low.light.hex }};
+@define-color headerbar_shade_color      rgba(0, 0, 0, 0.09);
+@define-color card_bg_color              {{ colors.surface_container_lowest.light.hex }};
+@define-color card_fg_color              {{ colors.on_surface.light.hex }};
+@define-color card_shade_color           rgba(0, 0, 0, 0.09);
+@define-color dialog_bg_color            {{ colors.surface_container_lowest.light.hex }};
+@define-color dialog_fg_color            {{ colors.on_surface.light.hex }};
+@define-color popover_bg_color           {{ colors.surface_container_lowest.light.hex }};
+@define-color popover_fg_color           {{ colors.on_surface.light.hex }};
+@define-color popover_shade_color        rgba(0, 0, 0, 0.08);
+@define-color thumbnail_bg_color         {{ colors.surface_container_lowest.light.hex }};
+@define-color thumbnail_fg_color         {{ colors.on_surface.light.hex }};
+@define-color shade_color                rgba(0, 0, 0, 0.08);
+@define-color scrollbar_outline_color    rgba(255, 255, 255, 0.5);
+
+:root {
+    --accent-bg-color: @accent_bg_color;
+    --accent-fg-color: @accent_fg_color;
+    --accent-color: @accent_color;
+}
+
+} /* end @media light */

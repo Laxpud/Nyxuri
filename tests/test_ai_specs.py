@@ -389,8 +389,9 @@ class TestAISpecs(unittest.TestCase):
                             line, rf"^\s*{dead}\s*=",
                             f"{d.name} still declares the retired key '{dead}'",
                         )
-        self.assertEqual(len(shipped), 14)
+        self.assertEqual(len(shipped), 15)
         self.assertTrue((plugins / "laxpud-icons" / "index.theme").is_file())
+        self.assertTrue((plugins / "laxpud-gtk" / "gtk-4.0.css").is_file())
         for gone in ("telegram", "steam", "vscode", "nautilus", "shelly", "quickshell"):
             self.assertFalse((plugins / gone).exists(), f"{gone} supply plugin must be gone")
 

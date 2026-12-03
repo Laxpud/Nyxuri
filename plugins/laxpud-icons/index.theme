@@ -1,7 +1,7 @@
 [Icon Theme]
 Name=Laxpud Icons
-Comment=Personal icon overlay inheriting hicolor, Adwaita, and Breeze
-Inherits=hicolor,Adwaita,breeze
+Comment=Personal icon overlay inheriting Adwaita and hicolor
+Inherits=Adwaita,hicolor
 Directories=apps
 
 [apps]

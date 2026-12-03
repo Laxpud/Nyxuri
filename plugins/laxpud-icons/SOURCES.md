@@ -1,6 +1,6 @@
 # Laxpud-Icons 图标来源与许可说明
 
-`Laxpud-Icons` 是个人图标覆写层（overlay），通过 `index.theme` 的 `Inherits=hicolor,Adwaita,breeze`
+`Laxpud-Icons` 是个人图标覆写层（overlay），通过 `index.theme` 的 `Inherits=Adwaita,hicolor`
 引用系统已安装的图标主题，不复制或重新分发这些基础主题中的文件。
 
 ## 包含的第三方图标

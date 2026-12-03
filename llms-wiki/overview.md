@@ -26,7 +26,7 @@ Nyxuri/
 │   ├─ ui/            终端交互：tui（行式交互组件与样式）· menus（菜单路由）· workflows（整装编排）
 │   ├─ tui/           T2 Textual 全栈界面（隔离在此目录；运行环境不满足时回退 CLI）
 │   └─ cli.py · translations.toml（双语文案）· launcher.sh
-├─ plugins/           蓝图 · 14 目录 = 14 真插件（含个人图标插件 laxpud-icons；wallpapers/theme/fcitx5-rime/xdg-desktop-portal/laxpud-icons 为 merge 共享生活区）
+├─ plugins/           蓝图 · 15 目录 = 15 真插件（含个人图标插件 laxpud-icons 与 GTK 纯配色模板插件 laxpud-gtk；wallpapers/theme/fcitx5-rime/xdg-desktop-portal/laxpud-icons/laxpud-gtk 为 merge 共享生活区）
 ├─ shell/             自研 Quickshell 桌面（契约见 shell/AGENTS.md；`shell/plugins/` 为
 │                     shell 命名空间蓝图，12 个 runtime 插件，KM4）
 ├─ tests/             镜像源码树：deploy/ pkg/ state/ desktop/ installer/
