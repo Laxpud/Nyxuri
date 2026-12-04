@@ -1,0 +1,8 @@
+#!/usr/bin/env python3
+"""Withdraw personal Niri Qt/KDE theme override and restore Plasma kdeglobals."""
+import sys
+
+sys.dont_write_bytecode = True
+from qt_theme import deactivate
+
+deactivate()

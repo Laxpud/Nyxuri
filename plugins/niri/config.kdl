@@ -77,5 +77,6 @@ cursor {
 // 动态引入 Noctalia 生成的主题配色 (受 Manifest preserve 保护)
 include optional=true "noctalia.kdl"
 include optional=true "icons.kdl"
+include optional=true "qt.kdl"
 
 include "__custom__.kdl"

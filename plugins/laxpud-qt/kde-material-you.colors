@@ -1,0 +1,153 @@
+# KDE Material You 动态配色模板（laxpud 个人版）
+# 对齐 laxpud-gtk 的 libadwaita 1.9 明暗层次：View (surface) / Window (surface_container_low) /
+# Header & Button (surface_container) / Tooltip (surface_container_high) / Accent (primary)。
+# 由 Noctalia 经 zz-nyxuri-laxpud-qt.toml 渲染到私有暂存区，再由 commit-qt 校验并应用。
+
+[ColorEffects:Disabled]
+Color=56,56,56
+ColorAmount=0
+ColorEffect=0
+ContrastAmount=0.65
+ContrastEffect=1
+IntensityAmount=0.1
+IntensityEffect=2
+
+[ColorEffects:Inactive]
+ChangeSelectionColor=true
+Color=112,111,110
+ColorAmount=0.025
+ColorEffect=2
+ContrastAmount=0.1
+ContrastEffect=2
+Enable=false
+IntensityAmount=0
+IntensityEffect=0
+
+[Colors:Button]
+BackgroundAlternate={{ colors.primary_container.default.rgb_csv }}
+BackgroundNormal={{ colors.surface_container.default.rgb_csv }}
+DecorationFocus={{ colors.primary.default.rgb_csv }}
+DecorationHover={{ colors.primary.default.rgb_csv }}
+ForegroundActive={{ colors.primary.default.rgb_csv }}
+ForegroundInactive={{ colors.on_surface_variant.default.rgb_csv }}
+ForegroundLink={{ colors.primary.default.rgb_csv }}
+ForegroundNegative={{ colors.error.default.rgb_csv }}
+ForegroundNeutral=246,116,0
+ForegroundNormal={{ colors.on_surface.default.rgb_csv }}
+ForegroundPositive=39,174,96
+ForegroundVisited={{ colors.tertiary.default.rgb_csv }}
+
+[Colors:Complementary]
+BackgroundAlternate={{ colors.surface_container.default.rgb_csv }}
+BackgroundNormal={{ colors.surface_container_low.default.rgb_csv }}
+DecorationFocus={{ colors.primary.default.rgb_csv }}
+DecorationHover={{ colors.primary.default.rgb_csv }}
+ForegroundActive={{ colors.primary.default.rgb_csv }}
+ForegroundInactive={{ colors.on_surface_variant.default.rgb_csv }}
+ForegroundLink={{ colors.primary.default.rgb_csv }}
+ForegroundNegative={{ colors.error.default.rgb_csv }}
+ForegroundNeutral=246,116,0
+ForegroundNormal={{ colors.on_surface.default.rgb_csv }}
+ForegroundPositive=39,174,96
+ForegroundVisited={{ colors.tertiary.default.rgb_csv }}
+
+[Colors:Header]
+BackgroundAlternate={{ colors.surface_container_low.default.rgb_csv }}
+BackgroundNormal={{ colors.surface_container.default.rgb_csv }}
+DecorationFocus={{ colors.primary.default.rgb_csv }}
+DecorationHover={{ colors.primary.default.rgb_csv }}
+ForegroundActive={{ colors.primary.default.rgb_csv }}
+ForegroundInactive={{ colors.on_surface_variant.default.rgb_csv }}
+ForegroundLink={{ colors.primary.default.rgb_csv }}
+ForegroundNegative={{ colors.error.default.rgb_csv }}
+ForegroundNeutral=246,116,0
+ForegroundNormal={{ colors.on_surface.default.rgb_csv }}
+ForegroundPositive=39,174,96
+ForegroundVisited={{ colors.tertiary.default.rgb_csv }}
+
+[Colors:Header][Inactive]
+BackgroundAlternate={{ colors.surface_container.default.rgb_csv }}
+BackgroundNormal={{ colors.surface_container_low.default.rgb_csv }}
+DecorationFocus={{ colors.primary.default.rgb_csv }}
+DecorationHover={{ colors.primary.default.rgb_csv }}
+ForegroundActive={{ colors.primary.default.rgb_csv }}
+ForegroundInactive={{ colors.on_surface_variant.default.rgb_csv }}
+ForegroundLink={{ colors.primary.default.rgb_csv }}
+ForegroundNegative={{ colors.error.default.rgb_csv }}
+ForegroundNeutral=246,116,0
+ForegroundNormal={{ colors.on_surface.default.rgb_csv }}
+ForegroundPositive=39,174,96
+ForegroundVisited={{ colors.tertiary.default.rgb_csv }}
+
+[Colors:Selection]
+BackgroundAlternate={{ colors.primary_container.default.rgb_csv }}
+BackgroundNormal={{ colors.primary.default.rgb_csv }}
+DecorationFocus={{ colors.primary.default.rgb_csv }}
+DecorationHover={{ colors.primary.default.rgb_csv }}
+ForegroundActive={{ colors.on_primary.default.rgb_csv }}
+ForegroundInactive={{ colors.on_primary_container.default.rgb_csv }}
+ForegroundLink={{ colors.on_primary.default.rgb_csv }}
+ForegroundNegative={{ colors.error.default.rgb_csv }}
+ForegroundNeutral=246,116,0
+ForegroundNormal={{ colors.on_primary.default.rgb_csv }}
+ForegroundPositive=39,174,96
+ForegroundVisited={{ colors.on_primary_container.default.rgb_csv }}
+
+[Colors:Tooltip]
+BackgroundAlternate={{ colors.surface_container.default.rgb_csv }}
+BackgroundNormal={{ colors.surface_container_high.default.rgb_csv }}
+DecorationFocus={{ colors.primary.default.rgb_csv }}
+DecorationHover={{ colors.primary.default.rgb_csv }}
+ForegroundActive={{ colors.primary.default.rgb_csv }}
+ForegroundInactive={{ colors.on_surface_variant.default.rgb_csv }}
+ForegroundLink={{ colors.primary.default.rgb_csv }}
+ForegroundNegative={{ colors.error.default.rgb_csv }}
+ForegroundNeutral=246,116,0
+ForegroundNormal={{ colors.on_surface.default.rgb_csv }}
+ForegroundPositive=39,174,96
+ForegroundVisited={{ colors.tertiary.default.rgb_csv }}
+
+[Colors:View]
+BackgroundAlternate={{ colors.surface_container_low.default.rgb_csv }}
+BackgroundNormal={{ colors.surface.default.rgb_csv }}
+DecorationFocus={{ colors.primary.default.rgb_csv }}
+DecorationHover={{ colors.primary.default.rgb_csv }}
+ForegroundActive={{ colors.primary.default.rgb_csv }}
+ForegroundInactive={{ colors.on_surface_variant.default.rgb_csv }}
+ForegroundLink={{ colors.primary.default.rgb_csv }}
+ForegroundNegative={{ colors.error.default.rgb_csv }}
+ForegroundNeutral=246,116,0
+ForegroundNormal={{ colors.on_surface.default.rgb_csv }}
+ForegroundPositive=39,174,96
+ForegroundVisited={{ colors.tertiary.default.rgb_csv }}
+
+[Colors:Window]
+BackgroundAlternate={{ colors.surface_container.default.rgb_csv }}
+BackgroundNormal={{ colors.surface_container_low.default.rgb_csv }}
+DecorationFocus={{ colors.primary.default.rgb_csv }}
+DecorationHover={{ colors.primary.default.rgb_csv }}
+ForegroundActive={{ colors.primary.default.rgb_csv }}
+ForegroundInactive={{ colors.on_surface_variant.default.rgb_csv }}
+ForegroundLink={{ colors.primary.default.rgb_csv }}
+ForegroundNegative={{ colors.error.default.rgb_csv }}
+ForegroundNeutral=246,116,0
+ForegroundNormal={{ colors.on_surface.default.rgb_csv }}
+ForegroundPositive=39,174,96
+ForegroundVisited={{ colors.tertiary.default.rgb_csv }}
+
+[General]
+AccentColor={{ colors.primary.default.rgb_csv }}
+ColorScheme=NyxuriMaterialYou
+Name=Nyxuri Material You
+shadeSortColumn=true
+
+[KDE]
+contrast=4
+
+[WM]
+activeBackground={{ colors.surface_container.default.rgb_csv }}
+activeBlend={{ colors.on_surface.default.rgb_csv }}
+activeForeground={{ colors.on_surface.default.rgb_csv }}
+inactiveBackground={{ colors.surface_container_low.default.rgb_csv }}
+inactiveBlend={{ colors.on_surface_variant.default.rgb_csv }}
+inactiveForeground={{ colors.on_surface_variant.default.rgb_csv }}

@@ -1,0 +1,8 @@
+#!/usr/bin/env python3
+"""Activate personal Niri Qt/KDE Material You theme and session isolation."""
+import sys
+
+sys.dont_write_bytecode = True
+from qt_theme import activate
+
+activate()

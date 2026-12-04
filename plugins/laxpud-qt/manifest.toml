@@ -1,0 +1,19 @@
+# Personal Niri Qt/KDE Material You theme & Breeze/breeze-dark session isolation;
+# hooks manage Noctalia drop-in, Niri env slot, and Plasma-safe kdeglobals lifecycle.
+schemaVersion = 1
+id = "laxpud-qt"
+kinds = ["config"]
+target = "~/.config/nyxuri/templates/laxpud-qt"
+morphology = "merge"
+optional = true
+packages = []
+label = "Laxpud Qt Theme"
+category = "system"
+post_install = "activate"
+post_remove = "deactivate"
+
+[platforms.ubuntu]
+packages = []
+
+[platforms.fedora]
+packages = []

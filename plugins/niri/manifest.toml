@@ -12,7 +12,7 @@ schemaVersion = 1
 id = "niri"
 category = "compositor"
 kinds = ["config"]
-preserve = ["monitor.kdl", "effects.kdl", "effects_normal.kdl", "glow.kdl", "colors.kdl", "noctalia.kdl", "icons.kdl", "eyecare_temp", "layout.kdl"]
+preserve = ["monitor.kdl", "effects.kdl", "effects_normal.kdl", "glow.kdl", "colors.kdl", "noctalia.kdl", "icons.kdl", "qt.kdl", "eyecare_temp", "layout.kdl"]
 chmod = ["scripts/*.sh", "scripts/*.py"]
 
 [forms]

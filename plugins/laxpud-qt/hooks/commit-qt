@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""Commit a Noctalia-rendered KDE color scheme and hot-reload live Niri Qt/KDE apps."""
+import sys
+
+sys.dont_write_bytecode = True
+from qt_theme import commit
+
+if len(sys.argv) != 2:
+    raise SystemExit('Usage: commit-qt <generation>')
+commit(sys.argv[1])
