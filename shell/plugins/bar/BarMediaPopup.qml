@@ -8,7 +8,7 @@ import qs.commons.i18n
 Rectangle {
     id: root
 
-    signal closeRequested()
+    signal closeRequested
     property bool presented: false
 
     width: 320
@@ -18,7 +18,7 @@ Rectangle {
     border.color: Appearance.colors.colOutlineVariant
     border.width: 1
 
-    property var player: MediaService.active
+    property var player: MprisController.barActivePlayer
     property bool isPlaying: player && player.isPlaying
 
     RowLayout {
@@ -54,7 +54,7 @@ Rectangle {
             Layout.fillHeight: true
             spacing: 2
 
-            Text {
+            StyledText {
                 Layout.fillWidth: true
                 text: root.player?.trackTitle || I18n.tr("No media")
                 font.family: Appearance.font.main
@@ -64,7 +64,7 @@ Rectangle {
                 elide: Text.ElideRight
             }
 
-            Text {
+            StyledText {
                 Layout.fillWidth: true
                 text: root.player?.trackArtist || I18n.tr("Not playing")
                 font.family: Appearance.font.main
@@ -79,7 +79,8 @@ Rectangle {
                 RippleButton {
                     implicitWidth: 28
                     implicitHeight: 28
-                    onClicked: if (root.player?.canGoPrevious) root.player.previous()
+                    onClicked: if (root.player?.canGoPrevious)
+                        root.player.previous()
                     MaterialSymbol {
                         anchors.centerIn: parent
                         text: "skip_previous"
@@ -91,7 +92,8 @@ Rectangle {
                 RippleButton {
                     implicitWidth: 28
                     implicitHeight: 28
-                    onClicked: if (root.player?.canControl) root.player.playPause()
+                    onClicked: if (root.player?.canControl)
+                        root.player.playPause()
                     MaterialSymbol {
                         anchors.centerIn: parent
                         text: root.isPlaying ? "pause" : "play_arrow"
@@ -103,7 +105,8 @@ Rectangle {
                 RippleButton {
                     implicitWidth: 28
                     implicitHeight: 28
-                    onClicked: if (root.player?.canGoNext) root.player.next()
+                    onClicked: if (root.player?.canGoNext)
+                        root.player.next()
                     MaterialSymbol {
                         anchors.centerIn: parent
                         text: "skip_next"

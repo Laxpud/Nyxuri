@@ -131,50 +131,34 @@ RowLayout {
                 antialiasing: true
 
                 Behavior on topLeftRadius {
-                    NumberAnimation {
-                        duration: Appearance.animation.elementResize.duration
-                        easing.type: Appearance.animation.elementResize.type
-                        easing.bezierCurve: Appearance.animation.elementResize.bezierCurve
+                    M3SpatialAnim {
+                        speed: M3Motion.normal
                     }
-
                 }
 
                 Behavior on color {
-                    ColorAnimation {
-                        duration: Appearance.animation.expressiveEffects.duration
-                        easing.type: Appearance.animation.expressiveEffects.type
-                        easing.bezierCurve: Appearance.animation.expressiveEffects.bezierCurve
+                    M3ColorAnim {
+                        speed: M3Motion.fast
                     }
-
                 }
 
                 Behavior on topRightRadius {
-                    NumberAnimation {
-                        duration: Appearance.animation.elementResize.duration
-                        easing.type: Appearance.animation.elementResize.type
-                        easing.bezierCurve: Appearance.animation.elementResize.bezierCurve
+                    M3SpatialAnim {
+                        speed: M3Motion.normal
                     }
-
                 }
 
                 Behavior on bottomLeftRadius {
-                    NumberAnimation {
-                        duration: Appearance.animation.elementResize.duration
-                        easing.type: Appearance.animation.elementResize.type
-                        easing.bezierCurve: Appearance.animation.elementResize.bezierCurve
+                    M3SpatialAnim {
+                        speed: M3Motion.normal
                     }
-
                 }
 
                 Behavior on bottomRightRadius {
-                    NumberAnimation {
-                        duration: Appearance.animation.elementResize.duration
-                        easing.type: Appearance.animation.elementResize.type
-                        easing.bezierCurve: Appearance.animation.elementResize.bezierCurve
+                    M3SpatialAnim {
+                        speed: M3Motion.normal
                     }
-
                 }
-
             }
 
             Row {
@@ -190,17 +174,13 @@ RowLayout {
                     anchors.verticalCenter: parent.verticalCenter
 
                     Behavior on color {
-                        ColorAnimation {
-                            duration: Appearance.animation.expressiveEffects.duration
-                            easing.type: Appearance.animation.expressiveEffects.type
-                            easing.bezierCurve: Appearance.animation.expressiveEffects.bezierCurve
+                        M3ColorAnim {
+                            speed: M3Motion.fast
                         }
-
                     }
-
                 }
 
-                Text {
+                StyledText {
                     id: label
 
                     text: segment.labelText
@@ -212,16 +192,11 @@ RowLayout {
                     anchors.verticalCenter: parent.verticalCenter
 
                     Behavior on color {
-                        ColorAnimation {
-                            duration: Appearance.animation.expressiveEffects.duration
-                            easing.type: Appearance.animation.expressiveEffects.type
-                            easing.bezierCurve: Appearance.animation.expressiveEffects.bezierCurve
+                        M3ColorAnim {
+                            speed: M3Motion.fast
                         }
-
                     }
-
                 }
-
             }
 
             MouseArea {
@@ -235,31 +210,22 @@ RowLayout {
                 z: 3
             }
 
-            StyledToolTip {
+            PopupToolTip {
                 extraVisibleCondition: segmentMouse.containsMouse && segment.tooltipText !== ""
                 text: segment.tooltipText
             }
 
             Behavior on Layout.preferredWidth {
-                NumberAnimation {
-                    duration: Appearance.animation.elementResize.duration
-                    easing.type: Appearance.animation.elementResize.type
-                    easing.bezierCurve: Appearance.animation.elementResize.bezierCurve
+                M3SpatialAnim {
+                    speed: M3Motion.normal
                 }
-
             }
 
             Behavior on scale {
-                NumberAnimation {
-                    duration: Appearance.animation.clickBounce.duration
-                    easing.type: Appearance.animation.clickBounce.type
-                    easing.bezierCurve: Appearance.animation.clickBounce.bezierCurve
+                M3SpatialAnim {
+                    speed: M3Motion.normal
                 }
-
             }
-
         }
-
     }
-
 }

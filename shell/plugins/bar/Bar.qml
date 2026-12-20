@@ -24,6 +24,19 @@ Scope {
     // the probe takes the newest).
     property var windowProbe: null
 
+    BluetoothPairingPrompt {}
+
+    function islandState(): string {
+        return ActionGateway.islandHost ? ActionGateway.islandHost.invoke("state") : "UNAVAILABLE";
+    }
+
+    function islandLyricsState(): string {
+        return ActionGateway.islandHost ? ActionGateway.islandHost.invoke("lyrics") : "UNAVAILABLE";
+    }
+
+    function primaryOutputName(): string {
+        return Quickshell.screens && Quickshell.screens.length > 0 ? String(Quickshell.screens[0].name || "") : "";
+    }
     IpcHandler {
         target: "bar"
 
@@ -41,6 +54,17 @@ Scope {
             GlobalStates.barOpen = true;
             return "OPEN";
         }
+
+        function status(): string {
+            return JSON.stringify({
+                barOpen: GlobalStates.barOpen,
+                screenLocked: GlobalStates.screenLocked,
+                horizontalWanted: bar.horizontalWanted,
+                horizontalReady: bar.horizontalReady,
+                screens: bar.screenSnapshots(),
+                hosts: bar.hostStatusReport()
+            });
+        }
     }
 
     IpcHandler {
@@ -48,6 +72,287 @@ Scope {
 
         function state(): string {
             return ActionGateway.islandHost ? ActionGateway.islandHost.invoke("state") : "UNAVAILABLE";
+        }
+
+        function timer(): string {
+            return ActionGateway.islandHost ? ActionGateway.islandHost.invoke("timer") : "UNAVAILABLE";
+        }
+
+        function recording(): string {
+            return ActionGateway.islandHost ? ActionGateway.islandHost.invoke("recording") : "UNAVAILABLE";
+        }
+
+        function lyrics(): string {
+            return ActionGateway.islandHost ? ActionGateway.islandHost.invoke("lyrics") : "UNAVAILABLE";
+        }
+    }
+
+    IpcHandler {
+        target: "timer"
+
+        function status(): string {
+            return JSON.stringify({
+                kind: TimerState.activeKind,
+                pomodoroRunning: TimerState.pomodoroRunning,
+                pomodoroSecondsLeft: TimerState.pomodoroSecondsLeft,
+                stopwatchRunning: TimerState.stopwatchRunning,
+                stopwatchTime: TimerState.stopwatchTime,
+                active: TimerState.hasActiveTimer,
+                running: TimerState.activeTimerRunning,
+                value: TimerState.activeTimerText,
+                icon: TimerState.activeTimerIcon,
+                content: bar.islandState()
+            });
+        }
+
+        function start(): string {
+            if (!TimerState.activeTimerRunning)
+                TimerState.toggleActiveTimer();
+            return status();
+        }
+
+        function pause(): string {
+            if (TimerState.pomodoroRunning)
+                TimerState.togglePomodoro();
+            else if (TimerState.stopwatchRunning)
+                TimerState.toggleStopwatch();
+            return status();
+        }
+
+        function reset(): string {
+            TimerState.resetActiveTimer();
+            return status();
+        }
+
+        function pomodoro(): string {
+            TimerState.togglePomodoro();
+            return status();
+        }
+
+        function stopwatch(): string {
+            TimerState.toggleStopwatch();
+            return status();
+        }
+    }
+
+    IpcHandler {
+        target: "lyrics"
+
+        function status(): string {
+            return bar.islandLyricsState();
+        }
+
+        function refresh(): string {
+            LyricsService.refresh();
+            return status();
+        }
+
+        function setEnabled(value: string): string {
+            PersonalizationConfig.setIslandShowLyrics(String(value) !== "false");
+            return status();
+        }
+
+        function mediaLine(value: string): string {
+            PersonalizationConfig.setLyricMediaFaceEnabled(String(value) === "true");
+            return status();
+        }
+
+        function setSource(value: string): string {
+            PersonalizationConfig.setLyricSource(String(value));
+            LyricsService.refresh();
+            return status();
+        }
+
+        function setTranslation(value: string): string {
+            PersonalizationConfig.setLyricShowTranslation(String(value) !== "false");
+            return status();
+        }
+
+        function offset(value: string): string {
+            PersonalizationConfig.setLyricOffsetMs(Number(value));
+            return status();
+        }
+    }
+
+    IpcHandler {
+        target: "recording"
+
+        function status(): string {
+            return JSON.stringify({
+                video: {
+                    state: RecordingService.state,
+                    backend: RecordingService.backendState,
+                    available: RecordingService.backendAvailable,
+                    type: RecordingService.recordingType,
+                    elapsed: RecordingService.elapsedText(),
+                    path: RecordingService.outputPath,
+                    error: RecordingService.errorMessage
+                },
+                audio: {
+                    state: AudioRecordingService.state,
+                    backend: AudioRecordingService.backendState,
+                    available: AudioRecordingService.backendAvailable,
+                    target: AudioRecordingService.targetKind,
+                    elapsed: AudioRecordingService.elapsedText(),
+                    path: AudioRecordingService.outputPath,
+                    error: AudioRecordingService.errorMessage
+                },
+                island: bar.islandState()
+            });
+        }
+
+        function start(): string {
+            RecordingService.startOutput(bar.primaryOutputName());
+            return status();
+        }
+
+        function startRegion(): string {
+            RecordingService.startRegion(bar.primaryOutputName());
+            return status();
+        }
+
+        function startGif(): string {
+            RecordingService.startGif({
+                "outputName": bar.primaryOutputName()
+            });
+            return status();
+        }
+
+        function stop(): string {
+            RecordingService.stop();
+            return status();
+        }
+
+        function audioStart(target: string): string {
+            AudioRecordingService.start(String(target || "microphone"));
+            return status();
+        }
+
+        function audioStop(): string {
+            AudioRecordingService.stop();
+            return status();
+        }
+
+        function clear(): string {
+            RecordingService.clear();
+            AudioRecordingService.clear();
+            return status();
+        }
+    }
+
+    IpcHandler {
+        target: "bluetoothPairing"
+
+        function status(): string {
+            return JSON.stringify({
+                available: BluetoothPairingAgent.available,
+                running: BluetoothPairingAgent.running,
+                state: BluetoothPairingAgent.state,
+                kind: BluetoothPairingAgent.requestKind,
+                deviceName: BluetoothPairingAgent.deviceName,
+                deviceAddress: BluetoothPairingAgent.deviceAddress,
+                passkey: BluetoothPairingAgent.passkey,
+                prompt: BluetoothPairingAgent.promptActive,
+                result: BluetoothPairingAgent.lastResult,
+                answer: BluetoothPairingAgent.lastAnswer,
+                error: BluetoothPairingAgent.errorMessage
+            });
+        }
+
+        function start(): string {
+            BluetoothPairingAgent.start();
+            return status();
+        }
+
+        function stop(): string {
+            BluetoothPairingAgent.stop();
+            return status();
+        }
+
+        function accept(): string {
+            BluetoothPairingAgent.accept();
+            return status();
+        }
+
+        function reject(): string {
+            BluetoothPairingAgent.reject();
+            return status();
+        }
+
+        function passkey(value: string): string {
+            BluetoothPairingAgent.submitPasskey(String(value || ""));
+            return status();
+        }
+
+        function pin(value: string): string {
+            BluetoothPairingAgent.submitPin(String(value || ""));
+            return status();
+        }
+    }
+
+    IpcHandler {
+        target: "dockToPanel"
+
+        function status(): string {
+            return JSON.stringify({
+                ready: DockPinned.ready,
+                pinned: DockPinned.pinned,
+                resolved: DockPinned.pinned.map(id => {
+                    const entry = ApplicationService.findById(id);
+                    return {
+                        id: id,
+                        name: entry ? String(entry.name || "") : "",
+                        icon: entry ? String(entry.icon || "") : ""
+                    };
+                })
+            });
+        }
+
+        function setPinned(value: string): string {
+            const raw = String(value || "").trim();
+            let list = [];
+            if (raw.startsWith("[")) {
+                try {
+                    list = JSON.parse(raw);
+                } catch (error) {
+                    return JSON.stringify({
+                        error: String(error)
+                    });
+                }
+            } else if (raw.length > 0) {
+                list = raw.split(/[|,]/).map(item => item.trim()).filter(item => item.length > 0);
+            }
+            if (Array.isArray(list))
+                DockPinned.setPinnedIds(list);
+            return status();
+        }
+
+        function toggle(appId: string): string {
+            DockPinned.toggle(String(appId || ""));
+            return status();
+        }
+    }
+
+    IpcHandler {
+        target: "updates"
+
+        function status(): string {
+            return JSON.stringify({
+                state: UpdatesService.state,
+                count: UpdatesService.count,
+                official: UpdatesService.officialCount,
+                aur: UpdatesService.aurCount,
+                advised: UpdatesService.updateAdvised,
+                stronglyAdvised: UpdatesService.updateStronglyAdvised,
+                officialPackages: UpdatesService.officialPackages,
+                aurPackages: UpdatesService.aurPackages,
+                error: UpdatesService.errorMessage
+            });
+        }
+
+        function refresh(): string {
+            UpdatesService.refresh();
+            return status();
         }
     }
 
@@ -71,6 +376,37 @@ Scope {
                 ready += 1;
         }
         bar.horizontalReady = ready;
+    }
+
+    function screenSnapshots(): var {
+        return (Quickshell.screens || []).map(screen => ({
+                    name: String(screen?.name ?? ""),
+                    width: Math.round(Number(screen?.width ?? 0)),
+                    height: Math.round(Number(screen?.height ?? 0))
+                }));
+    }
+
+    function screenSummary(): string {
+        return bar.screenSnapshots().map(screen => (screen.name || "<empty>") + ":" + screen.width + "x" + screen.height).join(", ");
+    }
+
+    function hostStatusReport(): var {
+        const out = [];
+        for (let index = 0; index < hostRepeater.count; index += 1) {
+            const delegate = hostRepeater.itemAt(index);
+            if (!delegate)
+                continue;
+            out.push(delegate.statusSnapshot());
+        }
+        return out;
+    }
+
+    Connections {
+        target: Quickshell
+
+        function onScreensChanged(): void {
+            LogService.info("bar", "Screens changed: " + bar.screenSummary());
+        }
     }
 
     // Probe seam (scripts/dev/probe-bar.sh d4e): the instantiated host
@@ -122,10 +458,12 @@ Scope {
                 readonly property var barConfig: PersonalizationConfig.barConfigById(barHost.modelData.id)
                 readonly property bool entryVertical: barHost.modelData.position === "left" || barHost.modelData.position === "right"
                 // Windows exist only while the entry is enabled and the unit
-                // gates pass (barOpen/screenLocked stay unit-global; per-entry
-                // visibility is the `enabled` flag; vertical hosts wait for
-                // every horizontal host — dux exclusive-zone claim order).
-                readonly property bool windowsActive: barHost.modelData.enabled === true && GlobalStates.barOpen && !GlobalStates.screenLocked && (!barHost.entryVertical || bar.horizontalReady >= bar.horizontalWanted)
+                // gates pass (barOpen stays unit-global; per-entry visibility
+                // is the `enabled` flag; vertical hosts wait for every
+                // horizontal host — dux exclusive-zone claim order). Under
+                // ext-session-lock-v1 the compositor covers layer surfaces,
+                // so keeping the surface alive avoids DPMS/suspend remap loss.
+                readonly property bool windowsActive: barHost.modelData.enabled === true && GlobalStates.barOpen && (!barHost.entryVertical || bar.horizontalReady >= bar.horizontalWanted)
                 // A host counts as ready once its window tree instantiated (the
                 // same item-level readiness dux ShellCore counts).
                 readonly property bool hostReady: hostWindows.status === Loader.Ready
@@ -134,6 +472,18 @@ Scope {
                 // per entry; the Scope-level windowProbe takes the newest
                 // registration, which follows the signature sort, not us).
                 property var probeWindow: null
+
+                function statusSnapshot(): var {
+                    return {
+                        id: barHost.modelData ? barHost.modelData.id : "",
+                        enabled: barHost.modelData ? barHost.modelData.enabled === true : false,
+                        position: barHost.modelData ? barHost.modelData.position : "",
+                        windowsActive: barHost.windowsActive,
+                        loaderStatus: hostWindows.status,
+                        windowCount: barHost.windowCount,
+                        windows: hostWindows.item ? hostWindows.item.windowSnapshots() : []
+                    };
+                }
 
                 onHostReadyChanged: bar.syncHorizontalReady()
                 Component.onDestruction: bar.syncHorizontalReady()
@@ -149,27 +499,42 @@ Scope {
 
                         readonly property int windowCount: screenVariants.instances.length
 
+                        function windowSnapshots(): var {
+                            const out = [];
+                            const instances = screenVariants.instances || [];
+                            for (let index = 0; index < instances.length; index += 1) {
+                                const loader = instances[index];
+                                const win = loader ? loader.item : null;
+                                out.push({
+                                    screen: String(win?.screen?.name ?? loader?.modelData?.name ?? ""),
+                                    width: Math.round(Number(win?.width ?? 0)),
+                                    height: Math.round(Number(win?.height ?? 0)),
+                                    visible: win ? win.visible === true : false,
+                                    active: loader ? loader.active === true : false
+                                });
+                            }
+                            return out;
+                        }
+
                         Variants {
                             id: screenVariants
 
                             // For each monitor of THIS entry (the per-bar
                             // screenList; empty = every screen, no match falls
-                            // back to every screen).
+                            // back to every screen). Drop QtWayland's empty-name
+                            // placeholder screens created during DPMS/suspend.
                             model: {
-                                const screens = Quickshell.screens;
+                                const screens = (Quickshell.screens || []).filter(screen => String(screen?.name ?? "").length > 0);
                                 const list = barHost.barConfig?.axes?.screenList ?? [];
                                 if (!list || list.length === 0)
                                     return screens;
-                                const matched = screens.filter(screen => {
-                                    const screenName = screen?.name ?? "";
-                                    return screenName.length > 0 && list.includes(screenName);
-                                });
+                                const matched = screens.filter(screen => list.includes(String(screen.name)));
                                 return matched.length > 0 ? matched : screens;
                             }
                             LazyLoader {
                                 id: barLoader
 
-                                active: true
+                                active: barLoader.modelData !== null && String(barLoader.modelData.name || "").length > 0
                                 required property ShellScreen modelData
                                 component: PanelWindow { // Bar window
                                     id: barRoot
@@ -205,6 +570,7 @@ Scope {
                                     Component.onDestruction: {
                                         if (bar.windowProbe === barRoot)
                                             bar.windowProbe = null;
+                                        LogService.info("bar", "Bar window destroyed: " + (barRoot.barConfig?.id ?? "") + " on " + (barRoot.outputName || "<empty>"));
                                     }
 
                                     Connections {
@@ -261,7 +627,7 @@ Scope {
                                     readonly property var laneMaskLeft: barRoot.barContent ? barRoot.barContent.laneMaskLeft : null
                                     readonly property var laneMaskMiddle: barRoot.barContent ? barRoot.barContent.laneMaskMiddle : null
                                     readonly property var laneMaskRight: barRoot.barContent ? barRoot.barContent.laneMaskRight : null
-                                    readonly property bool fullscreenAutoHide: barRoot.hideOnFullscreenAxis && CompositorDriver.available && CompositorDriver.fullscreenToplevelOnScreen(barRoot.outputName)
+                                    readonly property bool fullscreenAutoHide: barRoot.hideOnFullscreenAxis && CompositorDriver.available && CompositorDriver.fullscreenToplevelOnScreen(barRoot.outputName) && !(CompositorDriver.gameOutputs && CompositorDriver.gameOutputs[barRoot.outputName] === true)
                                     // D4h smart hide (bar-config.md D4h, noctalia smart_auto_hide
                                     // semantics): while the active workspace of this output has
                                     // windows the autoHide channel engages; while it is empty the
@@ -361,7 +727,9 @@ Scope {
                                     // The margins and the reserved exclusive zone share one pure
                                     // implementation (commons/BarGeometry.js) with the probe.
                                     readonly property var windowMargins: {
-                                        const own = BarGeometry.margins(barRoot.edge, barRoot.vertical, barRoot.edgeMargin, barRoot.sideMarginPx, barRoot.autoHideEnabled, barRoot.deadPixel);
+                                        const em = barRoot.styleContext.isFramed ? 0 : barRoot.edgeMargin;
+                                        const sm = barRoot.styleContext.isFramed ? 0 : barRoot.sideMarginPx;
+                                        const own = BarGeometry.margins(barRoot.edge, barRoot.vertical, em, sm, barRoot.autoHideEnabled, barRoot.deadPixel);
                                         return {
                                             top: own.top + barRoot.tuckMargins.top,
                                             bottom: own.bottom + barRoot.tuckMargins.bottom,
@@ -369,7 +737,8 @@ Scope {
                                             right: own.right + barRoot.tuckMargins.right
                                         };
                                     }
-                                    readonly property real shownExclusiveZone: BarGeometry.exclusiveZone(barRoot.vertical, barRoot.axes.barThickness, barRoot.axes.verticalThickness, barRoot.styleContext.boostExtra, barRoot.innerMargin)
+                                    readonly property real bleedPx: (barRoot.axes.bleedInset === true && !barRoot.autoHideEnabled && barRoot.axes.nonExclusive !== true) ? (1.0 / Math.max(1, barRoot.screen?.devicePixelRatio ?? 1)) : 0
+                                    readonly property real shownExclusiveZone: Math.max(0, BarGeometry.exclusiveZone(barRoot.vertical, barRoot.axes.barThickness, barRoot.axes.verticalThickness, barRoot.styleContext.boostExtra, barRoot.innerMargin) - barRoot.bleedPx)
                                     // The content is instantiated exactly once, by the active
                                     // orientation branch (B8.6: a second copy stole islandHost and
                                     // doubled every service consumer).
@@ -391,7 +760,31 @@ Scope {
                                     property bool controlPanelHold: false
                                     property bool styleEditorHold: false
                                     readonly property bool interactionHold: contextMenuHold || leftSidebarHold || rightSidebarHold || mediaControlsHold || controlPanelHold || styleEditorHold
-                                    readonly property bool pointerShow: !overviewOwnsEdge && hoverRegion.containsMouse && !barRoot.gapEnterSuppressed
+                                    readonly property int showDelayMs: Math.max(0, barRoot.axes.autoShowDelay ?? 0)
+                                    property bool pointerRevealReady: false
+                                    readonly property bool rawPointerHover: !overviewOwnsEdge && hoverRegion.containsMouse && !barRoot.gapEnterSuppressed
+                                    onRawPointerHoverChanged: {
+                                        if (!barRoot.rawPointerHover) {
+                                            showDelayTimer.stop();
+                                            barRoot.pointerRevealReady = false;
+                                        } else if (!barRoot.autoHideEnabled || barRoot.showDelayMs <= 0 || barRoot.hideHold) {
+                                            showDelayTimer.stop();
+                                            barRoot.pointerRevealReady = true;
+                                        } else {
+                                            showDelayTimer.restart();
+                                        }
+                                    }
+                                    Timer {
+                                        id: showDelayTimer
+                                        interval: Math.max(1, barRoot.showDelayMs)
+                                        repeat: false
+                                        onTriggered: {
+                                            if (barRoot.rawPointerHover)
+                                                barRoot.pointerRevealReady = true;
+                                        }
+                                    }
+                                    readonly property bool pointerShow: barRoot.pointerRevealReady && barRoot.rawPointerHover
+                                    readonly property bool hideForOverview: barRoot.axes.hideOnOverview === true && barRoot.overviewOwnsEdge
                                     property bool mustShow: pointerShow || superShow || interactionHold || peekShow
                                     property bool reservationActive: false
                                     onMustShowChanged: {
@@ -424,18 +817,19 @@ Scope {
                                     // hover region), so a click-through reveal needs a real
                                     // edge approach, not a stray enter over a gap.
                                     function inEdgeStrip(): bool {
-                                        const vertical = barRoot.vertical;
-                                        const band = vertical ? barRoot.width : barRoot.height;
-                                        const strip = Math.max(8, band * 0.15);
+                                        const strip = Math.max(8, barRoot.thickness * 0.15);
                                         const x = hoverRegion.mouseX;
                                         const y = hoverRegion.mouseY;
+                                        // The reveal strip hugs the output edge; in
+                                        // framed mode this window spans the whole
+                                        // output, so the far edges read window size.
                                         switch (barRoot.edge) {
                                         case "bottom":
-                                            return y >= band - strip;
+                                            return y >= barRoot.height - strip;
                                         case "left":
                                             return x <= strip;
                                         case "right":
-                                            return x >= band - strip;
+                                            return x >= barRoot.width - strip;
                                         default:
                                             return y <= strip;
                                         }
@@ -463,7 +857,8 @@ Scope {
                                     }
 
                                     exclusionMode: ExclusionMode.Ignore
-                                    exclusiveZone: !autoHideEnabled ? shownExclusiveZone : (pushWindowsWhenShown && reservationActive ? shownExclusiveZone : 0)
+                                    exclusiveZone: barRoot.axes.nonExclusive === true ? 0 : (!autoHideEnabled ? shownExclusiveZone : (pushWindowsWhenShown && reservationActive ? shownExclusiveZone : 0))
+                                    readonly property real shadowPad: (barRoot.styleContext.shadowEnabled && !barRoot.styleContext.isFramed) ? 14 : 0
                                     WlrLayershell.namespace: "nyxuri-shell-bar"
                                     // Upstream raised the bar to Overlay only while a Hyprland
                                     // special workspace sat over a fullscreen window. Niri has no
@@ -473,8 +868,8 @@ Scope {
                                     // bar to Overlay so the reveal channel stays alive above a
                                     // fullscreen toplevel (default off keeps the Top layer).
                                     WlrLayershell.layer: barRoot.fullscreenAutoHide ? WlrLayer.Overlay : WlrLayer.Top
-                                    implicitHeight: barRoot.vertical ? 0 : (barRoot.thickness + barRoot.shellRadius)
-                                    implicitWidth: barRoot.vertical ? (barRoot.thickness + barRoot.shellRadius) : 0
+                                    implicitHeight: barRoot.vertical ? 0 : (barRoot.styleContext.isFramed ? Math.max(0, Math.round(barRoot.screen?.height ?? 0)) : (barRoot.thickness + Math.max(barRoot.shellRadius, barRoot.shadowPad)))
+                                    implicitWidth: barRoot.vertical ? (barRoot.styleContext.isFramed ? Math.max(0, Math.round(barRoot.screen?.width ?? 0)) : (barRoot.thickness + Math.max(barRoot.shellRadius, barRoot.shadowPad))) : 0
                                     // When Overlay-layer, bar shares a layer with the screen-corner click zones (ScreenCorners.qml)
                                     // and same-layer overlap is resolved by stacking, not layer priority - bar was winning and
                                     // swallowing the tiny corner-open hit rects. Carve them out of the bar's own mask so clicks
@@ -490,23 +885,23 @@ Scope {
                                         // below — dux section masking lineage. The edge strip
                                         // stays so a hidden bar can still be revealed.
                                         Region {
-                                            item: barRoot.clickThroughEnabled ? null : hoverMaskRegion
+                                            item: barRoot.hideForOverview ? null : (barRoot.clickThroughEnabled ? null : hoverMaskRegion)
                                         }
                                         Region {
-                                            item: barRoot.clickThroughEnabled ? barRoot.laneMaskLeft : null
+                                            item: barRoot.hideForOverview ? null : (barRoot.clickThroughEnabled ? barRoot.laneMaskLeft : null)
                                         }
                                         Region {
-                                            item: barRoot.clickThroughEnabled ? barRoot.laneMaskMiddle : null
+                                            item: barRoot.hideForOverview ? null : (barRoot.clickThroughEnabled ? barRoot.laneMaskMiddle : null)
                                         }
                                         Region {
-                                            item: barRoot.clickThroughEnabled ? barRoot.laneMaskRight : null
+                                            item: barRoot.hideForOverview ? null : (barRoot.clickThroughEnabled ? barRoot.laneMaskRight : null)
                                         }
                                         // Keep a fixed screen-edge hit strip while barContent is
                                         // translated off-screen. Anchoring the only hit region to
                                         // the moving bar made M3 hide correctly but unable to reveal
                                         // reliably on some layer-shell/compositor combinations.
                                         Region {
-                                            item: autoHideEdgeRegion
+                                            item: barRoot.hideForOverview ? null : autoHideEdgeRegion
                                         }
                                         Region {
                                             intersection: Intersection.Subtract
@@ -569,6 +964,7 @@ Scope {
                                         barHost.probeWindow = barRoot;
                                         bar.windowProbe = barRoot;
                                         syncReservation();
+                                        LogService.info("bar", "Bar window created: " + (barRoot.barConfig?.id ?? "") + " on " + (barRoot.outputName || "<empty>"));
                                     }
 
                                     Timer {
@@ -656,8 +1052,31 @@ Scope {
                                         right: barRoot.windowMargins.right
                                     }
 
+                                    // Framed mode: the ring/band is drawn by this window
+                                    // itself (single surface with the widgets); Bar.qml
+                                    // grows the window to the whole output. Declared
+                                    // BEFORE the hoverRegion content so it paints under
+                                    // the bar widgets.
+                                    Loader {
+                                        id: frameOverlayLoader
+
+                                        anchors.fill: parent
+                                        active: barRoot.styleContext.isFramed
+                                        sourceComponent: BarFrameOverlay {
+                                            screen: barRoot.screen
+                                            axes: barRoot.axes
+                                            barThickness: barRoot.thickness
+                                            frameColor: barRoot.resolvedSurfaceColor
+                                            frameOpacity: barRoot.barVisualOpacity
+                                            reserveEdges: !barRoot.autoHideEnabled && barRoot.axes.nonExclusive !== true
+                                            bleedInset: barRoot.axes.bleedInset === true
+                                            hiddenForOverview: barRoot.hideForOverview
+                                        }
+                                    }
+
                                     MouseArea {
                                         id: hoverRegion
+                                        visible: !barRoot.hideForOverview
                                         hoverEnabled: true
                                         anchors {
                                             fill: parent
@@ -675,13 +1094,14 @@ Scope {
 
                                         Item {
                                             id: hoverMaskRegion
-                                            anchors {
-                                                fill: barRoot.barContent?.barBackgroundItem ?? contentLoader
-                                                topMargin: barRoot.vertical ? 0 : -Config.options.bar.autoHide.hoverRegionWidth
-                                                bottomMargin: barRoot.vertical ? 0 : -Config.options.bar.autoHide.hoverRegionWidth
-                                                leftMargin: barRoot.vertical ? -Config.options.bar.autoHide.hoverRegionWidth : 0
-                                                rightMargin: barRoot.vertical ? -Config.options.bar.autoHide.hoverRegionWidth : 0
-                                            }
+                                            readonly property Item backgroundItem: barRoot.barContent?.barBackgroundItem ?? null
+                                            readonly property real hoverExtent: Math.max(1, Config.options?.bar?.autoHide?.hoverRegionWidth ?? 2)
+                                            readonly property real spanWidth: backgroundItem ? backgroundItem.width : contentLoader.width
+                                            readonly property real spanHeight: backgroundItem ? backgroundItem.height : contentLoader.height
+                                            x: contentLoader.x + (backgroundItem ? backgroundItem.x : 0) + (barRoot.vertical ? -hoverExtent : 0)
+                                            y: contentLoader.y + (backgroundItem ? backgroundItem.y : 0) + (barRoot.vertical ? 0 : -hoverExtent)
+                                            width: barRoot.vertical ? spanWidth + hoverExtent * 2 : spanWidth
+                                            height: barRoot.vertical ? spanHeight : spanHeight + hoverExtent * 2
                                         }
 
                                         RoundCorner {
@@ -734,10 +1154,14 @@ Scope {
                                             height: barRoot.vertical ? parent.height : barRoot.thickness
                                             opacity: barRoot.barVisualOpacity
                                             Behavior on x {
-                                                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                                                M3SpatialAnim {
+                                                    speed: M3Motion.fast
+                                                }
                                             }
                                             Behavior on y {
-                                                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                                                M3SpatialAnim {
+                                                    speed: M3Motion.fast
+                                                }
                                             }
                                             sourceComponent: barContent
 
@@ -834,14 +1258,18 @@ Scope {
                                                 RoundCorner {
                                                     id: endCorner
                                                     visible: barRoot.styleContext.showEndDecorator || barRoot.rightLaneCount > 0
-                                                    x: barRoot.vertical ? parent.width - width : 0
+                                                    // Mirror of startCorner: horizontal strips hug the
+                                                    // screen-right edge (parent.width - width); vertical
+                                                    // strips are shellRadius wide, so the same expression
+                                                    // lands on the screen-edge side.
+                                                    x: parent.width - width
                                                     y: barRoot.vertical ? parent.height - height : (barRoot.edge === "bottom" ? 0 : parent.height - height)
                                                     width: implicitSize
                                                     height: implicitSize
                                                     implicitSize: barRoot.shellRadius
                                                     color: parent.decoratorColor
 
-                                                    corner: barRoot.vertical ? (barRoot.edge === "right" ? RoundCorner.CornerEnum.BottomRight : RoundCorner.CornerEnum.BottomLeft) : (barRoot.edge === "bottom" ? RoundCorner.CornerEnum.TopRight : RoundCorner.CornerEnum.BottomRight)
+                                                    corner: barRoot.vertical ? (barRoot.edge === "right" ? RoundCorner.CornerEnum.BottomRight : RoundCorner.CornerEnum.BottomLeft) : (barRoot.edge === "bottom" ? RoundCorner.CornerEnum.BottomRight : RoundCorner.CornerEnum.TopRight)
                                                 }
                                             }
                                         }
@@ -850,7 +1278,7 @@ Scope {
                                         targetWindow: barRoot
                                         backgroundItem: barRoot.barContent?.blurPrimaryItem ?? null
                                         additionalBackgroundItems: barRoot.barContent?.blurAdditionalItems ?? []
-                                        blurEnabled: (barRoot.axes.blurEnabled !== false) && (barRoot.barVisualOpacity > 0) && (barRoot.styleContext.showBackplateFill || barRoot.styleContext.showCenterPill || barRoot.styleContext.lanePill)
+                                        blurEnabled: !barRoot.hideForOverview && (barRoot.axes.blurEnabled !== false) && (barRoot.barVisualOpacity > 0) && (barRoot.styleContext.showBackplateFill || barRoot.styleContext.showCenterPill || barRoot.styleContext.lanePill || !barRoot.styleContext.isFlat)
                                         radius: barRoot.styleContext.isFloating ? PersonalizationConfig.resolvedBarShellRadius(Appearance.rounding.windowRounding, barRoot.axes) : 0
                                     }
                                 }

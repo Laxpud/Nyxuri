@@ -7,6 +7,7 @@ morphology = "merge"
 post_install = "retire-global"
 post_remove = "retire-global"
 label = "XDG Portals"
+description = { zh = "Wayland 屏幕共享、文件选择器与系统暗色联动底座", en = "Wayland screen sharing, file picker & dark-mode portal" }
 
 [platforms.ubuntu]
 packages = ["xdg-desktop-portal", "xdg-desktop-portal-gtk", "xdg-desktop-portal-gnome"]

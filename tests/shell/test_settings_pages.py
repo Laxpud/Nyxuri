@@ -26,13 +26,12 @@ ANCHOR_IDS = {
         "account.section.language",
         "account.section.bluetooth-devices",
         "account.section.keyboard-shortcuts",
+        "account.section.hot-corners",
         "account.section.personalization",
     ),
     "ThemePage.qml": (
-        "theme.section.settings-panel-style",
         "theme.section.matugen-color-scheme",
         "theme.section.transparency-and-blur",
-        "theme.section.super-key-appearance",
         "theme.section.lock-screen",
         "theme.section.cursor-theme",
         "theme.section.icon-theme",
@@ -54,7 +53,6 @@ ANCHOR_IDS = {
     "SpotlightPage.qml": (
         "spotlight.section.applications",
         "spotlight.section.web-search",
-        "spotlight.section.clipboard",
     ),
     "ShellPage.qml": (
         "shell.section.modules",
@@ -69,6 +67,11 @@ ANCHOR_IDS = {
     ),
     "BarAppearanceSection.qml": (
         "bar.appearance.position",
+        "bar.appearance.capsules",
+    ),
+    "BarBehaviorSection.qml": (
+        "bar.behavior.autohide",
+        "bar.behavior.screens",
     ),
     "BarModulesSection.qml": (
         "bar.modules.components",
@@ -78,8 +81,8 @@ ANCHOR_IDS = {
     ),
     "DockPage.qml": (
         "dock.section.appearance",
+        "dock.section.autohide",
         "dock.section.behavior",
-        "dock.section.previews",
     ),
     "GeneralSidebarPage.qml": (
         "sidebar.section.sidebars",
@@ -88,7 +91,6 @@ ANCHOR_IDS = {
         "sidebar.section.system-cards",
     ),
     "IslandPage.qml": (
-        "bar.island.section.island-style",
         "bar.island.section.keyboard-indicators",
         "bar.island.section.horizontal-clock",
     ),
@@ -167,9 +169,9 @@ class TestAccountPageRebuild(unittest.TestCase):
         source = _read("AccountPage.qml")
         for atom in ("PreferenceHeader", "PreferenceToggle", "PreferenceSelect", "PreferenceAction"):
             self.assertIn(atom, source, f"AccountPage must use the atom: {atom}")
-        # The select rows inject the compositor input-region service.
-        self.assertEqual(source.count("inputRegionService: PopupInputRegionService"), 2,
-                         "both select rows must register popup input regions")
+        # The select rows + hot-corners select inject the compositor input-region service.
+        self.assertEqual(source.count("inputRegionService: PopupInputRegionService"), 3,
+                         "account and hot-corner select rows must register popup input regions")
 
     def test_business_owners_unchanged(self):
         source = _read("AccountPage.qml")
@@ -199,7 +201,7 @@ class TestAccountPageRebuild(unittest.TestCase):
         # six choices always divide exactly. The pre-Nexus 152px cap (tuned
         # for a ~450px card, broke apart inside the 800px column) is dead.
         self.assertIn("wallpaperColumns", source)
-        self.assertIn(">= 640 ? 6 : 3", source)
+        self.assertIn(">= M3Tokens.dp(640) ? 6 : 3", source)
         self.assertNotIn("wallpaperPreviewMaximumWidth", source,
                          "the old tile-width cap must not come back")
         self.assertIn("Layout.columnSpan", source, "the empty placeholder spans the row")
@@ -242,42 +244,51 @@ class TestThemePageRebuild(unittest.TestCase):
         for atom in ("PreferenceHeader", "PreferenceToggle", "PreferenceSlider", "PreferenceSelect"):
             self.assertIn(atom, source, f"ThemePage must use the atom: {atom}")
         # Every select row registers the compositor input region.
-        self.assertEqual(source.count("inputRegionService: PopupInputRegionService"), 6)
+        self.assertEqual(source.count("inputRegionService: PopupInputRegionService"), 9)
 
     def test_business_owners_unchanged(self):
         source = _read("ThemePage.qml")
         for owner in (
             "ThemeService.setThemeMode",
             "ThemeService.setMatugenScheme",
-            "ThemeService.setCursorTheme",
-            "ThemeService.setCursorSize",
-            "ThemeService.setCursorHideWhenTyping",
-            "ThemeService.setCursorHideAfterInactiveMs",
-            "ThemeService.setIconTheme",
-            "ThemeService.setMatugenTemplateEnabled",
+            "ColorExtractionService.regenerateFromCurrentWallpaper",
+            "IconThemeService.setCursorTheme",
+            "IconThemeService.setCursorSize",
+            "IconThemeService.setCursorHideWhenTyping",
+            "IconThemeService.setCursorHideAfterInactiveMs",
+            "IconThemeService.setIconTheme",
             "PersonalizationConfig.setShellBackgroundOpacity",
             "PersonalizationConfig.setShellBlurEnabled",
             "PersonalizationConfig.setShellBlurXray",
             "PersonalizationConfig.setLockScreenStyle",
             "PersonalizationConfig.setFontFamily",
-            "NiriConfigService.refresh()",
+            "CompositorDriver.refreshConfig()",
             "BlurService.available",
             "FontService.fontOptions",
             "TemplateService.remove",
         ):
             self.assertIn(owner, source, f"business owner dropped: {owner}")
+        grid_source = _read("TemplateGridSection.qml")
+        self.assertIn("TemplateService.setTemplateEnabled", grid_source)
+        self.assertIn("TemplateService.displayEntries()", grid_source)
 
     def test_semantic_pickers_survive_as_custom_shapes(self):
         source = _read("ThemePage.qml")
         for shape in (
             "component ThemePreviewCard:",
-            "SettingsPanelStyleCard",
-            "StyledButtonGroup",
+            "M3ButtonGroup",
             "CursorThemeSelect",
-            "ShortcutKeycap",
             "MiniMaterialWaveLine",
+            "theme.section.m3-expressive",
+            "setShellDensityScale",
+            "setShellMotionScheme",
+            "setShellReducedMotion",
         ):
-            self.assertIn(shape, source, f"sanctioned custom shape dropped: {shape}")
+            self.assertIn(shape, source, f"sanctioned custom shape or knob dropped: {shape}")
+        self.assertNotIn("superKeyStyle", source)
+        self.assertNotIn("theme.section.super-key-appearance", source)
+        manifest = (SETTINGS / "manifest.toml").read_text(encoding="utf-8")
+        self.assertNotIn("theme.section.super-key-appearance", manifest)
 
     def test_inline_pre_m3_row_components_are_dead(self):
         source = _read("ThemePage.qml")
@@ -356,7 +367,7 @@ class TestWallpaperPageRebuild(unittest.TestCase):
             "BezierCurveLayerEditor",
             "WallpaperFileBrowser",
             "WallpaperColorPicker",
-            "NiriSetupPrompt",
+            "CompositorSetupPrompt",
         ):
             self.assertIn(shape, source, f"sanctioned custom shape dropped: {shape}")
 
@@ -451,7 +462,7 @@ class TestSpotlightPageRebuild(unittest.TestCase):
 
     def test_atom_groups_present(self):
         source = _read("SpotlightPage.qml")
-        for atom in ("PreferenceHeader", "PreferenceSelect", "PreferenceStepper"):
+        for atom in ("PreferenceHeader", "PreferenceSelect", "PreferenceSlider", "PreferenceToggle"):
             self.assertIn(atom, source, f"SpotlightPage must use the atom: {atom}")
         self.assertEqual(source.count("inputRegionService: PopupInputRegionService"), 4,
                          "every select row must register the popup input region")
@@ -459,14 +470,11 @@ class TestSpotlightPageRebuild(unittest.TestCase):
     def test_business_owners_unchanged(self):
         source = _read("SpotlightPage.qml")
         for owner in (
+            "UiPreferences.setLauncherStyle",
             "UiPreferences.setSpotlightAppStyle",
             "UiPreferences.setSpotlightAppOrder",
             "UiPreferences.setSpotlightSearchEngine",
-            "UiPreferences.setSpotlightClipboardStyle",
             "UiPreferences.searchEngines",
-            "ClipboardService.loadHistoryConfig()",
-            "ClipboardService.setHistoryLimit",
-            "ClipboardService.historyConfigLoaded",
         ):
             self.assertIn(owner, source, f"business owner dropped: {owner}")
 
@@ -474,6 +482,25 @@ class TestSpotlightPageRebuild(unittest.TestCase):
         source = _read("SpotlightPage.qml")
         for token in LEGACY_VOCABULARY + ("SettingsSection", "SettingsRow"):
             self.assertNotIn(token, source, f"legacy token re-entered SpotlightPage: {token}")
+
+
+class TestClipboardPageRebuild(unittest.TestCase):
+    """Independent clipboard settings page decoupled from SpotlightPage."""
+
+    def test_atom_groups_and_owners_present(self):
+        source = _read("ClipboardPage.qml")
+        self.assertIn("NexusPageBase {", source)
+        for atom in ("PreferenceHeader", "PreferenceSelect", "PreferenceStepper"):
+            self.assertIn(atom, source, f"ClipboardPage must use the atom: {atom}")
+        for owner in (
+            "UiPreferences.setSpotlightClipboardStyle",
+            "ClipboardService.loadHistoryConfig()",
+            "ClipboardService.setHistoryLimit",
+            "ClipboardService.historyConfigLoaded",
+        ):
+            self.assertIn(owner, source, f"business owner dropped: {owner}")
+        for token in LEGACY_VOCABULARY + ("SettingsSection", "SettingsRow"):
+            self.assertNotIn(token, source, f"legacy token re-entered ClipboardPage: {token}")
 
 
 class TestShellPageRebuild(unittest.TestCase):
@@ -609,14 +636,15 @@ class TestGeneralBarPageRebuild(unittest.TestCase):
     def test_tab_switcher_and_section_composition(self):
         source = _read("GeneralBarPage.qml")
         self.assertIn("property string barTab", source)
-        self.assertIn("StyledButtonGroup {", source,
-                      "the appearance/modules tab switcher must stay a segmented control")
+        self.assertIn("M3ButtonGroup {", source,
+                      "the appearance/modules tab switcher must stay a connected button group")
         self.assertIn("BarAppearanceSection {", source)
         self.assertIn("BarModulesSection {", source)
+        self.assertIn("BarBehaviorSection {", source)
         self.assertIn("function showTab(", source)
 
     def test_search_anchor_ids_are_stable(self):
-        for name in ("BarAppearanceSection.qml", "BarModulesSection.qml", "options/TrayOptions.qml"):
+        for name in ("BarAppearanceSection.qml", "BarModulesSection.qml", "BarBehaviorSection.qml", "options/TrayOptions.qml"):
             source = _read(name.rsplit("/", 1)[-1])
             for anchor_id in ANCHOR_IDS[name]:
                 self.assertIn('anchorId: "%s"' % anchor_id, source,
@@ -625,31 +653,32 @@ class TestGeneralBarPageRebuild(unittest.TestCase):
     def test_atom_groups_present(self):
         appearance = _read("BarAppearanceSection.qml")
         modules = _read("BarModulesSection.qml")
+        behavior = _read("BarBehaviorSection.qml")
         manager = _read("BarManagerCard.qml")
         for atom in ("PreferenceHeader", "PreferenceGroup", "PreferenceVisualPicker",
                      "PreferenceToggle", "PreferenceSelect", "PreferenceSlider"):
             self.assertIn(atom, appearance, f"BarAppearanceSection must use the atom: {atom}")
-        for atom in ("PreferenceHeader", "PreferenceGroup", "PreferenceAction", "BarLaneSection"):
+        for atom in ("PreferenceHeader", "PreferenceGroup", "PreferenceAction", "BarSectionGrid"):
             self.assertIn(atom, modules, f"BarModulesSection must use the atom: {atom}")
+        for atom in ("PreferenceHeader", "PreferenceGroup", "PreferenceToggle", "PreferenceSelect", "PreferenceSlider"):
+            self.assertIn(atom, behavior, f"BarBehaviorSection must use the atom: {atom}")
         for atom in ("PreferenceHeader", "PreferenceGroup", "ConnectedRect"):
             self.assertIn(atom, manager, f"BarManagerCard must use the atom: {atom}")
-        # Selects ride the appearance tab (corner/borderless/groupColor/density/
-        # lengthMode/surfaceColor/borderColor/widgetTextColor/outlineColor/
-        # leftScrollAction/rightScrollAction); the modules tab carries none.
-        self.assertEqual(appearance.count("inputRegionService: PopupInputRegionService"), 11,
-                         "the appearance selects must register the popup input region")
+        self.assertEqual(appearance.count("inputRegionService: PopupInputRegionService"), 12,
+                         "appearance selects must register the popup input region")
+        self.assertEqual(behavior.count("inputRegionService: PopupInputRegionService"), 5,
+                         "behavior selects must register the popup input region")
         self.assertEqual(modules.count("inputRegionService: PopupInputRegionService"), 0,
                          "the modules selects moved to the per-widget options pages")
 
     def test_drag_fields_and_coordinators_survive(self):
-        lane = _read("BarLaneSection.qml")
+        grid = _read("BarSectionGrid.qml")
         modules = _read("BarModulesSection.qml")
-        self.assertEqual(modules.count("BarLaneSection {"), 3,
-                         "three bar lane sections stay drag-enabled")
+        self.assertIn("BarSectionGrid {", modules)
         self.assertIn("id: listDrag", modules)
         self.assertIn("dragCoordinator: listDrag", modules)
         self.assertIn("function beginDrag(", modules)
-        self.assertIn("drag_indicator", lane)
+        self.assertIn("drag_indicator", grid)
         # The floating drag ghost must live outside the scrolling column.
         wrapper = modules.index("implicitHeight: modulesColumn.implicitHeight")
         self.assertGreater(modules.index("visible: listDrag.active"), wrapper,
@@ -657,33 +686,25 @@ class TestGeneralBarPageRebuild(unittest.TestCase):
 
     def test_business_owners_unchanged(self):
         appearance = _read("BarAppearanceSection.qml")
-        lane = _read("BarLaneSection.qml")
+        grid = _read("BarSectionGrid.qml")
         modules = _read("BarModulesSection.qml")
-        qs = _read("QuickSettingsListCard.qml")
         for owner in ("PersonalizationConfig.setBarPosition(", "edgeChoices"):
             self.assertIn(owner, appearance, f"business owner dropped: {owner}")
         for owner in (
             "PersonalizationConfig.removeBarEntry(",
-            "PersonalizationConfig.setBarEntryEnabled(",
+            "PersonalizationConfig.toggleBarEntryEnabled(",
         ):
-            self.assertIn(owner, lane, f"business owner dropped: {owner}")
-        for owner in (
-            "PersonalizationConfig.toggleQuickSettingsComponent(",
-            "PersonalizationConfig.removeQuickSettingsComponent(",
-            "PersonalizationConfig.moveQuickSettingsComponent(",
-            "PersonalizationConfig.quickSettingsComponents",
-        ):
-            self.assertIn(owner, qs, f"business owner dropped: {owner}")
+            self.assertIn(owner, grid, f"business owner dropped: {owner}")
         self.assertIn("PersonalizationConfig.moveBarEntry(", modules,
                       "business owner dropped: moveBarEntry")
         self.assertIn("PersonalizationConfig.addBarEntry(", modules,
                       "business owner dropped: addBarEntry")
-        self.assertIn("PersonalizationConfig.barLayoutEntriesLeft", modules)
-        self.assertIn("PersonalizationConfig.barLayoutEntriesMiddle", modules)
-        self.assertIn("PersonalizationConfig.barLayoutEntriesRight", modules)
+        self.assertIn("PersonalizationConfig.barLayoutEntriesLeft", grid)
+        self.assertIn("PersonalizationConfig.barLayoutEntriesMiddle", grid)
+        self.assertIn("PersonalizationConfig.barLayoutEntriesRight", grid)
 
     def test_legacy_chrome_stays_out(self):
-        for name in ("GeneralBarPage.qml", "BarAppearanceSection.qml", "BarModulesSection.qml"):
+        for name in ("GeneralBarPage.qml", "BarAppearanceSection.qml", "BarModulesSection.qml", "BarBehaviorSection.qml"):
             source = _read(name)
             for token in LEGACY_VOCABULARY + ("SettingsSection", "SettingsRow", "StyledSwitch",
                                               "EdgePositionSelector"):
@@ -703,7 +724,7 @@ class TestGeneralBarPageRebuild(unittest.TestCase):
 
 
 class TestDockPageRebuild(unittest.TestCase):
-    """Dock: atom rows, first-run integration prompt kept above the groups."""
+    """Dock: atom rows for iNiR-based Dock options and search anchors."""
 
     def test_nexus_scaffold_with_self_rendered_title(self):
         source = _read("DockPage.qml")
@@ -730,34 +751,25 @@ class TestDockPageRebuild(unittest.TestCase):
         for atom in ("PreferenceHeader", "PreferenceToggle", "PreferenceSlider", "PreferenceSelect"):
             self.assertIn(atom, source, f"DockPage must use the atom: {atom}")
         self.assertEqual(source.count("inputRegionService: PopupInputRegionService"), 3,
-                         "edge / surface style / minimize animation selects register input regions")
-
-    def test_setup_prompt_and_busy_semantics_survive(self):
-        source = _read("DockPage.qml")
-        self.assertIn("NiriSetupPrompt {", source, "the first-run integration prompt stays")
-        self.assertIn('NiriConfigService.setup("minimize-animation")', source)
-        self.assertIn('NiriConfigService.setMinimizeEffect(', source)
-        # The busy state folded into the subtext instead of a side spinner.
-        self.assertIn('NiriConfigService.activeFeature === "minimize-animation"', source)
+                         "edge / dock style / reveal mode selects register input regions")
 
     def test_business_owners_unchanged(self):
         source = _read("DockPage.qml")
         for owner in (
             'DockService.setOption("position"',
+            'DockService.setOption("style"',
             'DockService.setOption("iconSize"',
-            'DockService.setOption("magnification"',
-            'DockService.setOption("magnificationScale"',
-            'DockService.setOption("surfaceStyle"',
-            'DockService.setOption("autoHide"',
-            'DockService.setOption("launchBounce"',
-            'DockService.setOption("showIndicators"',
-            'DockService.setOption("showRecent"',
-            'DockService.setOption("contextPinning"',
-            'DockService.setOption("showThumbnails"',
-            'DockService.setOption("previewSize"',
+            'DockService.setOption("dockHeight"',
+            'DockService.setOption("showBackground"',
+            'DockService.setOption("blurEnabled"',
+            'DockService.setOption("edgeMargin"',
+            'DockService.setOption("revealMode"',
+            'DockService.setOption("revealDelayMs"',
+            'DockService.setOption("showOnOverview"',
+            'DockService.setOption("enableDragReorder"',
+            'DockService.setOption("smartIndicator"',
+            'DockService.setOption("showAllWindowDots"',
             "DockService.configError",
-            "DockService.supportsThumbnails",
-            "DockService.supportsMinimizeEffects",
         ):
             self.assertIn(owner, source, f"business owner dropped: {owner}")
 
@@ -888,20 +900,23 @@ class TestIslandPageRebuild(unittest.TestCase):
 
     def test_atom_groups_present(self):
         source = _read("IslandPage.qml")
-        for atom in ("PreferenceHeader", "PreferenceToggle", "PreferenceSelect",
+        core = _read("options/IslandCoreSection.qml")
+        for atom in ("PreferenceHeader", "PreferenceToggle", "PreferenceGroup",
                      "PreferenceAction", "ConnectedRect"):
             self.assertIn(atom, source, f"IslandPage must use the atom: {atom}")
-        # B-10 adds the visualizer-style select next to the satellite select.
-        self.assertEqual(source.count("inputRegionService: PopupInputRegionService"), 2,
-                         "the satellite and visualizer selects are the island page's select rows")
+        for atom in ("PreferenceHeader", "PreferenceToggle", "PreferenceSelect", "PreferenceGroup"):
+            self.assertIn(atom, core, f"IslandCoreSection must use the atom: {atom}")
+        self.assertEqual(core.count("inputRegionService: PopupInputRegionService"), 7,
+                         "IslandCoreSection selects must register the popup input region")
 
-    def test_recording_surface_is_parked(self):
-        """Timer/Recording are parked until their services exist. The page must
-        not advertise a recording directory UI that nothing consumes."""
+    def test_recording_surface_is_wired(self):
+        """The recording face consumes RecordingService directories; the page
+        hosts the directory pickers and exposes the recording search anchor."""
         source = _read("IslandPage.qml")
-        self.assertNotIn("FilePickerWindow {", source)
-        self.assertNotIn("RecordingDirectoryField", source)
-        self.assertNotIn("bar.island.section.recording", source)
+        self.assertIn("FilePickerWindow {", source)
+        self.assertIn("RecordingDirectoryField", source)
+        self.assertIn("bar.island.section.recording", source)
+        self.assertIn("UiPreferences.setRecordingDirectory", source)
 
     def test_subpage_chrome_moves_into_the_subpage(self):
         source = _read("IslandPage.qml")
@@ -913,10 +928,13 @@ class TestIslandPageRebuild(unittest.TestCase):
 
     def test_business_owners_unchanged(self):
         source = _read("IslandPage.qml")
+        core = _read("options/IslandCoreSection.qml")
         for owner in (
             "PersonalizationConfig.setIslandInLayout(",
-            "PersonalizationConfig.setIslandSatellite(",
-            "PersonalizationConfig.setIslandShowAvatar(",
+            "PersonalizationConfig.setIslandEntryOverride(",
+        ):
+            self.assertIn(owner, core, f"business owner dropped from IslandCoreSection: {owner}")
+        for owner in (
             "PersonalizationConfig.setKeyboardShowPanel(",
             "PersonalizationConfig.setKeyboardPanelLayout(",
             "PersonalizationConfig.setKeyboardPanelCaps(",
@@ -925,10 +943,11 @@ class TestIslandPageRebuild(unittest.TestCase):
             "PersonalizationConfig.setKeyboardPopupLayout(",
             "PersonalizationConfig.setKeyboardPopupCaps(",
             "PersonalizationConfig.setKeyboardPopupNum(",
-            "PersonalizationConfig.setIslandHideDate(",
             "KeyboardIndicators.ready",
         ):
             self.assertIn(owner, source, f"business owner dropped: {owner}")
+        self.assertIn("IslandCoreSection {", source)
+        self.assertIn("bar.island.section.island-style", core)
 
     def test_legacy_chrome_stays_out(self):
         source = _read("IslandPage.qml")
@@ -1198,10 +1217,12 @@ class TestBluetoothSubpagesRebuild(unittest.TestCase):
             "BluetoothService.setDeviceTrusted(",
             "BluetoothService.setDeviceBlocked(",
             "BluetoothService.setDeviceWakeAllowed(",
-            "ThinReadOnlySlider {",
+            "batteryTrack",
             "MaterialDialog {",
         ):
             self.assertIn(owner, source, f"business owner dropped: {owner}")
+        self.assertFalse((SETTINGS / "ThinReadOnlySlider.qml").exists(),
+                         "ThinReadOnlySlider was replaced by the M3 linear battery bar")
         # The dialog must live inside the content column — a root-level child
         # would break the scaffold's single-content-child contract.
         dialog_index = source.index("MaterialDialog {")

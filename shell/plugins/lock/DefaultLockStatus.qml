@@ -21,14 +21,7 @@ Item {
     readonly property var player: MediaService.active
     readonly property string title: player && player.trackTitle ? player.trackTitle : I18n.tr("No media")
     readonly property real batteryPercent: Math.max(0, Math.min(100, PowerService.percentage * 100))
-    readonly property string networkIcon: {
-        if (!NetworkService.connected)
-            return "wifi_off";
-        if (NetworkService.ethernetConnected)
-            return "settings_ethernet";
-        const strength = Number(NetworkService.signalStrength || 0);
-        return strength >= 80 ? "signal_wifi_4_bar" : strength >= 60 ? "network_wifi_3_bar" : strength >= 40 ? "network_wifi_2_bar" : strength >= 20 ? "network_wifi_1_bar" : "signal_wifi_0_bar";
-    }
+    readonly property string networkIcon: NetworkService.wifiMaterialSymbol
 
     implicitWidth: statusRow.width
     implicitHeight: 40
@@ -76,6 +69,8 @@ Item {
             Text {
                 id: titleText
                 anchors.verticalCenter: parent.verticalCenter
+                renderType: titleScroll.running ? (Fonts.renderType === Text.CurveRendering ? Text.CurveRendering : Text.QtRendering) : Fonts.renderType
+                font.hintingPreference: Fonts.hintingPreference
                 text: root.title
                 font.family: Fonts.ui
                 font.pixelSize: NexusStyle.font.bodyLarge
@@ -125,6 +120,8 @@ Item {
             Text {
                 height: 40
                 verticalAlignment: Text.AlignVCenter
+                renderType: Fonts.renderType
+                font.hintingPreference: Fonts.hintingPreference
                 text: WeatherService.hasValidData ? Math.round(UiPreferences.weatherTemperature(WeatherService.currentTemperatureC)) + UiPreferences.weatherTemperatureSymbol() : "—"
                 font.family: Fonts.numeric
                 font.pixelSize: NexusStyle.font.bodyLarge
@@ -159,6 +156,8 @@ Item {
             Text {
                 height: 40
                 verticalAlignment: Text.AlignVCenter
+                renderType: Fonts.renderType
+                font.hintingPreference: Fonts.hintingPreference
                 text: isFinite(root.batteryPercent) ? Math.round(root.batteryPercent) + "%" : "—"
                 font.family: Fonts.numeric
                 font.pixelSize: NexusStyle.font.bodyLarge

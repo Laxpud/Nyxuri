@@ -6,9 +6,13 @@ import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 MAIN_WM = "niri"
+
+_DOCTOR_OUTPUTS_CMDS: dict[str, tuple[str, ...]] = {
+    "niri": ("niri", "msg", "outputs"),
+    "umbriel": ("umbriel", "outputs", "--json"),
+}
 
 
 @dataclass(frozen=True)
@@ -78,7 +82,7 @@ def discover_compositors() -> dict[str, Compositor]:
         portal_conf = f"{cid}-portals.conf"
 
         config_relpath = None
-        for candidate in ("config.kdl", "config.conf", f"{cid}.conf"):
+        for candidate in ("config.kdl", "config.toml", "config.conf", f"{cid}.conf"):
             if (entry / candidate).is_file():
                 config_relpath = f"{cid}/{candidate}"
                 break
@@ -95,9 +99,7 @@ def discover_compositors() -> dict[str, Compositor]:
 
         has_glow_support = bool("glow" in forms_section or (entry / "glow").is_dir())
 
-        doctor_outputs_cmd = None
-        if cid == "niri":
-            doctor_outputs_cmd = ("niri", "msg", "outputs")
+        doctor_outputs_cmd = _DOCTOR_OUTPUTS_CMDS.get(cid)
 
         compositors[cid] = Compositor(
             id=cid,

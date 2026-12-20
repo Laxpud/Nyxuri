@@ -10,12 +10,16 @@ AccountProfileHeader {
     wallpaperComponent: Component {
         Item {
             id: pwRoot
-            property string sourcePath: ""
-            property string previewPath: ""
+            property string sourcePath: root.wallpaperPath
+            property string previewPath: root.previewWallpaperPath
+            readonly property bool ready: !WallpaperSource.isImage(sourcePath) || pwImage.status === Image.Ready || pwImage.status === Image.Null
+
             Image {
+                id: pwImage
                 anchors.fill: parent
                 source: WallpaperSource.isImage(pwRoot.sourcePath) ? Paths.fileUrl(pwRoot.sourcePath) : ""
                 fillMode: Image.PreserveAspectCrop
+                asynchronous: true
                 visible: source !== ""
             }
         }
@@ -38,7 +42,7 @@ AccountProfileHeader {
     distroName: SystemIdentityService.distroName
     uptimeText: SystemIdentityService.uptimeText
     showNetworkStatus: false
-    surfaceColor: BlurService.opaqueBackgroundColor(Appearance.m3colors.m3surfaceContainerHigh)
+    surfaceColor: Appearance.m3colors.m3surfaceContainerHigh
 
     onBannerFileActivated: root.imageSelectionRequested(false)
     onBannerColorActivated: root.bannerColorRequested()

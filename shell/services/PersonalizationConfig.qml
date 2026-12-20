@@ -8,7 +8,6 @@ import "../commons/SidebarPolicy.js" as SidebarPolicy
 import "../commons/WallpaperSource.js" as WallpaperSource
 import "BarWidgetDefaults.js" as BarWidgetDefaults
 import "BarDefaults.js" as BarDefaults
-import "BarStylePresets.js" as BarStylePresets
 import "DensityPresets.js" as DensityPresets
 import "ConfigMigrations.js" as ConfigMigrations
 import qs.services
@@ -236,10 +235,6 @@ Singleton {
         {
             "value": "default",
             "label": I18n.tr("Default")
-        },
-        {
-            "value": "dashboard",
-            "label": I18n.tr("Dashboard")
         }
     ]
     property string settingsPanelStyle: "default"
@@ -269,12 +264,44 @@ Singleton {
 
     property bool lyricShowTranslation: true
 
+    readonly property var lyricSecondaryModes: [
+        {
+            "value": "auto",
+            "label": I18n.tr("Auto (prefer translation)")
+        },
+        {
+            "value": "translation",
+            "label": I18n.tr("Translation only")
+        },
+        {
+            "value": "romaji",
+            "label": I18n.tr("Romaji only")
+        }
+    ]
+    property string lyricSecondaryMode: "auto"
+
+    property bool islandShowLyrics: true
+
+    property bool lyricMediaFaceEnabled: false
+
+    function setIslandShowLyrics(value) {
+        setValue("islandShowLyrics", value === true);
+    }
+
+    function setLyricMediaFaceEnabled(value) {
+        setValue("lyricMediaFaceEnabled", value === true);
+    }
+
     function setLyricSource(value) {
         setValue("lyricSource", normalizedOption(root.lyricSources, value, "kugou"));
     }
 
     function setLyricShowTranslation(value) {
         setValue("lyricShowTranslation", value === true);
+    }
+
+    function setLyricSecondaryMode(value) {
+        setValue("lyricSecondaryMode", normalizedOption(root.lyricSecondaryModes, value, "auto"));
     }
 
     function setLyricOffsetMs(value) {
@@ -289,17 +316,6 @@ Singleton {
         setValue("lyricAlbumArtTint", value === true);
     }
     property string themeMode: "dark"
-    property string superKeyStyle: "text"
-    readonly property var superKeyStyles: [
-        {
-            "value": "text",
-            "label": "Super"
-        },
-        {
-            "value": "command",
-            "label": "⌘ Command"
-        }
-    ]
     property string cursorTheme: ""
     property int cursorSize: 24
     property bool cursorHideWhenTyping: false
@@ -333,27 +349,28 @@ Singleton {
     // B-10: the island media face unfreezes the end4 control set — playback
     // buttons plus a visualizer style. end4 defaults: controls off, dots;
     // cava runs only while the media face is visible and playing.
-    readonly property bool islandShowMediaControls: BarWidgetDefaults.option("island", root.islandEntry(), "showMediaControls") === true
-    readonly property string islandVisualizerStyle: BarWidgetDefaults.option("island", root.islandEntry(), "visualizerStyle")
-    readonly property var islandVisualizerStyleOptions: [
+    readonly property string islandBadgeMode: String(BarWidgetDefaults.option("island", root.islandEntry(), "badgeMode") || "inline")
+    readonly property var islandBadgeModeOptions: [
         {
-            "value": "dots",
-            "label": I18n.tr("Dots"),
-            "icon": "more_horiz"
+            "value": "inline",
+            "label": I18n.tr("Inline icon")
         },
         {
-            "value": "wave",
-            "label": I18n.tr("Wave"),
-            "icon": "show_chart"
+            "value": "detached",
+            "label": I18n.tr("Detached badge")
         },
         {
             "value": "none",
-            "label": I18n.tr("None"),
-            "icon": "block"
+            "label": I18n.tr("Hidden")
         }
     ]
-    // B3-1 one-shot marker: seed the middle lane with the island exactly once.
-    property bool islandLayoutMigrated: false
+    readonly property bool islandShowMediaArt: BarWidgetDefaults.option("island", root.islandEntry(), "showMediaArt") !== false
+    readonly property bool islandLyricsAutoSwitch: BarWidgetDefaults.option("island", root.islandEntry(), "lyricsAutoSwitch") === true
+    readonly property bool islandLyricsKeepClock: BarWidgetDefaults.option("island", root.islandEntry(), "lyricsKeepClock") === true
+    readonly property int islandLyricsMaxWidth: Math.max(220, Math.min(600, Number(BarWidgetDefaults.option("island", root.islandEntry(), "lyricsMaxWidth")) || 380))
+    readonly property string islandLyricsWidthMode: String(BarWidgetDefaults.option("island", root.islandEntry(), "lyricsWidthMode") || "adaptive")
+    readonly property bool islandLyricsKaraoke: BarWidgetDefaults.option("island", root.islandEntry(), "lyricsKaraoke") !== false
+    readonly property bool islandLyricsVisualizer: BarWidgetDefaults.option("island", root.islandEntry(), "lyricsVisualizer") !== false
     // D4c: the bar-level axes live on the [[bar.configs]] entry
     // (normalizeBarAxes); the properties below are derived views so every
     // existing consumer (Config bridge, Bar window, popups) keeps its read
@@ -375,14 +392,15 @@ Singleton {
     readonly property string barWidgetStyle: root.activeBarConfig().axes.widgetStyle
     readonly property string barCapsuleRadius: root.activeBarConfig().axes.capsuleRadius
     readonly property int barWidgetRadius: root.activeBarConfig().axes.widgetRadius
+    readonly property bool barHoverHighlight: root.activeBarConfig().axes.hoverHighlight
     readonly property var barWidgetStyleOptions: [
+        {
+            value: "capsule",
+            label: I18n.tr("Capsule")
+        },
         {
             value: "fused",
             label: I18n.tr("Fused")
-        },
-        {
-            value: "separate",
-            label: I18n.tr("Separate")
         },
         {
             value: "flat",
@@ -485,6 +503,11 @@ Singleton {
     // moved to lane-entry overrides (D4b, BarWidgetDefaults.tray).
     property var barTrayPinnedItems: []
     property bool barTrayInvertPinnedItems: true
+    // Bar-domain shared media player filter ([bar.media]): applies to both
+    // the bar media widget and the Dynamic Island media face, while keeping
+    // Sidebar / Lock screen media surfaces unfiltered.
+    property bool barMediaBlockBrowsers: false
+    property var barMediaBlockedPlayers: []
     // Quickpanel data rows (B9.7): the utility buttons' hover popouts show
     // numeric values / device names. Global to the popouts (one data shape
     // across all buttons), so they stay flat [bar] keys — the UI entry
@@ -713,15 +736,67 @@ Singleton {
     readonly property var defaultBarLayoutLeft: ["workspaces", "media"]
     // B3-1: the island is a first-class middle widget, not a reserved gap.
     readonly property var defaultBarLayoutMiddle: ["island"]
-    readonly property var defaultBarLayoutRight: ["tray", "systemIcons", "powerButton"]
+    readonly property var defaultBarLayoutRight: ["tray",
+        {
+            id: "capsuleGroup",
+            members: [
+                {
+                    id: "volume",
+                    displayMode: "onhover"
+                },
+                {
+                    id: "microphone",
+                    displayMode: "onhover"
+                },
+                "keyboardLayout",
+                {
+                    id: "network",
+                    displayMode: "onhover"
+                },
+                {
+                    id: "bluetooth",
+                    displayMode: "onhover"
+                },
+                {
+                    id: "notificationHistory",
+                    displayMode: "onhover"
+                }
+            ]
+        },
+        "powerButton"]
     // D4g 批四 (D-9): a rail is not a rotated bar, so it carries its own
     // default lane set. Zone names stay storage-named (left = track start,
-    // middle = centered, right = track end). activeWindow drops until its
-    // hover-popup half exists (the bare rail icon carries no data) and
-    // quickSettings yields to SystemIcons' expanded hover face.
+    // middle = centered, right = track end).
     readonly property var defaultRailLayoutLeft: ["launcherButton", "workspaces"]
     readonly property var defaultRailLayoutMiddle: ["island"]
-    readonly property var defaultRailLayoutRight: ["tray", "systemIcons", "powerButton"]
+    readonly property var defaultRailLayoutRight: ["tray",
+        {
+            id: "capsuleGroup",
+            members: [
+                {
+                    id: "volume",
+                    displayMode: "onhover"
+                },
+                {
+                    id: "microphone",
+                    displayMode: "onhover"
+                },
+                "keyboardLayout",
+                {
+                    id: "network",
+                    displayMode: "onhover"
+                },
+                {
+                    id: "bluetooth",
+                    displayMode: "onhover"
+                },
+                {
+                    id: "notificationHistory",
+                    displayMode: "onhover"
+                }
+            ]
+        },
+        "powerButton"]
 
     // The lane defaults a bar of this position reads when storage omits
     // them. Every "missing lane" consumer goes through here so the load
@@ -925,9 +1000,15 @@ Singleton {
     readonly property string monoFontFamily: FontService.configuredMono || FontService.defaultMono
     readonly property string numericFontFamily: FontService.configuredNumeric || FontService.defaultNumeric
     readonly property string expressiveFontFamily: FontService.configuredExpressive || Fonts.bundledFamilyName
+    readonly property string fontRenderType: FontService.configuredRenderType
+    readonly property string fontHinting: FontService.configuredHinting
+    readonly property string fontUiWeight: FontService.configuredUiWeight
     property real shellBackgroundOpacity: 1
     property real shellContentTransparency: 0.9
     property real shellCornerRadiusScale: 1.0
+    property real shellDensityScale: 1.0
+    property string shellMotionScheme: "expressive"
+    property bool shellReducedMotion: false
     property bool shellGlobalBorderEnabled: false
     property real shellGlobalBorderOpacity: 0.35
     property bool shellBlurEnabled: true
@@ -936,6 +1017,8 @@ Singleton {
     property int sidebarWidth: 420
     property real sidebarOpacity: -1
     property bool sidebarBlurEnabled: true
+    property bool sidebarMediaCardCompact: false
+    property bool collapseEmptyNotifications: false
     property string notificationPosition: "top-right"
     property int notificationWidth: 380
     property real notificationOpacity: -1
@@ -951,7 +1034,7 @@ Singleton {
     readonly property string dashboardSidebarSide: sidebarPositions.dashboard
     readonly property string quickSettingsSidebarSide: sidebarPositions.quickSettings
     readonly property var hotCornerIds: ["top-left", "top-right", "bottom-left", "bottom-right"]
-    readonly property var hotCornerActionIds: ["disabled", "overview", "dashboard:info", "dashboard:drawer", "dashboard:weather", "quicksettings:settings", "quicksettings:network", "quicksettings:bluetooth", "quicksettings:audio", "quicksettings:microphone", "quicksettings:idle", "quicksettings:night"]
+    readonly property var hotCornerActionIds: ["disabled", "overview", "spread", "dashboard:info", "dashboard:drawer", "dashboard:weather", "quicksettings:settings", "quicksettings:network", "quicksettings:bluetooth", "quicksettings:audio", "quicksettings:microphone", "quicksettings:idle", "quicksettings:night"]
     property var hotCornerActions: ({
             "top-left": "overview",
             "top-right": "disabled",
@@ -1029,8 +1112,12 @@ Singleton {
         if (!raw || typeof raw !== "object" || Array.isArray(raw))
             return result;
 
-        for (let key in raw)
-            result[String(key)] = String(raw[key] || "");
+        for (let key in raw) {
+            const value = raw[key];
+            if (typeof value !== "string")
+                continue;
+            result[String(key)] = value;
+        }
         return result;
     }
 
@@ -1072,19 +1159,32 @@ Singleton {
 
         const result = [];
         for (let i = 0; i < raw.length && result.length < 5; i += 1) {
-            const value = String(raw[i] || "").trim().toLowerCase();
+            const entry = raw[i];
+            if (typeof entry !== "string")
+                continue;
+            const value = entry.trim().toLowerCase();
             if (/^#([0-9a-f]{6}|[0-9a-f]{8})$/.test(value) && result.indexOf(value) === -1)
                 result.push(value);
         }
         return result;
     }
 
-    function setValue(propertyName, value) {
-        if (root[propertyName] === value)
+    property bool _hasUnpersistedPreview: false
+
+    function setValue(propertyName, value, persist) {
+        const commit = persist !== false;
+        if (root[propertyName] === value) {
+            if (commit && root._hasUnpersistedPreview)
+                root.save();
             return;
+        }
 
         root[propertyName] = value;
-        root.save();
+        if (commit) {
+            root.save();
+        } else {
+            root._hasUnpersistedPreview = true;
+        }
     }
 
     function setBannerSource(value) {
@@ -1402,28 +1502,15 @@ Singleton {
     }
 
     function isMatugenTemplateEnabled(id) {
-        if (id === "fcitx5") {
-            const t = TemplateService.templateById("fcitx5_theme");
-            if (!t || !t.valid)
-                return false;
-            return root.isMatugenTemplateEnabled("fcitx5_theme") && root.isMatugenTemplateEnabled("fcitx5_panel") && root.isMatugenTemplateEnabled("fcitx5_highlight");
-        }
         const template = TemplateService.templateById(id);
         if (!template || !template.valid)
             return false;
         if (Object.prototype.hasOwnProperty.call(root.matugenTemplates, id))
             return root.matugenTemplates[id] === true;
-        return template.origin === "builtin";
+        return false;
     }
 
     function setMatugenTemplateEnabled(id, enabled) {
-        if (id === "fcitx5") {
-            let changed = false;
-            for (const subId of ["fcitx5_theme", "fcitx5_panel", "fcitx5_highlight"]) {
-                changed = root.setMatugenTemplateEnabled(subId, enabled) || changed;
-            }
-            return changed;
-        }
         const template = TemplateService.templateById(id);
         if (!root.ready || !template || !template.valid)
             return false;
@@ -1443,8 +1530,11 @@ Singleton {
         const next = root.normalizedMatugenTemplates(root.matugenTemplates);
         let changed = false;
         for (const template of templates) {
+            const required = String(template.compositor || "").trim();
+            if (required !== "" && CompositorDriver.sessionCompositor !== "" && required !== CompositorDriver.sessionCompositor)
+                continue;
             if (!Object.prototype.hasOwnProperty.call(next, template.id)) {
-                next[template.id] = template.origin === "builtin";
+                next[template.id] = false;
                 changed = true;
             }
         }
@@ -1469,16 +1559,16 @@ Singleton {
         setValue("cursorTheme", root.normalizedCursorTheme(value));
     }
 
-    function setCursorSize(value) {
-        setValue("cursorSize", root.normalizedBoundedInt(value, 24, 12, 128));
+    function setCursorSize(value, persist) {
+        setValue("cursorSize", root.normalizedBoundedInt(value, 24, 12, 128), persist);
     }
 
     function setCursorHideWhenTyping(value) {
         setValue("cursorHideWhenTyping", typeof value === "boolean" ? value : false);
     }
 
-    function setCursorHideAfterInactiveMs(value) {
-        setValue("cursorHideAfterInactiveMs", root.normalizedBoundedInt(value, 0, 0, 5000));
+    function setCursorHideAfterInactiveMs(value, persist) {
+        setValue("cursorHideAfterInactiveMs", root.normalizedBoundedInt(value, 0, 0, 5000), persist);
     }
 
     function setIconTheme(value) {
@@ -1505,12 +1595,20 @@ Singleton {
         setIslandEntryOverride("satellite", normalizedOption(root.islandSatelliteOptions, value, "clock"));
     }
 
-    function setIslandShowMediaControls(value) {
-        setIslandEntryOverride("showMediaControls", value === true);
+    function setIslandBadgeMode(value) {
+        setIslandEntryOverride("badgeMode", normalizedOption(root.islandBadgeModeOptions, value, "inline"));
     }
 
-    function setIslandVisualizerStyle(value) {
-        setIslandEntryOverride("visualizerStyle", normalizedOption(root.islandVisualizerStyleOptions, value, "dots"));
+    function setIslandShowMediaArt(value) {
+        setIslandEntryOverride("showMediaArt", value === true);
+    }
+
+    function setIslandLyricsAutoSwitch(value) {
+        setIslandEntryOverride("lyricsAutoSwitch", value === true);
+    }
+
+    function setIslandLyricsKeepClock(value) {
+        setIslandEntryOverride("lyricsKeepClock", value === true);
     }
 
     function setIslandShowAvatar(value) {
@@ -1536,24 +1634,54 @@ Singleton {
         return true;
     }
 
-    function setShellBackgroundOpacity(value) {
-        setValue("shellBackgroundOpacity", normalizedBoundedReal(value, 1, 0, 1));
+    function setFontRenderType(value) {
+        FontService.setConfiguredRenderType(value);
+        root.save();
+        return true;
     }
 
-    function setShellContentTransparency(value) {
-        setValue("shellContentTransparency", normalizedBoundedReal(value, 0.9, 0, 0.95));
+    function setFontHinting(value) {
+        FontService.setConfiguredHinting(value);
+        root.save();
+        return true;
     }
 
-    function setShellCornerRadiusScale(value) {
-        setValue("shellCornerRadiusScale", normalizedBoundedReal(value, 1.0, 0.0, 2.0));
+    function setFontUiWeight(value) {
+        FontService.setConfiguredUiWeight(value);
+        root.save();
+        return true;
+    }
+
+    function setShellBackgroundOpacity(value, persist) {
+        setValue("shellBackgroundOpacity", normalizedBoundedReal(value, 1, 0, 1), persist);
+    }
+
+    function setShellContentTransparency(value, persist) {
+        setValue("shellContentTransparency", normalizedBoundedReal(value, 0.9, 0, 0.95), persist);
+    }
+
+    function setShellCornerRadiusScale(value, persist) {
+        setValue("shellCornerRadiusScale", normalizedBoundedReal(value, 1.0, 0.0, 2.0), persist);
+    }
+
+    function setShellDensityScale(value, persist) {
+        setValue("shellDensityScale", normalizedBoundedReal(value, 1.0, 0.75, 1.25), persist);
+    }
+
+    function setShellMotionScheme(value) {
+        setValue("shellMotionScheme", value === "standard" ? "standard" : "expressive");
+    }
+
+    function setShellReducedMotion(value) {
+        setValue("shellReducedMotion", !!value);
     }
 
     function setShellGlobalBorderEnabled(value) {
         setValue("shellGlobalBorderEnabled", !!value);
     }
 
-    function setShellGlobalBorderOpacity(value) {
-        setValue("shellGlobalBorderOpacity", normalizedBoundedReal(value, 0.35, 0, 1));
+    function setShellGlobalBorderOpacity(value, persist) {
+        setValue("shellGlobalBorderOpacity", normalizedBoundedReal(value, 0.35, 0, 1), persist);
     }
 
     function setShellBlurEnabled(value) {
@@ -1575,6 +1703,14 @@ Singleton {
 
     function setSidebarBlurEnabled(value) {
         setValue("sidebarBlurEnabled", value !== false);
+    }
+
+    function setSidebarMediaCardCompact(value) {
+        setValue("sidebarMediaCardCompact", value === true);
+    }
+
+    function setCollapseEmptyNotifications(value) {
+        setValue("collapseEmptyNotifications", value === true);
     }
 
     function setNotificationPosition(value) {
@@ -1711,7 +1847,12 @@ Singleton {
     }
 
     function setBarWidgetStyle(value) {
-        setBarAxis("widgetStyle", BarDefaults.WIDGET_STYLES.indexOf(String(value)) !== -1 ? String(value) : BarDefaults.DEFAULTS.widgetStyle);
+        const mapped = String(value) === "separate" ? "capsule" : String(value);
+        setBarAxis("widgetStyle", BarDefaults.WIDGET_STYLES.indexOf(mapped) !== -1 ? mapped : BarDefaults.DEFAULTS.widgetStyle);
+    }
+
+    function setBarHoverHighlight(value) {
+        setBarAxis("hoverHighlight", value !== false);
     }
 
     function setBarCapsuleRadius(value) {
@@ -1722,21 +1863,91 @@ Singleton {
         setBarAxis("widgetRadius", root.clampedBarSentinelInt(value, BarDefaults.DEFAULTS.widgetRadius, 0, 32));
     }
 
-    function applyBarStylePreset(key) {
-        const preset = BarStylePresets.values(String(key || ""));
-        if (!preset)
-            return false;
-        const keys = Object.keys(preset);
+    function setBarShellMode(value) {
+        const raw = String(value || "");
+        const mode = raw === "auto" ? (root.barEdgeMargin > 0 ? "floating" : "standard") : (BarDefaults.SHELL_MODES.indexOf(raw) !== -1 ? raw : BarDefaults.DEFAULTS.shellMode);
         return root.withBarConfigs(config => {
             let changed = false;
-            keys.forEach(k => {
-                if (config.axes[k] !== preset[k]) {
-                    config.axes[k] = preset[k];
-                    changed = true;
-                }
-            });
+            if (config.axes.shellMode !== mode) {
+                config.axes.shellMode = mode;
+                changed = true;
+            }
+            if (mode === "floating" && config.axes.edgeMargin <= 0) {
+                config.axes.edgeMargin = 8;
+                changed = true;
+            } else if (mode === "standard" && config.axes.edgeMargin !== 0) {
+                config.axes.edgeMargin = 0;
+                changed = true;
+            }
             return changed;
         });
+    }
+
+    function setBarFrameThickness(value) {
+        setBarAxis("frameThickness", root.clampedBarInt(value, 4, 32, BarDefaults.DEFAULTS.frameThickness));
+    }
+
+    function setBarFrameRadius(value) {
+        setBarAxis("frameRadius", root.clampedBarInt(value, 0, 32, BarDefaults.DEFAULTS.frameRadius));
+    }
+
+    function setBarOuterCorners(value) {
+        setBarAxis("outerCorners", value !== false);
+    }
+
+    function setBarShadowEnabled(value) {
+        setBarAxis("shadowEnabled", value === true);
+    }
+
+    function setBarShadowOpacity(value) {
+        const numeric = Number(value);
+        setBarAxis("shadowOpacity", isFinite(numeric) ? Math.max(0.05, Math.min(1, Math.round(numeric * 100) / 100)) : BarDefaults.DEFAULTS.shadowOpacity);
+    }
+
+    function setBarNonExclusive(value) {
+        setBarAxis("nonExclusive", value === true);
+    }
+
+    function setBarAutoShowDelay(value) {
+        setBarAxis("autoShowDelay", root.clampedBarInt(value, 0, 1000, BarDefaults.DEFAULTS.autoShowDelay));
+    }
+
+    function setBarHideOnOverview(value) {
+        setBarAxis("hideOnOverview", value === true);
+    }
+
+    function setBarBleedInset(value) {
+        setBarAxis("bleedInset", value === true);
+    }
+
+    function setBarReverseScroll(value) {
+        setBarAxis("reverseScroll", value === true);
+    }
+
+    function setBarScrollWrap(value) {
+        setBarAxis("scrollWrap", value !== false);
+    }
+
+    function normalizedBarCommandList(raw) {
+        if (!Array.isArray(raw))
+            return [];
+        return raw.map(part => String(part || "").trim()).filter(part => part.length > 0);
+    }
+
+    function setBarMiddleClickAction(value) {
+        setBarAxis("middleClickAction", BarDefaults.CLICK_ACTIONS.indexOf(String(value)) !== -1 ? String(value) : "none");
+    }
+
+    function setBarMiddleClickCommand(value) {
+        setBarAxis("middleClickCommand", root.normalizedBarCommandList(value));
+    }
+
+    function setBarRightClickAction(value) {
+        setBarAxis("rightClickAction", BarDefaults.CLICK_ACTIONS.indexOf(String(value)) !== -1 ? String(value) : "none");
+    }
+
+    function setBarRightClickCommand(value) {
+        setBarAxis("rightClickCommand", root.normalizedBarCommandList(value));
     }
 
     function setBarGroupColor(value) {
@@ -1779,15 +1990,30 @@ Singleton {
     }
 
     function setBarThickness(value) {
-        setBarAxis("barThickness", root.clampedBarInt(value, 28, 64, root.defaultBarThickness));
+        setBarAxis("barThickness", root.clampedBarInt(value, 20, 64, root.defaultBarThickness));
     }
 
     function setBarVerticalThickness(value) {
-        setBarAxis("verticalThickness", root.clampedBarInt(value, 28, 64, root.defaultBarVerticalThickness));
+        setBarAxis("verticalThickness", root.clampedBarInt(value, 20, 64, root.defaultBarVerticalThickness));
     }
 
     function setBarEdgeMargin(value) {
-        setBarAxis("edgeMargin", root.normalizedBoundedInt(value, BarDefaults.DEFAULTS.edgeMargin, 0, 48));
+        const margin = root.normalizedBoundedInt(value, BarDefaults.DEFAULTS.edgeMargin, 0, 48);
+        return root.withBarConfigs(config => {
+            let changed = false;
+            if (config.axes.edgeMargin !== margin) {
+                config.axes.edgeMargin = margin;
+                changed = true;
+            }
+            if (config.axes.shellMode !== "framed") {
+                const targetMode = margin > 0 ? "floating" : "standard";
+                if (config.axes.shellMode !== targetMode) {
+                    config.axes.shellMode = targetMode;
+                    changed = true;
+                }
+            }
+            return changed;
+        });
     }
 
     function setBarInnerMargin(value) {
@@ -1827,12 +2053,23 @@ Singleton {
 
     function setBarFontScale(value) {
         const numeric = Number(value);
-        setBarAxis("fontScale", isFinite(numeric) ? Math.max(0.8, Math.min(1.5, Math.round(numeric * 100) / 100)) : 1);
+        setBarAxis("fontScale", isFinite(numeric) ? Math.max(0.5, Math.min(2.0, Math.round(numeric * 100) / 100)) : 1);
     }
 
     function setBarIconScale(value) {
         const numeric = Number(value);
-        setBarAxis("iconScale", isFinite(numeric) ? Math.max(0.8, Math.min(1.5, Math.round(numeric * 100) / 100)) : 1);
+        setBarAxis("iconScale", isFinite(numeric) ? Math.max(0.5, Math.min(2.0, Math.round(numeric * 100) / 100)) : 1);
+    }
+
+    function setBarFontFamily(value) {
+        const str = typeof value === "string" ? value.trim() : "";
+        setBarAxis("fontFamily", str.length <= 128 ? str : "");
+    }
+
+    function setBarFontWeight(value) {
+        const allowed = [-1, 300, 400, 500, 600, 700, 800];
+        const numeric = Math.round(Number(value));
+        setBarAxis("fontWeight", allowed.indexOf(numeric) !== -1 ? numeric : -1);
     }
 
     function applyBarDensityPreset(level) {
@@ -2010,17 +2247,15 @@ Singleton {
     function resetBarWidgetOverrides(uid) {
         if (!uid)
             return false;
-        return root.withBarConfigs(config => {
+        return root.withBarConfigForUid(uid, config => {
             let changed = false;
-            ["left", "middle", "right"].forEach(zone => {
-                config.lanes[zone].forEach(entry => {
-                    if (entry.uid !== uid)
-                        return;
-                    if (entry.overrides && Object.keys(entry.overrides).length > 0) {
-                        entry.overrides = {};
-                        changed = true;
-                    }
-                });
+            root.forEachEntryRecursive(config, entry => {
+                if (entry.uid !== uid)
+                    return;
+                if (entry.overrides && Object.keys(entry.overrides).length > 0) {
+                    entry.overrides = {};
+                    changed = true;
+                }
             });
             return changed;
         });
@@ -2058,51 +2293,43 @@ Singleton {
     function setBarEntryStyle(uid, key, value) {
         if (!uid || !key)
             return;
-        root.withBarConfigs(config => {
-            const zones = ["left", "middle", "right"];
-            for (let z = 0; z < zones.length; z += 1) {
-                const lane = config.lanes[zones[z]];
-                for (let i = 0; i < lane.length; i += 1) {
-                    if (lane[i].uid !== uid)
-                        continue;
-                    if (value === undefined || value === "") {
-                        if (lane[i].overrides[key] !== undefined) {
-                            delete lane[i].overrides[key];
-                            return true;
-                        }
-                        return false;
+        root.withBarConfigForUid(uid, config => {
+            let result = false;
+            root.forEachEntryRecursive(config, entry => {
+                if (result || entry.uid !== uid)
+                    return;
+                if (value === undefined || value === "") {
+                    if (entry.overrides[key] !== undefined) {
+                        delete entry.overrides[key];
+                        result = true;
                     }
-                    if (lane[i].overrides[key] !== value) {
-                        lane[i].overrides[key] = value;
-                        return true;
-                    }
-                    return false;
+                    return;
                 }
-            }
-            return false;
+                if (entry.overrides[key] !== value) {
+                    entry.overrides[key] = value;
+                    result = true;
+                }
+            });
+            return result;
         });
     }
 
     function resetBarEntryStyle(uid) {
         if (!uid)
             return;
-        const keys = ["color", "borderColor", "radius", "borderWidth", "padding"];
-        root.withBarConfigs(config => {
+        const keys = ["color", "iconColor", "textColor", "borderColor", "opacity", "radius", "borderWidth", "padding", "verticalInset", "fontScale", "iconScale"];
+        root.withBarConfigForUid(uid, config => {
             let changed = false;
-            const zones = ["left", "middle", "right"];
-            for (let z = 0; z < zones.length; z += 1) {
-                const lane = config.lanes[zones[z]];
-                for (let i = 0; i < lane.length; i += 1) {
-                    if (lane[i].uid !== uid)
-                        continue;
-                    keys.forEach(key => {
-                        if (lane[i].overrides[key] !== undefined) {
-                            delete lane[i].overrides[key];
-                            changed = true;
-                        }
-                    });
-                }
-            }
+            root.forEachEntryRecursive(config, entry => {
+                if (entry.uid !== uid)
+                    return;
+                keys.forEach(key => {
+                    if (entry.overrides[key] !== undefined) {
+                        delete entry.overrides[key];
+                        changed = true;
+                    }
+                });
+            });
             return changed;
         });
     }
@@ -2176,26 +2403,37 @@ Singleton {
         const d = BarDefaults.DEFAULTS;
         const scaled = (value, fallback) => {
             const numeric = Number(value);
-            return isFinite(numeric) ? Math.max(0.8, Math.min(1.5, Math.round(numeric * 100) / 100)) : fallback;
+            return isFinite(numeric) ? Math.max(0.5, Math.min(2.0, Math.round(numeric * 100) / 100)) : fallback;
         };
         const fraction = (value, fallback) => {
             const numeric = Number(value);
             return isFinite(numeric) ? Math.max(0, Math.min(1, numeric)) : fallback;
         };
+        const rawShellMode = raw.shellMode;
+        const edgeVal = root.normalizedBoundedInt(raw.edgeMargin, d.edgeMargin, 0, 48);
+        const resolvedShellMode = rawShellMode === "auto" ? (edgeVal > 0 ? "floating" : "standard") : (BarDefaults.SHELL_MODES.indexOf(rawShellMode) !== -1 ? rawShellMode : d.shellMode);
+        const rawWidgetStyle = raw.widgetStyle === "separate" ? "capsule" : raw.widgetStyle;
         return {
             position: normalizedEdgePosition(raw.position),
             autoHide: raw.autoHide === true,
+            nonExclusive: raw.nonExclusive === true,
             screenList: root.normalizedScreenList(raw.screenList),
+            shellMode: resolvedShellMode,
+            frameThickness: root.clampedBarInt(raw.frameThickness, 4, 32, d.frameThickness),
+            frameRadius: root.clampedBarInt(raw.frameRadius, 0, 32, d.frameRadius),
+            outerCorners: raw.outerCorners !== false,
+            shadowEnabled: raw.shadowEnabled === true,
+            shadowOpacity: fraction(raw.shadowOpacity, d.shadowOpacity),
             backplate: typeof raw.backplate === "boolean" ? raw.backplate : d.backplate,
             lanePill: typeof raw.lanePill === "boolean" ? raw.lanePill : d.lanePill,
             tint: typeof raw.tint === "boolean" ? raw.tint : d.tint,
-            widgetStyle: BarDefaults.WIDGET_STYLES.indexOf(raw.widgetStyle) !== -1 ? raw.widgetStyle : d.widgetStyle,
+            widgetStyle: BarDefaults.WIDGET_STYLES.indexOf(rawWidgetStyle) !== -1 ? rawWidgetStyle : d.widgetStyle,
             capsuleRadius: BarDefaults.CAPSULE_RADII.indexOf(raw.capsuleRadius) !== -1 ? raw.capsuleRadius : d.capsuleRadius,
             widgetRadius: root.clampedBarSentinelInt(raw.widgetRadius, d.widgetRadius, 0, 32),
             groupColor: BarDefaults.isCustomColor(String(raw.groupColor || "")) ? String(raw.groupColor) : normalizedOption(root.barGroupColorOptions, raw.groupColor, d.groupColor),
-            barThickness: root.clampedBarInt(raw.barThickness, 28, 64, d.barThickness),
-            verticalThickness: root.clampedBarInt(raw.verticalThickness, 28, 64, d.verticalThickness),
-            edgeMargin: root.normalizedBoundedInt(raw.edgeMargin, d.edgeMargin, 0, 48),
+            barThickness: root.clampedBarInt(raw.barThickness, 20, 64, d.barThickness),
+            verticalThickness: root.clampedBarInt(raw.verticalThickness, 20, 64, d.verticalThickness),
+            edgeMargin: edgeVal,
             innerMargin: root.normalizedBoundedInt(raw.innerMargin, d.innerMargin, 0, 48),
             sideMargin: root.clampedBarSentinelInt(raw.sideMargin, d.sideMargin, 0, 96),
             sideMarginPercent: root.normalizedBoundedInt(raw.sideMarginPercent, 0, 0, 49),
@@ -2207,6 +2445,8 @@ Singleton {
             radius: root.clampedBarSentinelInt(raw.radius, -1, 0, 32),
             fontScale: scaled(raw.fontScale, 1),
             iconScale: scaled(raw.iconScale, 1),
+            fontFamily: typeof raw.fontFamily === "string" && raw.fontFamily.trim().length <= 128 ? raw.fontFamily.trim() : d.fontFamily,
+            fontWeight: [-1, 300, 400, 500, 600, 700, 800].indexOf(Math.round(Number(raw.fontWeight))) !== -1 ? Math.round(Number(raw.fontWeight)) : d.fontWeight,
             barOpacity: fraction(raw.barOpacity, d.barOpacity),
             blurEnabled: typeof raw.blurEnabled === "boolean" ? raw.blurEnabled : d.blurEnabled,
             surfaceColor: typeof raw.surfaceColor === "string" && raw.surfaceColor.length <= 32 ? raw.surfaceColor : "default",
@@ -2222,20 +2462,30 @@ Singleton {
             widgetOutlineColor: typeof raw.widgetOutlineColor === "string" && raw.widgetOutlineColor !== "" ? raw.widgetOutlineColor : "outline",
             widgetOutlineOpacity: fraction(raw.widgetOutlineOpacity, 1),
             widgetOutlineThickness: root.clampedBarInt(raw.widgetOutlineThickness, 0, 4, 1),
+            hoverHighlight: raw.hoverHighlight !== false,
             leftScrollAction: BarDefaults.SCROLL_ACTIONS.indexOf(raw.leftScrollAction) !== -1 ? raw.leftScrollAction : d.leftScrollAction,
             rightScrollAction: BarDefaults.SCROLL_ACTIONS.indexOf(raw.rightScrollAction) !== -1 ? raw.rightScrollAction : d.rightScrollAction,
             showScrollHints: raw.showScrollHints !== false,
+            reverseScroll: raw.reverseScroll === true,
+            scrollWrap: raw.scrollWrap !== false,
+            middleClickAction: BarDefaults.CLICK_ACTIONS.indexOf(raw.middleClickAction) !== -1 ? raw.middleClickAction : "none",
+            middleClickCommand: root.normalizedBarCommandList(raw.middleClickCommand),
+            rightClickAction: BarDefaults.CLICK_ACTIONS.indexOf(raw.rightClickAction) !== -1 ? raw.rightClickAction : "none",
+            rightClickCommand: root.normalizedBarCommandList(raw.rightClickCommand),
             // D4d behavior axes: every clamp accepts the default through the
             // same door (load or setter), and the hover-popout default is
             // opt-OUT (`!== false`) because the pre-D4d behavior was
             // hover-opens.
             autoHideDelay: root.clampedBarInt(raw.autoHideDelay, 0, 2000, 0),
+            autoShowDelay: root.clampedBarInt(raw.autoShowDelay, 0, 1000, 0),
             autoHideStrict: raw.autoHideStrict === true,
             autoHideSmart: raw.autoHideSmart === true,
             pushWindows: raw.pushWindows === true,
             superReveal: raw.superReveal === true,
             peekOnWorkspaceSwitch: raw.peekOnWorkspaceSwitch === true,
             hideOnFullscreen: raw.hideOnFullscreen === true,
+            hideOnOverview: raw.hideOnOverview === true,
+            bleedInset: raw.bleedInset === true,
             clickThrough: raw.clickThrough === true,
             hoverPopouts: raw.hoverPopouts !== false,
             hoverPopoutDelay: root.clampedBarInt(raw.hoverPopoutDelay, 0, 1000, 150),
@@ -2263,59 +2513,112 @@ Singleton {
         return lanes;
     }
 
-    // Lane entries may be plain widget-id strings or {id, enabled,
-    // ...overrides} objects (the persisted shape). Legacy ids alias to
-    // canonical ones, unknown ids drop, singleton widgets (island) dedupe.
-    // uids embed the bar scope so duplicate widgets on different bars stay
-    // independent targets.
+    // Lane entries may be plain widget-id strings, {id, enabled, ...overrides},
+    // or a 1-level capsuleGroup {id: "capsuleGroup", members: [...]}. Legacy ids
+    // alias cleanly, unknown ids drop, singletons dedupe and stay top-level.
+    function normalizeSingleEntry(raw, uidString, usedSingletons, scope, zone, isNested) {
+        let widgetId;
+        let enabled = true;
+        let overrides = {};
+        let rawMembers = null;
+        if (raw && typeof raw === "object") {
+            widgetId = raw.widgetId !== undefined ? raw.widgetId : raw.id;
+            enabled = raw.enabled !== false;
+            rawMembers = Array.isArray(raw.members) ? raw.members : null;
+            const flat = {};
+            Object.keys(raw).forEach(key => {
+                if (key !== "id" && key !== "widgetId" && key !== "enabled" && key !== "overrides" && key !== "uid" && key !== "members")
+                    flat[key] = raw[key];
+            });
+            const enveloped = raw.overrides && typeof raw.overrides === "object" && !Array.isArray(raw.overrides) ? raw.overrides : {};
+            Object.assign(overrides, flat, enveloped);
+            delete overrides.members;
+        } else {
+            widgetId = raw;
+        }
+        const canonical = BarWidgetDefaults.canonicalId(widgetId);
+        if (BarWidgetDefaults.isLegacyBundledId(canonical)) {
+            if (isNested)
+                return null;
+            const expanded = BarWidgetDefaults.expandLegacyBundledMembers(canonical, overrides);
+            const groupOverrides = {};
+            ["color", "borderColor", "borderWidth", "textColor", "iconColor", "padding", "verticalInset", "radius", "opacity"].forEach(k => {
+                if (overrides[k] !== undefined)
+                    groupOverrides[k] = overrides[k];
+            });
+            const members = [];
+            for (let m = 0; m < expanded.length; m += 1) {
+                const mem = root.normalizeSingleEntry(expanded[m], uidString + ".m" + m, usedSingletons, scope, zone, true);
+                if (mem)
+                    members.push(mem);
+            }
+            return {
+                widgetId: "capsuleGroup",
+                uid: "capsuleGroup@" + scope + "." + zone + uidString,
+                enabled: enabled,
+                overrides: groupOverrides,
+                members: members
+            };
+        }
+        if (canonical === "capsuleGroup") {
+            if (isNested)
+                return null;
+            const srcMembers = rawMembers || [];
+            const members = [];
+            for (let m = 0; m < srcMembers.length; m += 1) {
+                const rawMem = srcMembers[m];
+                const memId = typeof rawMem === "string" ? BarWidgetDefaults.canonicalId(rawMem) : (rawMem && typeof rawMem === "object" ? BarWidgetDefaults.canonicalId(rawMem.widgetId !== undefined ? rawMem.widgetId : rawMem.id) : "");
+                const mem = root.normalizeSingleEntry(rawMem, uidString + ".m" + m, usedSingletons, scope, zone, true);
+                if (mem)
+                    members.push(mem);
+            }
+            const groupUid = (raw && typeof raw === "object" && typeof raw.uid === "string" && raw.uid !== "") ? raw.uid : ("capsuleGroup@" + scope + "." + zone + uidString);
+            return {
+                widgetId: "capsuleGroup",
+                uid: groupUid,
+                enabled: enabled,
+                overrides: overrides,
+                members: members
+            };
+        }
+        if (!BarWidgetDefaults.isKnownId(canonical))
+            return null;
+        if (BarWidgetDefaults.SINGLETON_IDS.indexOf(canonical) !== -1) {
+            if (isNested)
+                return null;
+            if (usedSingletons.indexOf(canonical) !== -1)
+                return null;
+            usedSingletons.push(canonical);
+        }
+        const leafUid = (raw && typeof raw === "object" && typeof raw.uid === "string" && raw.uid !== "") ? raw.uid : (canonical + "@" + scope + "." + zone + uidString);
+        return {
+            widgetId: canonical,
+            uid: leafUid,
+            enabled: enabled,
+            overrides: overrides
+        };
+    }
+
     function normalizeLaneEntries(rawLane, zone, usedSingletons, barScope) {
         const source = Array.isArray(rawLane) ? rawLane : [];
         const scope = barScope !== undefined && barScope !== "" ? barScope : "default";
         const entries = [];
         for (let index = 0; index < source.length; index += 1) {
-            const raw = source[index];
-            let widgetId;
-            let enabled = true;
-            let overrides = {};
-            if (raw && typeof raw === "object") {
-                widgetId = raw.widgetId !== undefined ? raw.widgetId : raw.id;
-                enabled = raw.enabled !== false;
-                const flat = {};
-                Object.keys(raw).forEach(key => {
-                    if (key !== "id" && key !== "widgetId" && key !== "enabled" && key !== "overrides" && key !== "uid")
-                        flat[key] = raw[key];
-                });
-                const enveloped = raw.overrides && typeof raw.overrides === "object" && !Array.isArray(raw.overrides) ? raw.overrides : {};
-                Object.assign(overrides, flat, enveloped);
-            } else {
-                widgetId = raw;
-            }
-            const canonical = BarWidgetDefaults.canonicalId(widgetId);
-            if (!BarWidgetDefaults.isKnownId(canonical))
-                continue;
-            if (BarWidgetDefaults.SINGLETON_IDS.indexOf(canonical) !== -1) {
-                if (usedSingletons.indexOf(canonical) !== -1)
-                    continue;
-                usedSingletons.push(canonical);
-            }
-            entries.push({
-                widgetId: canonical,
-                uid: canonical + "@" + scope + "." + zone + index,
-                enabled: enabled,
-                overrides: overrides
-            });
+            const entry = root.normalizeSingleEntry(source[index], String(index), usedSingletons, scope, zone, false);
+            if (entry)
+                entries.push(entry);
         }
         return entries;
     }
 
     // Minimal-write entry serialization: entries with no state beyond their
     // id collapse to plain strings; override keys equal to the widget
-    // defaults drop. Keys are emitted sorted so equal content compares
-    // equal regardless of construction order.
+    // defaults drop. capsuleGroup entries serialize their members cleanly.
     function serializeBarEntry(entry) {
-        const defaults = BarWidgetDefaults.DEFAULTS[entry.widgetId] || {};
-        const keys = Object.keys(entry.overrides || {}).filter(key => entry.overrides[key] !== defaults[key]).sort();
-        if (entry.enabled !== false && keys.length === 0)
+        const isGroup = entry.widgetId === "capsuleGroup";
+        const overrides = entry.overrides || {};
+        const keys = Object.keys(overrides).filter(key => key !== "members" && overrides[key] !== BarWidgetDefaults.option(entry.widgetId, null, key)).sort();
+        if (!isGroup && entry.enabled !== false && keys.length === 0)
             return entry.widgetId;
         const out = {
             id: entry.widgetId
@@ -2323,56 +2626,102 @@ Singleton {
         if (entry.enabled === false)
             out.enabled = false;
         keys.forEach(key => {
-            out[key] = entry.overrides[key];
+            out[key] = overrides[key];
         });
+        if (isGroup)
+            out.members = (Array.isArray(entry.members) ? entry.members : []).map(root.serializeBarEntry);
         return out;
     }
 
-    // D4e minimal write, per entry: an entry indistinguishable from the
-    // EFFECTIVE LOWER LAYER (factory defaults ⊕ the bar's declaration in
-    // config.toml/conf.d) serializes to nothing — but only while it is the
-    // SOLE entry. With multiple bars every entry persists (its id alone is
-    // a deviation; dropping a pristine sibling would delete that bar on
-    // reload). Diffing against the lower layer — not factory defaults
-    // alone — keeps overrides.toml empty after a promote: the declared
-    // autoHideDelay must not re-persist just because any GUI save
-    // re-serializes the section.
-    function sparseBarConfigEntry(truth, fallback, keepPristine, declared) {
-        const declaredAxes = declared && declared.axes && typeof declared.axes === "object" && !Array.isArray(declared.axes) ? declared.axes : null;
-        const declaredLanes = declared && declared.lanes && typeof declared.lanes === "object" && !Array.isArray(declared.lanes) ? declared.lanes : null;
-        // Lane defaults are orientation-aware (D4g 批四), so the compare
-        // asks for THIS entry's defaults: comparing a rail entry against
-        // the horizontal fallback would persist a zero-touch rail bar's
-        // whole lane set and break the minimal write. A declared lane zone
-        // (config layer) replaces the factory seed for that zone.
-        const laneDefaults = root.defaultBarLayoutsFor(truth.axes.position);
-        const lanes = {};
-        ["left", "middle", "right"].forEach(zone => {
-            const mine = truth.lanes[zone].map(root.serializeBarEntry);
-            const seed = declaredLanes && Array.isArray(declaredLanes[zone]) ? declaredLanes[zone] : laneDefaults[zone];
-            const dflt = root.normalizeLaneEntries(seed, zone, [], declaredLanes ? truth.id : "sparse-default").map(root.serializeBarEntry);
-            if (JSON.stringify(mine) !== JSON.stringify(dflt))
-                lanes[zone] = mine;
-        });
-        // Bar-level axes ride the same sparse rule: only deviations from
-        // the declared-⊕-factory baseline persist (sorted for stable diffs);
-        // screenList compares by content.
+    // D4e minimal write, array-level. The override layer REPLACES the
+    // declarative [[bar.configs]] array wholesale (LayerEngine deepMerge:
+    // arrays replace), so any key or lane zone omitted from an emitted
+    // entry falls back to the factory default on reload — the former
+    // per-entry diff against the declarative baseline silently erased
+    // declarative-only lanes and axes after the first GUI write. Two
+    // baselines with distinct jobs:
+    //   · omission — the whole configs key drops only when the declarative
+    //     layer alone re-derives the exact truth (a fresh config writes
+    //     nothing; a promote leaves overrides.toml empty);
+    //   · emission — every entry serializes factory-diffed (axes keys,
+    //     orientation-aware lane zones, name, enabled): factory-equal
+    //     values re-load as the same factory value, so emission is
+    //     lossless for any declarative ⊕ GUI state.
+    function sparseBarConfigs() {
+        const configs = Array.isArray(root.barConfigs) ? root.barConfigs : [];
+        if (configs.length === 0)
+            return null;
+        const rederived = root.normalizeBarConfigs(ConfigService.declarativeSection("bar.configs", []));
+        if (root.barConfigsEqual(rederived, configs))
+            return null;
+        const fallback = root.defaultBarConfigs()[0];
+        return configs.map(truth => root.sparseBarConfigEntry(truth, fallback));
+    }
+
+    function barConfigsEqual(left, right) {
+        const a = Array.isArray(left) ? left : [];
+        const b = Array.isArray(right) ? right : [];
+        if (a.length !== b.length)
+            return false;
+        for (let index = 0; index < a.length; ++index) {
+            if (!root.barEntriesEqual(a[index], b[index]))
+                return false;
+        }
+        return true;
+    }
+
+    function barEntriesEqual(left, right) {
+        if (!left || !right || left.id !== right.id || left.name !== right.name || (left.enabled === false) !== (right.enabled === false))
+            return false;
+        const keys = Object.keys(BarDefaults.DEFAULTS);
+        for (let index = 0; index < keys.length; ++index) {
+            const key = keys[index];
+            const lv = left.axes[key];
+            const rv = right.axes[key];
+            const same = Array.isArray(lv) ? JSON.stringify(lv) === JSON.stringify(rv) : lv === rv;
+            if (!same)
+                return false;
+        }
+        const zones = ["left", "middle", "right"];
+        for (let zoneIndex = 0; zoneIndex < zones.length; ++zoneIndex) {
+            const zone = zones[zoneIndex];
+            const mine = (left.lanes[zone] || []).map(root.serializeBarEntry);
+            const theirs = (right.lanes[zone] || []).map(root.serializeBarEntry);
+            if (JSON.stringify(mine) !== JSON.stringify(theirs))
+                return false;
+        }
+        return true;
+    }
+
+    // Factory-diffed entry emission (lossless under array replace; see
+    // sparseBarConfigs). uids never persist; entries with no state beyond
+    // their id collapse through serializeBarEntry.
+    function sparseBarConfigEntry(truth, fallback) {
+        // Axes: only deviations from the factory table persist (sorted for
+        // stable diffs); screenList compares by content.
         const axes = {};
         Object.keys(BarDefaults.DEFAULTS).sort().forEach(key => {
             const mine = truth.axes[key];
-            const dflt = declaredAxes && declaredAxes[key] !== undefined ? declaredAxes[key] : fallback.axes[key];
+            const dflt = fallback.axes[key];
             const same = Array.isArray(mine) ? JSON.stringify(mine) === JSON.stringify(dflt) : mine === dflt;
             if (!same)
                 axes[key] = mine;
         });
-        const declaredName = declared && declared.name !== undefined ? declared.name : fallback.name;
-        const pristine = truth.id === "default" && truth.name === declaredName && truth.enabled !== false && Object.keys(axes).length === 0 && Object.keys(lanes).length === 0;
-        if (pristine && !keepPristine)
-            return null;
+        // Lane defaults are orientation-aware (D4g 批四): the compare asks
+        // for THIS entry's defaults — a factory-equal rail zone must not
+        // persist the whole lane set.
+        const laneDefaults = root.defaultBarLayoutsFor(truth.axes.position);
+        const lanes = {};
+        ["left", "middle", "right"].forEach(zone => {
+            const mine = truth.lanes[zone].map(root.serializeBarEntry);
+            const dflt = root.normalizeLaneEntries(laneDefaults[zone], zone, [], truth.id).map(root.serializeBarEntry);
+            if (JSON.stringify(mine) !== JSON.stringify(dflt))
+                lanes[zone] = mine;
+        });
         const out = {
             id: truth.id
         };
-        if (truth.name !== declaredName)
+        if (truth.name !== fallback.name)
             out.name = truth.name;
         if (truth.enabled === false)
             out.enabled = false;
@@ -2380,33 +2729,6 @@ Singleton {
         if (Object.keys(lanes).length > 0)
             out.lanes = lanes;
         return out;
-    }
-
-    // The bar's declaration in the config layer (config.toml/conf.d), or
-    // null when the files do not mention this id.
-    function declaredBarConfig(declaredConfigs, id) {
-        if (!Array.isArray(declaredConfigs))
-            return null;
-        for (let index = 0; index < declaredConfigs.length; index += 1) {
-            const entry = declaredConfigs[index];
-            if (entry && entry.id === id)
-                return entry;
-        }
-        return null;
-    }
-
-    function sparseBarConfigs() {
-        const fallback = root.defaultBarConfigs()[0];
-        const configs = Array.isArray(root.barConfigs) ? root.barConfigs : [];
-        const keepPristine = configs.length > 1;
-        const declaredConfigs = ConfigService.declarativeSection("bar.configs", []);
-        const out = [];
-        configs.forEach(truth => {
-            const entry = root.sparseBarConfigEntry(truth, fallback, keepPristine, root.declaredBarConfig(declaredConfigs, truth.id));
-            if (entry)
-                out.push(entry);
-        });
-        return out.length > 0 ? out : null;
     }
 
     function barConfigById(id) {
@@ -2452,12 +2774,21 @@ Singleton {
     // enabled chip flag is visibility, not arbitration.
     function anyBarUsesWidget(widgetId) {
         const configs = Array.isArray(root.barConfigs) ? root.barConfigs : [];
+        const hasMatch = entry => {
+            if (!entry)
+                return false;
+            if (entry.widgetId === widgetId)
+                return true;
+            if (entry.widgetId === "capsuleGroup" && Array.isArray(entry.members))
+                return entry.members.some(mem => mem && mem.widgetId === widgetId);
+            return false;
+        };
         for (let c = 0; c < configs.length; c += 1) {
             const lanes = configs[c].lanes || {};
             const zones = Object.keys(lanes);
             for (let z = 0; z < zones.length; z += 1) {
                 const lane = lanes[zones[z]];
-                if (Array.isArray(lane) && lane.some(entry => entry.widgetId === widgetId))
+                if (Array.isArray(lane) && lane.some(hasMatch))
                     return true;
             }
         }
@@ -2521,18 +2852,120 @@ Singleton {
         return false;
     }
 
-    // D4b: entry lookup by uid (the settings editor and the probe address
-    // one instance — duplicate ids stay independent).
-    function barEntryByUid(uid) {
-        const zones = ["left", "middle", "right"];
-        for (let z = 0; z < zones.length; z += 1) {
-            const lane = root.laneEntries(zones[z]);
-            for (let i = 0; i < lane.length; i += 1) {
-                if (lane[i].uid === uid)
-                    return lane[i];
+    // QML Repeater marshals nested JS arrays in modelData into QVariantList
+    // sequences where Array.isArray() is false; copy by index into a JS array.
+    function capsuleMembers(entry) {
+        const raw = entry && typeof entry === "object" ? entry.members : null;
+        if (!raw || raw.length === undefined || typeof raw === "string")
+            return [];
+        const out = [];
+        for (let i = 0; i < raw.length; i += 1)
+            out.push(raw[i]);
+        return out;
+    }
+
+    function barConfigsForLookup() {
+        if (Array.isArray(root.barConfigs) && root.barConfigs.length > 0)
+            return root.barConfigs;
+        const current = root.activeBarConfig();
+        return current ? [current] : [];
+    }
+
+    function barConfigIdForUid(uid) {
+        const configs = root.barConfigsForLookup();
+        for (let c = 0; c < configs.length; c += 1) {
+            const config = configs[c];
+            if (!config || !config.lanes)
+                continue;
+            let found = false;
+            ["left", "middle", "right"].forEach(zone => {
+                (config.lanes[zone] || []).forEach(entry => {
+                    if (entry.uid === uid)
+                        found = true;
+                    if (entry.widgetId === "capsuleGroup" && Array.isArray(entry.members) && entry.members.some(mem => mem && mem.uid === uid))
+                        found = true;
+                });
+            });
+            if (found)
+                return config.id;
+        }
+        return "";
+    }
+
+    function withBarConfigForUid(uid, mutator) {
+        const barId = root.barConfigIdForUid(String(uid || ""));
+        if (barId === "")
+            return false;
+        return root.withBarConfig(barId, mutator);
+    }
+
+    function barEntryZone(uid) {
+        const configs = root.barConfigsForLookup();
+        for (let c = 0; c < configs.length; c += 1) {
+            const config = configs[c];
+            if (!config || !config.lanes)
+                continue;
+            const zones = ["left", "middle", "right"];
+            for (let z = 0; z < zones.length; z += 1) {
+                const lane = config.lanes[zones[z]] || [];
+                for (let i = 0; i < lane.length; i += 1) {
+                    const entry = lane[i];
+                    if (entry.uid === uid)
+                        return zones[z];
+                    if (entry.widgetId === "capsuleGroup" && Array.isArray(entry.members) && entry.members.some(mem => mem && mem.uid === uid))
+                        return zones[z];
+                }
+            }
+        }
+        return "";
+    }
+
+    // D4b: entry lookup by uid across top-level entries and capsuleGroup members.
+    function barEntryByUid(uid, barId) {
+        const configs = barId ? [root.barConfigById(String(barId))] : root.barConfigsForLookup();
+        for (let c = 0; c < configs.length; c += 1) {
+            const config = configs[c];
+            if (!config || !config.lanes)
+                continue;
+            const zones = ["left", "middle", "right"];
+            for (let z = 0; z < zones.length; z += 1) {
+                const lane = config.lanes[zones[z]] || [];
+                for (let i = 0; i < lane.length; i += 1) {
+                    const entry = lane[i];
+                    if (entry.uid === uid)
+                        return entry;
+                    if (entry.widgetId === "capsuleGroup") {
+                        const members = root.capsuleMembers(entry);
+                        for (let m = 0; m < members.length; m += 1) {
+                            if (members[m].uid === uid)
+                                return members[m];
+                        }
+                    }
+                }
             }
         }
         return null;
+    }
+
+    function barEntryParentGroupUid(uid, barId) {
+        const configs = barId ? [root.barConfigById(String(barId))] : root.barConfigsForLookup();
+        for (let c = 0; c < configs.length; c += 1) {
+            const config = configs[c];
+            if (!config || !config.lanes)
+                continue;
+            const zones = ["left", "middle", "right"];
+            for (let z = 0; z < zones.length; z += 1) {
+                const lane = config.lanes[zones[z]] || [];
+                for (let i = 0; i < lane.length; i += 1) {
+                    const entry = lane[i];
+                    if (entry.widgetId === "capsuleGroup" && Array.isArray(entry.members)) {
+                        if (entry.members.some(mem => mem && mem.uid === uid))
+                            return entry.uid;
+                    }
+                }
+            }
+        }
+        return "";
     }
 
     function canonicalZone(zone) {
@@ -2607,7 +3040,7 @@ Singleton {
             ["left", "middle", "right"].forEach(zone => {
                 const next = root.normalizeLaneEntries(Array.isArray(zones[zone]) ? zones[zone] : [], zone, usedSingletons, config.id);
                 const mine = config.lanes[zone];
-                const same = next.length === mine.length && next.every((entry, index) => entry.widgetId === mine[index].widgetId);
+                const same = next.length === mine.length && JSON.stringify(next.map(root.serializeBarEntry)) === JSON.stringify(mine.map(root.serializeBarEntry));
                 if (!same) {
                     config.lanes[zone] = next;
                     changed = true;
@@ -2628,24 +3061,9 @@ Singleton {
             const source = Array.isArray(entries) ? entries : [];
             const next = [];
             for (let index = 0; index < source.length; index += 1) {
-                const entry = source[index];
-                if (!entry || typeof entry !== "object")
-                    continue;
-                const canonical = BarWidgetDefaults.canonicalId(entry.widgetId);
-                if (!BarWidgetDefaults.isKnownId(canonical))
-                    continue;
-                if (BarWidgetDefaults.SINGLETON_IDS.indexOf(canonical) !== -1) {
-                    if (usedSingletons.indexOf(canonical) !== -1)
-                        continue;
-                    usedSingletons.push(canonical);
-                }
-                const overrides = entry.overrides && typeof entry.overrides === "object" && !Array.isArray(entry.overrides) ? entry.overrides : {};
-                next.push({
-                    widgetId: canonical,
-                    uid: typeof entry.uid === "string" && entry.uid !== "" ? entry.uid : canonical + "@" + config.id + "." + target + index + "+",
-                    enabled: entry.enabled !== false,
-                    overrides: overrides
-                });
+                const normalized = root.normalizeSingleEntry(source[index], index + "+", usedSingletons, config.id, target, false);
+                if (normalized)
+                    next.push(normalized);
             }
             const mine = config.lanes[target];
             const same = JSON.stringify(next) === JSON.stringify(mine);
@@ -2655,16 +3073,24 @@ Singleton {
         });
     }
 
+    function forEachEntryRecursive(config, callback) {
+        ["left", "middle", "right"].forEach(zone => {
+            (config.lanes[zone] || []).forEach(entry => {
+                callback(entry, zone, null);
+                if (entry.widgetId === "capsuleGroup" && Array.isArray(entry.members))
+                    entry.members.forEach(mem => callback(mem, zone, entry));
+            });
+        });
+    }
+
     function setBarEntryEnabled(uid, enabled) {
-        return root.withBarConfigs(config => {
+        return root.withBarConfigForUid(uid, config => {
             let changed = false;
-            ["left", "middle", "right"].forEach(zone => {
-                config.lanes[zone].forEach(entry => {
-                    if (entry.uid === uid && entry.enabled !== (enabled === true)) {
-                        entry.enabled = enabled === true;
-                        changed = true;
-                    }
-                });
+            root.forEachEntryRecursive(config, entry => {
+                if (entry.uid === uid && entry.enabled !== (enabled === true)) {
+                    entry.enabled = enabled === true;
+                    changed = true;
+                }
             });
             return changed;
         });
@@ -2672,25 +3098,25 @@ Singleton {
 
     // D4b write side of the injection protocol: an override equal to the
     // widget default removes itself, so the file only ever carries real
-    // deviations.
+    // deviations. Applies cleanly to top-level entries, capsuleGroups, and members.
     function setBarEntryOverride(uid, key, value) {
-        return root.withBarConfigs(config => {
+        if (key === "members")
+            return false;
+        return root.withBarConfigForUid(uid, config => {
             let changed = false;
-            ["left", "middle", "right"].forEach(zone => {
-                config.lanes[zone].forEach(entry => {
-                    if (entry.uid !== uid)
-                        return;
-                    const defaults = BarWidgetDefaults.DEFAULTS[entry.widgetId] || {};
-                    const next = Object.assign({}, entry.overrides);
-                    if (value === undefined || value === null || value === defaults[key])
-                        delete next[key];
-                    else
-                        next[key] = value;
-                    if (JSON.stringify(next) !== JSON.stringify(entry.overrides)) {
-                        entry.overrides = next;
-                        changed = true;
-                    }
-                });
+            root.forEachEntryRecursive(config, entry => {
+                if (entry.uid !== uid)
+                    return;
+                const dflt = BarWidgetDefaults.option(entry.widgetId, null, key);
+                const next = Object.assign({}, entry.overrides);
+                if (value === undefined || value === null || value === dflt)
+                    delete next[key];
+                else
+                    next[key] = value;
+                if (JSON.stringify(next) !== JSON.stringify(entry.overrides)) {
+                    entry.overrides = next;
+                    changed = true;
+                }
             });
             return changed;
         });
@@ -2766,59 +3192,140 @@ Singleton {
 
     // ---- entry-granular mutations (the settings card's chip operations) ---
 
-    function addBarEntry(zone, widgetId, index) {
+    function addBarEntry(zone, widgetId, index, targetGroupUid) {
         const canonical = BarWidgetDefaults.canonicalId(widgetId);
         if (!BarWidgetDefaults.isKnownId(canonical))
             return false;
         const target = root.canonicalZone(zone);
-        return root.withBarConfigs((config, all) => {
-            // No lane is replaced here, so the singleton scan covers every
-            // lane of every bar (also closes the old same-bar-other-lane
-            // hole: a second island could be added from another lane's
-            // editor until the next reload deduped it).
-            if (BarWidgetDefaults.SINGLETON_IDS.indexOf(canonical) !== -1 && root.singletonIdsInUse(all).indexOf(canonical) !== -1)
+        const mutator = (config, all) => {
+            if (BarWidgetDefaults.SINGLETON_IDS.indexOf(canonical) !== -1 && (targetGroupUid || root.singletonIdsInUse(all).indexOf(canonical) !== -1))
                 return false;
+            if (targetGroupUid) {
+                if (canonical === "capsuleGroup")
+                    return false;
+                let added = false;
+                ["left", "middle", "right"].forEach(z => {
+                    (config.lanes[z] || []).forEach(entry => {
+                        if (entry.uid === targetGroupUid && entry.widgetId === "capsuleGroup") {
+                            if (!Array.isArray(entry.members))
+                                entry.members = [];
+                            const numericIndex = Number(index);
+                            const ins = isFinite(numericIndex) ? Math.max(0, Math.min(entry.members.length, Math.round(numericIndex))) : entry.members.length;
+                            entry.members.splice(ins, 0, {
+                                widgetId: canonical,
+                                uid: canonical + "@" + config.id + "." + z + ".m" + ins + "+" + Date.now(),
+                                enabled: true,
+                                overrides: {}
+                            });
+                            added = true;
+                        }
+                    });
+                });
+                return added;
+            }
             const numericIndex = Number(index);
             const insertionIndex = isFinite(numericIndex) ? Math.max(0, Math.min(config.lanes[target].length, Math.round(numericIndex))) : config.lanes[target].length;
-            config.lanes[target].splice(insertionIndex, 0, {
+            const created = {
                 widgetId: canonical,
                 uid: canonical + "@" + config.id + "." + target + insertionIndex + "+" + Date.now(),
                 enabled: true,
                 overrides: {}
-            });
+            };
+            if (canonical === "capsuleGroup")
+                created.members = [];
+            config.lanes[target].splice(insertionIndex, 0, created);
             return true;
-        });
+        };
+        return targetGroupUid ? root.withBarConfigForUid(targetGroupUid, mutator) : root.withBarConfigs(mutator);
     }
 
-    function moveBarEntry(uid, zone, index) {
+    function addBarEntryToGroup(groupUid, widgetId, index) {
+        return root.addBarEntry("left", widgetId, index, groupUid);
+    }
+
+    function moveBarEntry(uid, zone, index, targetGroupUid) {
         const target = root.canonicalZone(zone);
-        return root.withBarConfigs(config => {
+        return root.withBarConfigForUid(uid, config => {
             let moving = null;
-            Object.keys(config.lanes).forEach(source => {
+            let sourceGroup = null;
+            ["left", "middle", "right"].forEach(source => {
                 if (moving)
                     return;
-                const at = config.lanes[source].findIndex(entry => entry.uid === uid);
+                const lane = config.lanes[source] || [];
+                const at = lane.findIndex(entry => entry.uid === uid);
                 if (at !== -1) {
-                    moving = config.lanes[source][at];
-                    config.lanes[source].splice(at, 1);
+                    moving = lane[at];
+                    lane.splice(at, 1);
+                    return;
+                }
+                for (let i = 0; i < lane.length; i += 1) {
+                    const grp = lane[i];
+                    if (grp.widgetId === "capsuleGroup" && Array.isArray(grp.members)) {
+                        const mat = grp.members.findIndex(m => m.uid === uid);
+                        if (mat !== -1) {
+                            moving = grp.members[mat];
+                            grp.members.splice(mat, 1);
+                            sourceGroup = grp;
+                            return;
+                        }
+                    }
                 }
             });
             if (!moving)
                 return false;
-            const numericIndex = Number(index);
-            const insertionIndex = isFinite(numericIndex) ? Math.max(0, Math.min(config.lanes[target].length, Math.round(numericIndex))) : config.lanes[target].length;
-            config.lanes[target].splice(insertionIndex, 0, moving);
+            if (targetGroupUid) {
+                if (moving.widgetId === "capsuleGroup" || BarWidgetDefaults.SINGLETON_IDS.indexOf(moving.widgetId) !== -1)
+                    return false;
+                let inserted = false;
+                ["left", "middle", "right"].forEach(z => {
+                    (config.lanes[z] || []).forEach(entry => {
+                        if (entry.uid === targetGroupUid && entry.widgetId === "capsuleGroup") {
+                            if (!Array.isArray(entry.members))
+                                entry.members = [];
+                            const numericIndex = Number(index);
+                            const ins = isFinite(numericIndex) ? Math.max(0, Math.min(entry.members.length, Math.round(numericIndex))) : entry.members.length;
+                            entry.members.splice(ins, 0, moving);
+                            inserted = true;
+                        }
+                    });
+                });
+                if (!inserted)
+                    return false;
+            } else {
+                const numericIndex = Number(index);
+                const insertionIndex = isFinite(numericIndex) ? Math.max(0, Math.min(config.lanes[target].length, Math.round(numericIndex))) : config.lanes[target].length;
+                config.lanes[target].splice(insertionIndex, 0, moving);
+            }
+            if (sourceGroup && (!sourceGroup.members || sourceGroup.members.length === 0)) {
+                ["left", "middle", "right"].forEach(z => {
+                    config.lanes[z] = config.lanes[z].filter(e => e !== sourceGroup);
+                });
+            }
             return true;
         });
     }
 
     function removeBarEntry(uid) {
-        return root.withBarConfigs(config => {
+        return root.withBarConfigForUid(uid, config => {
             let removed = false;
             Object.keys(config.lanes).forEach(zone => {
-                const next = config.lanes[zone].filter(entry => entry.uid !== uid);
-                if (next.length !== config.lanes[zone].length)
-                    removed = true;
+                const next = [];
+                (config.lanes[zone] || []).forEach(entry => {
+                    if (entry.uid === uid) {
+                        removed = true;
+                        return;
+                    }
+                    if (entry.widgetId === "capsuleGroup" && Array.isArray(entry.members)) {
+                        const filtered = entry.members.filter(mem => mem.uid !== uid);
+                        if (filtered.length !== entry.members.length) {
+                            removed = true;
+                            entry.members = filtered;
+                            if (filtered.length === 0)
+                                return;
+                        }
+                    }
+                    next.push(entry);
+                });
                 config.lanes[zone] = next;
             });
             return removed;
@@ -2826,12 +3333,202 @@ Singleton {
     }
 
     function toggleBarEntryEnabled(uid) {
-        return root.withBarConfigs(config => {
+        return root.withBarConfigForUid(uid, config => {
             let changed = false;
-            Object.keys(config.lanes).forEach(zone => {
-                config.lanes[zone].forEach(entry => {
-                    if (entry.uid === uid) {
-                        entry.enabled = entry.enabled === false;
+            root.forEachEntryRecursive(config, entry => {
+                if (entry.uid === uid) {
+                    entry.enabled = entry.enabled === false;
+                    changed = true;
+                }
+            });
+            return changed;
+        });
+    }
+
+    // ---- Noctalia v5 reversible capsuleGroup lifecycle ------------------
+
+    function createBarCapsuleGroup(zone, index, memberIdsOrUids) {
+        const target = root.canonicalZone(zone);
+        let createdUid = "";
+        const ok = root.withBarConfigs(config => {
+            const lane = config.lanes[target] || [];
+            const members = [];
+            let insertAt = Number.isFinite(Number(index)) ? Math.max(0, Math.min(lane.length, Math.round(Number(index)))) : lane.length;
+            const list = Array.isArray(memberIdsOrUids) ? memberIdsOrUids : [];
+            const extractedUids = {};
+            list.forEach((item, mIdx) => {
+                if (typeof item === "string") {
+                    // Could be an existing entry uid or a widgetId.
+                    let found = null;
+                    ["left", "middle", "right"].forEach(z => {
+                        const zLane = config.lanes[z] || [];
+                        const at = zLane.findIndex(e => e.uid === item);
+                        if (at !== -1 && zLane[at].widgetId !== "capsuleGroup" && BarWidgetDefaults.SINGLETON_IDS.indexOf(zLane[at].widgetId) === -1) {
+                            found = zLane[at];
+                            if (z === target && at < insertAt && !extractedUids[item])
+                                insertAt -= 1;
+                            extractedUids[item] = true;
+                            zLane.splice(at, 1);
+                        }
+                    });
+                    if (found) {
+                        members.push(found);
+                        return;
+                    }
+                    const canonical = BarWidgetDefaults.canonicalId(item);
+                    if (BarWidgetDefaults.isKnownId(canonical) && canonical !== "capsuleGroup" && BarWidgetDefaults.SINGLETON_IDS.indexOf(canonical) === -1) {
+                        members.push({
+                            widgetId: canonical,
+                            uid: canonical + "@" + config.id + "." + target + ".m" + mIdx + "+" + Date.now(),
+                            enabled: true,
+                            overrides: {}
+                        });
+                    }
+                } else if (item && typeof item === "object") {
+                    const canonical = BarWidgetDefaults.canonicalId(item.widgetId || item.id);
+                    if (BarWidgetDefaults.isKnownId(canonical) && canonical !== "capsuleGroup" && BarWidgetDefaults.SINGLETON_IDS.indexOf(canonical) === -1) {
+                        const ov = {};
+                        Object.keys(item).forEach(k => {
+                            if (k !== "id" && k !== "widgetId" && k !== "uid" && k !== "enabled" && k !== "overrides" && k !== "members")
+                                ov[k] = item[k];
+                        });
+                        if (item.overrides && typeof item.overrides === "object")
+                            Object.assign(ov, item.overrides);
+                        members.push({
+                            widgetId: canonical,
+                            uid: item.uid || (canonical + "@" + config.id + "." + target + ".m" + mIdx + "+" + Date.now()),
+                            enabled: item.enabled !== false,
+                            overrides: ov
+                        });
+                    }
+                }
+            });
+            createdUid = "capsuleGroup@" + config.id + "." + target + insertAt + "+" + Date.now();
+            lane.splice(Math.max(0, Math.min(lane.length, insertAt)), 0, {
+                widgetId: "capsuleGroup",
+                uid: createdUid,
+                enabled: true,
+                overrides: {},
+                members: members
+            });
+            config.lanes[target] = lane;
+            return true;
+        });
+        return ok ? createdUid : "";
+    }
+
+    function groupBarEntriesInZone(zone, uids) {
+        const target = root.canonicalZone(zone);
+        const uidList = Array.isArray(uids) ? uids : [];
+        if (uidList.length === 0)
+            return "";
+        const lane = root.laneEntries(target);
+        let earliest = lane.length;
+        uidList.forEach(uid => {
+            const idx = lane.findIndex(e => e.uid === uid);
+            if (idx !== -1 && idx < earliest)
+                earliest = idx;
+        });
+        return root.createBarCapsuleGroup(target, earliest, uidList);
+    }
+
+    function groupEntryWithAdjacent(uid) {
+        let result = false;
+        root.withBarConfigForUid(uid, config => {
+            ["left", "middle", "right"].forEach(zone => {
+                if (result)
+                    return;
+                const lane = config.lanes[zone] || [];
+                const idx = lane.findIndex(e => e.uid === uid);
+                if (idx === -1)
+                    return;
+                const entry = lane[idx];
+                if (entry.widgetId === "capsuleGroup" || BarWidgetDefaults.SINGLETON_IDS.indexOf(entry.widgetId) !== -1)
+                    return;
+                const prev = idx > 0 ? lane[idx - 1] : null;
+                const next = idx + 1 < lane.length ? lane[idx + 1] : null;
+                if (prev && prev.widgetId === "capsuleGroup") {
+                    lane.splice(idx, 1);
+                    prev.members.push(entry);
+                    result = true;
+                    return;
+                }
+                if (next && next.widgetId === "capsuleGroup") {
+                    lane.splice(idx, 1);
+                    next.members.unshift(entry);
+                    result = true;
+                    return;
+                }
+                const partner = (next && BarWidgetDefaults.SINGLETON_IDS.indexOf(next.widgetId) === -1) ? next : ((prev && BarWidgetDefaults.SINGLETON_IDS.indexOf(prev.widgetId) === -1) ? prev : null);
+                const members = partner ? (partner === next ? [entry, partner] : [partner, entry]) : [entry];
+                const startIdx = partner === prev ? idx - 1 : idx;
+                lane.splice(startIdx, partner ? 2 : 1, {
+                    widgetId: "capsuleGroup",
+                    uid: "capsuleGroup@" + config.id + "." + zone + startIdx + "+" + Date.now(),
+                    enabled: true,
+                    overrides: {},
+                    members: members
+                });
+                result = true;
+            });
+            return result;
+        });
+        return result;
+    }
+
+    function ungroupBarCapsuleGroup(groupUid) {
+        return root.withBarConfigForUid(groupUid, config => {
+            let changed = false;
+            ["left", "middle", "right"].forEach(zone => {
+                const lane = config.lanes[zone] || [];
+                const at = lane.findIndex(e => e.uid === groupUid && e.widgetId === "capsuleGroup");
+                if (at === -1)
+                    return;
+                const grp = lane[at];
+                const members = Array.isArray(grp.members) ? grp.members : [];
+                lane.splice(at, 1, ...members);
+                changed = true;
+            });
+            return changed;
+        });
+    }
+
+    function ejectFromBarCapsuleGroup(uid) {
+        return root.withBarConfigForUid(uid, config => {
+            let changed = false;
+            ["left", "middle", "right"].forEach(zone => {
+                const lane = config.lanes[zone] || [];
+                for (let i = 0; i < lane.length; i += 1) {
+                    const grp = lane[i];
+                    if (grp.widgetId !== "capsuleGroup" || !Array.isArray(grp.members))
+                        continue;
+                    const at = grp.members.findIndex(m => m.uid === uid);
+                    if (at === -1)
+                        continue;
+                    const member = grp.members.splice(at, 1)[0];
+                    if (grp.members.length === 0)
+                        lane.splice(i, 1, member);
+                    else
+                        lane.splice(i + 1, 0, member);
+                    changed = true;
+                    break;
+                }
+            });
+            return changed;
+        });
+    }
+
+    function setBarCapsuleGroupStyle(groupUid, key, value) {
+        return root.setBarEntryOverride(groupUid, key, value);
+    }
+
+    function resetBarCapsuleGroupStyle(groupUid) {
+        return root.withBarConfigForUid(groupUid, config => {
+            let changed = false;
+            ["left", "middle", "right"].forEach(zone => {
+                (config.lanes[zone] || []).forEach(entry => {
+                    if (entry.uid === groupUid && entry.widgetId === "capsuleGroup" && Object.keys(entry.overrides || {}).length > 0) {
+                        entry.overrides = {};
                         changed = true;
                     }
                 });
@@ -2930,7 +3627,6 @@ Singleton {
     // The drag layout only accepts widgets the bar actually renders. The set is
     // exactly BarComponentLoader's dispatch table, so ids the project has not
     // implemented are rejected rather than silently stored and ignored.
-    readonly property var barLayoutAllowedIds: root.barComponentIds
 
     function arraysEqual(first, second) {
         if (!Array.isArray(first) || !Array.isArray(second) || first.length !== second.length)
@@ -3009,6 +3705,40 @@ Singleton {
         if (root.arraysEqual(root.barTrayPinnedItems, next))
             return;
         root.barTrayPinnedItems = next;
+        root.save();
+    }
+
+    function normalizedBlockedMediaPlayers(raw) {
+        if (!Array.isArray(raw))
+            return [];
+
+        const seen = {};
+        const out = [];
+        raw.forEach(item => {
+            const candidate = String(item || "").trim();
+            const key = candidate.toLowerCase();
+            if (candidate.length === 0 || seen[key])
+                return;
+
+            seen[key] = true;
+            out.push(candidate);
+        });
+        return out;
+    }
+
+    function setBarMediaBlockBrowsers(value) {
+        const next = value === true;
+        if (root.barMediaBlockBrowsers === next)
+            return;
+        root.barMediaBlockBrowsers = next;
+        root.save();
+    }
+
+    function setBarMediaBlockedPlayers(value) {
+        const next = root.normalizedBlockedMediaPlayers(value);
+        if (root.arraysEqual(root.barMediaBlockedPlayers, next))
+            return;
+        root.barMediaBlockedPlayers = next;
         root.save();
     }
 
@@ -3275,7 +4005,6 @@ Singleton {
                 "matugenScheme": root.matugenScheme,
                 "matugenTemplates": root.normalizedMatugenTemplates(root.matugenTemplates),
                 "mode": root.themeMode,
-                "superKeyStyle": root.superKeyStyle,
                 "lockScreenStyle": root.lockScreenStyle,
                 "settingsPanelStyle": root.settingsPanelStyle,
                 "lyricSource": root.lyricSource,
@@ -3283,6 +4012,9 @@ Singleton {
                 "lyricFontSize": root.lyricFontSize,
                 "lyricAlbumArtTint": root.lyricAlbumArtTint,
                 "lyricShowTranslation": root.lyricShowTranslation,
+                "lyricSecondaryMode": root.lyricSecondaryMode,
+                "islandShowLyrics": root.islandShowLyrics,
+                "lyricMediaFaceEnabled": root.lyricMediaFaceEnabled,
                 "cursorTheme": root.cursorTheme,
                 "cursorSize": root.cursorSize,
                 "cursorHideWhenTyping": root.cursorHideWhenTyping,
@@ -3292,13 +4024,19 @@ Singleton {
                     "ui": root.uiFontFamily,
                     "mono": root.monoFontFamily,
                     "numeric": root.numericFontFamily,
-                    "expressive": root.expressiveFontFamily
+                    "expressive": root.expressiveFontFamily,
+                    "renderType": root.fontRenderType,
+                    "hinting": root.fontHinting,
+                    "uiWeight": root.fontUiWeight
                 }
             },
             "effects": {
                 "shellBackgroundOpacity": root.shellBackgroundOpacity,
                 "shellContentTransparency": root.shellContentTransparency,
                 "shellCornerRadiusScale": root.shellCornerRadiusScale,
+                "shellDensityScale": root.shellDensityScale,
+                "shellMotionScheme": root.shellMotionScheme,
+                "shellReducedMotion": root.shellReducedMotion,
                 "shellGlobalBorderEnabled": root.shellGlobalBorderEnabled,
                 "shellGlobalBorderOpacity": root.shellGlobalBorderOpacity,
                 "shellBlurEnabled": root.shellBlurEnabled,
@@ -3332,7 +4070,9 @@ Singleton {
                 "quickSettingsSide": root.quickSettingsSidebarSide,
                 "width": root.sidebarWidth,
                 "opacity": root.sidebarOpacity,
-                "blurEnabled": root.sidebarBlurEnabled
+                "blurEnabled": root.sidebarBlurEnabled,
+                "mediaCardCompact": root.sidebarMediaCardCompact,
+                "collapseEmptyNotifications": root.collapseEmptyNotifications
             },
             "notifications": {
                 "position": root.notificationPosition,
@@ -3385,12 +4125,16 @@ Singleton {
             "tray": {
                 "pinnedItems": root.barTrayPinnedItems.slice(),
                 "invertPinnedItems": root.barTrayInvertPinnedItems
+            },
+            "media": {
+                "blockBrowsers": root.barMediaBlockBrowsers,
+                "blockedPlayers": root.barMediaBlockedPlayers.slice()
             }
         };
         if (sparseConfigs)
             section.configs = sparseConfigs;
         const quickToggles = ConfigService.getSection("bar.quickToggles", null);
-        if (Array.isArray(quickToggles) && quickToggles.length > 0)
+        if (Array.isArray(quickToggles))
             section.quickToggles = quickToggles;
         return section;
     }
@@ -3403,6 +4147,10 @@ Singleton {
             "tray": {
                 "pinnedItems": [],
                 "invertPinnedItems": true
+            },
+            "media": {
+                "blockBrowsers": false,
+                "blockedPlayers": []
             },
             "quickToggles": [
                 {
@@ -3532,6 +4280,7 @@ Singleton {
         const keyboardPanel = configSection(keyboard.panel);
         const bar = configSection(source.bar);
         const tray = configSection(bar.tray);
+        const media = configSection(bar.media);
         const sidebar = configSection(source.sidebar);
         const desktopCards = configSection(source.desktopCards);
         const transition = configSection(wallpaper.transition);
@@ -3565,7 +4314,7 @@ Singleton {
         root.transitionBezierCurve = normalizedBezier(transition.bezierCurve);
         root.overviewEnabled = overview.enabled === undefined ? false : !!overview.enabled;
         root.overviewUseDesktopWallpaper = overview.useDesktopWallpaper === undefined ? true : !!overview.useDesktopWallpaper;
-        root.overviewWallpaperPath = String(overview.path || "");
+        root.overviewWallpaperPath = typeof overview.path === "string" ? overview.path : "";
         root.overviewWallpaperFillMode = normalizedOption(root.fillModes, overview.fillMode, "Fill");
         root.overviewPerMonitorWallpaper = !!overview.perMonitor;
         root.overviewMonitorWallpapers = normalizedStringMap(overview.monitorWallpapers);
@@ -3592,17 +4341,23 @@ Singleton {
         // Absent in older configs; default to on rather than mirroring the
         // `=== true` pattern used above, which would read a missing key as off.
         root.lyricShowTranslation = theme.lyricShowTranslation !== false;
+        root.lyricSecondaryMode = normalizedOption(root.lyricSecondaryModes, theme.lyricSecondaryMode, "auto");
+        root.islandShowLyrics = theme.islandShowLyrics !== false;
+        root.lyricMediaFaceEnabled = theme.lyricMediaFaceEnabled === true;
         root.themeMode = theme.mode === "light" ? "light" : "dark";
-        root.superKeyStyle = root.superKeyStyles.some(style => style.value === theme.superKeyStyle) ? theme.superKeyStyle : "text";
         root.cursorTheme = root.normalizedCursorTheme(theme.cursorTheme);
         root.cursorSize = root.normalizedBoundedInt(theme.cursorSize, 24, 12, 128);
         root.cursorHideWhenTyping = typeof theme.cursorHideWhenTyping === "boolean" ? theme.cursorHideWhenTyping : false;
         root.cursorHideAfterInactiveMs = root.normalizedBoundedInt(theme.cursorHideAfterInactiveMs, 0, 0, 5000);
         root.iconTheme = typeof theme.iconTheme === "string" ? theme.iconTheme : "";
         FontService.setConfiguredFamilies(fonts.ui, fonts.mono, fonts.numeric, fonts.expressive);
+        FontService.setConfiguredRenderOptions(fonts.renderType, fonts.hinting, fonts.uiWeight);
         root.shellBackgroundOpacity = normalizedBoundedReal(effects.shellBackgroundOpacity, 1, 0, 1);
         root.shellContentTransparency = normalizedBoundedReal(effects.shellContentTransparency, 0.9, 0, 0.95);
         root.shellCornerRadiusScale = normalizedBoundedReal(effects.shellCornerRadiusScale, 1.0, 0.0, 2.0);
+        root.shellDensityScale = normalizedBoundedReal(effects.shellDensityScale, 1.0, 0.75, 1.25);
+        root.shellMotionScheme = effects.shellMotionScheme === "standard" ? "standard" : "expressive";
+        root.shellReducedMotion = effects.shellReducedMotion === true;
         root.shellGlobalBorderEnabled = effects.shellGlobalBorderEnabled === true;
         root.shellGlobalBorderOpacity = normalizedBoundedReal(effects.shellGlobalBorderOpacity, 0.35, 0, 1);
         root.shellBlurEnabled = typeof effects.shellBlurEnabled === "boolean" ? effects.shellBlurEnabled : true;
@@ -3610,9 +4365,12 @@ Singleton {
         root.sidebarWidth = root.normalizedBoundedInt(sidebar.width, 420, 320, 640);
         root.sidebarOpacity = (sidebar.opacity === undefined || Number(sidebar.opacity) < 0) ? -1 : normalizedBoundedReal(sidebar.opacity, 1, 0, 1);
         root.sidebarBlurEnabled = sidebar.blurEnabled !== false;
+        root.sidebarMediaCardCompact = sidebar.mediaCardCompact === true;
+        root.collapseEmptyNotifications = sidebar.collapseEmptyNotifications === true;
         const notif = configSection(source.notifications);
         const validNotifPos = ["top-right", "top-left", "top-center", "bottom-right", "bottom-left", "bottom-center"];
-        root.notificationPosition = validNotifPos.indexOf(String(notif.position || "")) !== -1 ? String(notif.position) : "top-right";
+        const notifPosition = typeof notif.position === "string" ? notif.position : "";
+        root.notificationPosition = validNotifPos.indexOf(notifPosition) !== -1 ? notifPosition : "top-right";
         root.notificationWidth = root.normalizedBoundedInt(notif.width, 380, 280, 560);
         root.notificationOpacity = (notif.opacity === undefined || Number(notif.opacity) < 0) ? -1 : normalizedBoundedReal(notif.opacity, 1, 0, 1);
         root.notificationTimeoutMs = root.normalizedBoundedInt(notif.timeoutMs, 5000, 1000, 30000);
@@ -3648,13 +4406,12 @@ Singleton {
         // Absent keys must keep the shipped default (pin new items by
         // default); `=== true` would read a fresh config as "do not pin".
         root.barTrayInvertPinnedItems = typeof tray.invertPinnedItems === "boolean" ? tray.invertPinnedItems : true;
+        root.barMediaBlockBrowsers = typeof media.blockBrowsers === "boolean" ? media.blockBrowsers : false;
+        root.barMediaBlockedPlayers = root.normalizedBlockedMediaPlayers(media.blockedPlayers);
         // D4a truth: lanes live in [[bar.configs]] entries. A lane missing
         // from storage reads as the default lane; an explicitly empty lane
-        // stays empty. The one-shot island seed spent itself in the v3
-        // migration for pre-v3 files, so the marker is always armed after
-        // this load.
+        // stays empty.
         root.barConfigs = root.normalizeBarConfigs(bar.configs);
-        root.islandLayoutMigrated = true;
         root.quickSettingsComponents = root.normalizedQuickSettingsComponents(bar.quickSettingsComponents);
         root.keepSidebarsLoaded = sidebar.keepLoaded === undefined ? true : !!sidebar.keepLoaded;
         root.sidebarPositions = SidebarPolicy.restoredPositions(sidebar);
@@ -3694,23 +4451,20 @@ Singleton {
         return !bar || typeof bar !== "object" || Array.isArray(bar) || bar.position !== root.normalizedEdgePosition(bar.position);
     }
 
-    function commitPalette(scope, source) {
-        if (!scope || ["desktop", "overview", "banner"].indexOf(scope.target) < 0 || ["path", "pathLight", "pathDark"].indexOf(scope.field) < 0 || !root.storeReady || root.loading || !WallpaperSource.decode(source))
-            return false;
-        const candidate = JSON.parse(JSON.stringify(root.toJson()));
-        const section = scope.target === "overview" ? candidate.wallpaper.overview : candidate.wallpaper;
-        if (scope.target === "banner")
-            section.bannerSource = source;
-        else if (scope.monitor)
-            section.monitorWallpapers[scope.monitor] = source;
-        else
-            section[scope.field] = source;
-        const seed = WallpaperSource.primary(source);
-        ConfigService.updateSections(candidate);
-        ConfigService.saveNow();
+    signal paletteCommitFailed(string message)
 
-        // Publish only after the atomic write succeeded. No normal setters,
-        // extra writes, or theme generation are involved in this operation.
+    property var _pendingPaletteCommit: null
+    property string paletteCommitError: ""
+
+    function _completePaletteCommit() {
+        const pending = root._pendingPaletteCommit;
+        if (!pending)
+            return;
+        root._pendingPaletteCommit = null;
+        paletteCommitTimer.stop();
+        root.paletteCommitError = "";
+        const scope = pending.scope;
+        const source = pending.source;
         if (scope.target === "banner") {
             root.bannerSource = source;
         } else if (scope.monitor) {
@@ -3722,11 +4476,58 @@ Singleton {
             const propertyName = scope.target === "overview" ? "overviewWallpaperPath" : scope.field === "pathLight" ? "wallpaperPathLight" : scope.field === "pathDark" ? "wallpaperPathDark" : "wallpaperPath";
             root[propertyName] = source;
         }
-        root.recentWallpaperColors = SessionState.pushRecentWallpaperColor(seed);
+        root.recentWallpaperColors = SessionState.pushRecentWallpaperColor(pending.seed);
+    }
+
+    function _failPaletteCommit(message) {
+        if (!root._pendingPaletteCommit)
+            return;
+        root._pendingPaletteCommit = null;
+        paletteCommitTimer.stop();
+        root.paletteCommitError = String(message || I18n.tr("Could not save the wallpaper. Try again."));
+        root.paletteCommitFailed(root.paletteCommitError);
+    }
+
+    function commitPalette(scope, source) {
+        if (!scope || ["desktop", "overview", "banner"].indexOf(scope.target) < 0 || ["path", "pathLight", "pathDark"].indexOf(scope.field) < 0 || !root.storeReady || root.loading || ConfigService.degraded || root._pendingPaletteCommit !== null || !WallpaperSource.decode(source))
+            return false;
+        const candidate = JSON.parse(JSON.stringify(root.toJson()));
+        const section = scope.target === "overview" ? candidate.wallpaper.overview : candidate.wallpaper;
+        if (scope.target === "banner")
+            section.bannerSource = source;
+        else if (scope.monitor)
+            section.monitorWallpapers[scope.monitor] = source;
+        else
+            section[scope.field] = source;
+        root._pendingPaletteCommit = {
+            scope: {
+                target: scope.target,
+                monitor: scope.monitor || "",
+                field: scope.field || ""
+            },
+            source: source,
+            seed: WallpaperSource.primary(source)
+        };
+        root.paletteCommitError = "";
+        paletteCommitTimer.restart();
+        ConfigService.updateSections(candidate);
+        if (!ConfigService.saveNow()) {
+            root._pendingPaletteCommit = null;
+            paletteCommitTimer.stop();
+            return false;
+        }
         return true;
     }
 
+    Timer {
+        id: paletteCommitTimer
+        interval: 4000
+        repeat: false
+        onTriggered: root._failPaletteCommit(I18n.tr("Could not save the wallpaper. Try again."))
+    }
+
     function save() {
+        root._hasUnpersistedPreview = false;
         if (!root.storeReady || root.loading) {
             root.pendingTree = root.toJson();
             return;
@@ -3785,6 +4586,12 @@ Singleton {
         target: ConfigService
         function onConfigLoaded() {
             root.finishLoad();
+        }
+        function onSaved() {
+            root._completePaletteCommit();
+        }
+        function onSaveFailed(message) {
+            root._failPaletteCommit(message);
         }
     }
 

@@ -7,13 +7,14 @@
 > 2026-11-14 B8.4/B8.5 复核：岛 OSD 已接线（`DynamicIsland` 监听音量/亮度/
 > 键盘锁服务，`DiOsd` 是真实消费者），`islandStyle/islandOverlay/islandPosition/
 > hoverAction/click*/media*Style/keyhole` 已从配置与设置页退役——它们不再是
-> “待接线”，而是明确删除。`DiTimers.qml` 仍按下方服务缺失口径停车。
+> “待接线”，而是明确删除。`DiTimers.qml` 曾按服务缺失口径停车，2026-12-07 已接
+`TimerState` 恢复。
 >
 > 2026-11-14 B8.2 复核：旧条目里「缺基件、参考树也没有」的判定是错的——
 > `BarWidgetSwitcher*`、`ClippedProgressBar`、`Clipped*CircularProgress`、
 > `StyledProgressBar`、`ResourceCard`、`ResourceUsage` 在 `references/end4-pC`
 > 与 `references/iNiR` 都有源，已整抄入 `shell/plugins/bar` 与 `shell/services`。
-> 下表只保留真正未接线的部分。
+> 下表记录已解冻、已恢复与曾列孤儿现已接线的部件；当前无未接线孤儿。
 
 ## 已解冻（不再是暂缓件）
 
@@ -25,25 +26,24 @@
 | `SystemIcons.qml` | B9.2 重做为固定 26px 状态槽（`SystemIconSlot`），直连 Nyxuri 服务，进选装集（`systemIcons`） |
 | `PowerButton.qml` / `LauncherButton.qml` | 对齐 end4 原件，进选装集 |
 | `BarGroupStylePopup.qml` | 右键就地调色已接线，样式持久化在 `PersonalizationConfig.barWidgetStyles` |
+| `NetworkSpeed.qml` / `NetworkSpeedPopup.qml` | 2026-12-07 接线：速度读 `SystemMonitorService.network` 租约，弹层改读 `NetworkService`（activeNetwork/wifiConnected/signalStrength），进选装集（`networkSpeed`） |
+| `LeftSidebarButton.qml` / `RightSidebarButton.qml` | 2026-12-07 接线：去掉 `ShellLayoutController`/`Ai`/`Booru`/`SystemInfo` 死依赖，开合走 `ActionGateway.requestSidebarToggle`，状态读 `WidgetState.dashboardSidebarOpen` / `quickSettingsOpen`，进选装集（`leftSidebarButton` / `rightSidebarButton`） |
+| `UpdatesCount.qml` | 2026-12-07 接线：新增 `services/UpdatesService.qml`（checkupdates → pacman 回退 + AUR helper 探测，暴击包判定），进选装集（`updatesCount`） |
 | `Workspaces.qml` | B9.6 重写为 end4 骨架整抄 + iNiR `dynamicCount` 槽位口径（实机定案），选装集默认部件 |
 
-## 服务缺失（面已下架）
+## 曾下架、现已恢复（岛面三件）
 
-| 文件 | 缺的服务 | 下架方式 |
-| --- | --- | --- |
-| `DiTimers.qml` | `TimerService`（pomodoro/countdown/stopwatch） | 从 `DynamicIsland.contentProviders` 移除 timer 面，设置页无对应项 |
-| 录制面（原 `DynamicIsland` 内联 `recordingComponent`） | `RecordingService` / `AudioRecordingService` | 从 `contentProviders` 移除 recording 面；`island/IslandPage.qml` 删除录制目录设置与 `FilePickerWindow`；`Bar.qml` 删除 `island stopRecording` IPC |
+| 文件 | 恢复方式 |
+| --- | --- |
+| `DiTimers.qml` | 接 `services/TimerState.qml`（pomodoro/stopwatch，会话间持久化），provider + `timer` IPC 回归 |
+| 录制面 `DiRecording.qml` | 接 `RecordingService` / `AudioRecordingService`（wf-recorder/parecord，GIF 转换与降级），目录设置回到 `IslandPage`，录制 IPC 回归 |
+| 歌词面 `DiLyrics.qml` | 接 `LyricsService`（kugou/lrclib、翻译、偏移），设置与媒体面歌词行同批落地 |
 
-Timer/Recording 的配置键与 i18n 词条一并清空；恢复时按 end4 原件整抄
-（`DiTimers.qml` 仍在树上，接上真实服务即可复活）。
-
-## 未接线的孤儿（不进选装集）
+## 曾列为孤儿、现已接线
 
 | 文件 | 状况 |
 | --- | --- |
-| `NetworkSpeed.qml` / `NetworkSpeedPopup.qml` | 依赖 iNiR `Network` 单例名；接线前先映射 `NetworkService`，不建转发别名 |
-| `DocktoPanel.qml` / `LeftSidebarButton.qml` / `RightSidebarButton.qml` | 依赖树内没有的 `ShellLayoutController` / 侧栏宿主直连；接线前先走 `ActionGateway` |
-| `UpdatesCount.qml` | 依赖包管理器更新源；暂不引入 |
+| `DocktoPanel.qml` | 2026-12-07 接线：固定项抽到 `services/DockPinned.qml`（读写 ConfigService `dock` 段，与 dock 插件同源），运行窗口/聚焦/关闭走 `CompositorDriver`，应用查找/启动走 `ApplicationService`；进选装集（`dockToPanel`），配置桥补 `dock.pinnedApps` 与 `bar.m3.dockToPanel` |
 
 （Weather 三件与 Visualizer 已随 D1 解冻进选装集：`WeatherBar`/`WeatherPopup`
 换绑 `WeatherService`（租约制），`Visualizer` 经 `IslandVisualizerService`

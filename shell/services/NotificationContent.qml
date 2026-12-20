@@ -26,10 +26,8 @@ Item {
 
             required property var modelData
             readonly property var normalActions: root.manager.normalActions(delegateRoot.modelData)
-            readonly property bool hasDefaultAction: root.manager.defaultAction(delegateRoot.modelData)
-                                                     !== null
-            readonly property bool hasExpiry: delegateRoot.modelData && delegateRoot.modelData.popupExpiresAt
-                                              > 0
+            readonly property bool hasDefaultAction: root.manager.defaultAction(delegateRoot.modelData) !== null
+            readonly property bool hasExpiry: delegateRoot.modelData && delegateRoot.modelData.popupExpiresAt > 0
             property real expiryProgress: 0
 
             function sanitizedBody() {
@@ -42,8 +40,7 @@ Item {
                     delegateRoot.expiryProgress = 0;
                     return;
                 }
-                const total = Math.max(1, delegateRoot.modelData.popupExpiresAt
-                                       - delegateRoot.modelData.popupStartedAt);
+                const total = Math.max(1, delegateRoot.modelData.popupExpiresAt - delegateRoot.modelData.popupStartedAt);
                 const remaining = Math.max(0, delegateRoot.modelData.popupExpiresAt - Date.now());
                 delegateRoot.expiryProgress = Math.min(1, remaining / total);
                 progressAnimation.duration = remaining;
@@ -82,7 +79,7 @@ Item {
                 spacing: 12
 
                 NotificationVisual {
-                    resolvedAppIcon: ThemeService.resolveIcon(appIcon)
+                    resolvedAppIcon: IconThemeService.resolveIcon(appIcon)
                     Layout.preferredWidth: 44
                     Layout.preferredHeight: 44
                     Layout.alignment: Qt.AlignTop
@@ -97,7 +94,7 @@ Item {
                     Layout.fillHeight: true
                     spacing: 2
 
-                    Text {
+                    StyledText {
                         text: delegateRoot.modelData ? delegateRoot.modelData.summary : ""
                         color: Appearance.colors.colOnSurface
                         font.family: Fonts.ui
@@ -107,7 +104,7 @@ Item {
                         elide: Text.ElideRight
                     }
 
-                    Text {
+                    StyledText {
                         text: delegateRoot.sanitizedBody()
                         textFormat: Text.StyledText
                         color: Appearance.colors.colOnSurfaceVariant
@@ -157,7 +154,7 @@ Item {
                                     Accessible.name: actionButton.modelData.text
                                     onClicked: root.manager.invokeAction(actionButton.modelData)
 
-                                    contentItem: Text {
+                                    contentItem: StyledText {
                                         id: actionLabel
 
                                         text: actionButton.modelData.text
@@ -190,6 +187,8 @@ Item {
 
                     contentItem: Text {
                         text: "close"
+                        renderType: Fonts.renderType === Text.CurveRendering ? Text.CurveRendering : Text.NativeRendering
+                        font.hintingPreference: Font.PreferNoHinting
                         color: Appearance.colors.colOnSurfaceVariant
                         font.family: Fonts.materialSymbolsRounded
                         font.pixelSize: NexusStyle.icon.small

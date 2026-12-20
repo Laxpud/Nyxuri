@@ -1,4 +1,5 @@
-# Maintainer: Echoes678 <echoes678@example.com>
+# Maintainer: Yulliil <yulliil@qq.com>
+# Maintainer: Echoes678 <wrdu678@outlook.com>
 # nyxuri-git — rolling AUR package: engine + plugin blueprints + Nyxuri Shell
 # in one ship. Dependency policy (T1): `depends` is the engine runtime only;
 # every plugin's packages are `optdepends` — `nyxuri on <plugin>` discloses and
@@ -6,7 +7,7 @@
 # Regenerate the generated blocks: python3 packaging/gen-deps.py --update
 
 pkgname=nyxuri-git
-pkgver=v4.0.0.alpha.2
+pkgver=4.0.0.alpha.2.r289.gd5a2562
 pkgrel=1
 pkgdesc="Material You desktop suite — atomic deploy engine, plugin blueprints and Nyxuri Shell"
 arch=('any')
@@ -63,8 +64,11 @@ optdepends=(
   'noto-fonts-cjk: session toolchain'
   'qt6-imageformats: session toolchain'
   'cliphist: session toolchain'
+  'python-textual: interactive TUI panel'
   'quickshell: Nyxuri Shell runtime'
   'qt6-5compat: Nyxuri Shell visual effects'
+  'ttf-material-symbols-variable: Nyxuri Shell icon font'
+  'matugen: Nyxuri Shell wallpaper color extraction'
 )
 # <<< optdepends <<<
 
@@ -93,7 +97,6 @@ package() {
     # and never reaches the build environment).
     rm -rf "$pkgdir/usr/share/nyxuri/shell/scripts/dev" \
            "$pkgdir/usr/share/nyxuri/shell/AGENTS.md" \
-           "$pkgdir/usr/share/nyxuri/shell/ROADMAP.md" \
            "$pkgdir/usr/share/nyxuri/shell/README.md"
 
     # .system-install marker → run_mode="system" (§5.2). Must exist before the

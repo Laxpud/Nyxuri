@@ -80,14 +80,11 @@ Rectangle {
 
     function cubicPoint(t) {
         const curveInset = (root.trackRight - root.trackLeft) * 0.18;
-        return Qt.point(cubicAxis(t, root.trackLeft, root.trackLeft + curveInset, root.trackRight - curveInset,
-                                  root.trackRight), cubicAxis(t, root.trackBaseY, root.trackTopY,
-                                                              root.trackTopY, root.trackBaseY));
+        return Qt.point(cubicAxis(t, root.trackLeft, root.trackLeft + curveInset, root.trackRight - curveInset, root.trackRight), cubicAxis(t, root.trackBaseY, root.trackTopY, root.trackTopY, root.trackBaseY));
     }
 
     function cssColor(colorValue) {
-        return "rgba(" + Math.round(colorValue.r * 255) + "," + Math.round(colorValue.g * 255) + "," + Math.round(
-                    colorValue.b * 255) + "," + colorValue.a.toFixed(3) + ")";
+        return "rgba(" + Math.round(colorValue.r * 255) + "," + Math.round(colorValue.g * 255) + "," + Math.round(colorValue.b * 255) + "," + colorValue.a.toFixed(3) + ")";
     }
 
     function phaseText(angle) {
@@ -204,24 +201,20 @@ Rectangle {
     ParallelAnimation {
         id: pathEntryAnimation
 
-        NumberAnimation {
+        M3SpatialAnim {
+            speed: M3Motion.fast
             target: root
             property: "displayProgress"
             from: 0
             to: root.progressTarget
-            duration: root.pathAnimationDuration()
-            easing.type: Easing.OutBack
-            easing.overshoot: 1
         }
 
-        NumberAnimation {
+        M3SpatialAnim {
+            speed: M3Motion.fast
             target: root
             property: "iconRotation"
             from: 0
             to: root.targetIconRotation()
-            duration: root.pathAnimationDuration()
-            easing.type: Easing.OutBack
-            easing.overshoot: 1
         }
 
         onFinished: {
@@ -230,46 +223,38 @@ Rectangle {
         }
     }
 
-    NumberAnimation {
+    M3SpatialAnim {
         id: phaseEntryAnimation
+        speed: M3Motion.fast
         target: root
         property: "animatedPhaseAngle"
         from: 0
         to: root.phaseAngle
-        duration: root.phaseAnimationDuration()
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: Animations.curves.emphasizedDecel
         onFinished: root.animatedPhaseAngle = root.phaseAngle
     }
 
-    NumberAnimation {
+    M3SpatialAnim {
         id: progressUpdateAnimation
+        speed: M3Motion.slow
         target: root
         property: "displayProgress"
         to: root.progressTarget
-        duration: 500
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: Animations.curves.emphasizedDecel
     }
 
-    NumberAnimation {
+    M3SpatialAnim {
         id: phaseUpdateAnimation
+        speed: M3Motion.slow
         target: root
         property: "animatedPhaseAngle"
         to: root.phaseAngle
-        duration: 500
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: Animations.curves.emphasizedDecel
     }
 
-    NumberAnimation {
+    M3SpatialAnim {
         id: iconRotationUpdateAnimation
+        speed: M3Motion.slow
         target: root
         property: "iconRotation"
         to: root.targetIconRotation()
-        duration: 500
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: Animations.curves.emphasizedDecel
     }
 
     Row {
@@ -304,6 +289,8 @@ Rectangle {
 
         Text {
             id: headerLabel
+            renderType: Fonts.renderType
+            font.hintingPreference: Fonts.hintingPreference
             width: Math.max(0, cardHeader.width - 32)
             height: cardHeader.height
             verticalAlignment: Text.AlignVCenter
@@ -366,8 +353,7 @@ Rectangle {
 
             ctx.beginPath();
             ctx.moveTo(root.trackLeft, root.trackBaseY);
-            ctx.bezierCurveTo(root.trackLeft + curveInset, root.trackTopY, root.trackRight - curveInset, root.trackTopY,
-                              root.trackRight, root.trackBaseY);
+            ctx.bezierCurveTo(root.trackLeft + curveInset, root.trackTopY, root.trackRight - curveInset, root.trackTopY, root.trackRight, root.trackBaseY);
             ctx.lineWidth = Math.max(2, root.width * 0.012);
             ctx.strokeStyle = root.cssColor(dashMutedColor);
             ctx.setLineDash([dashA, dashB]);
@@ -398,8 +384,7 @@ Rectangle {
                 traceSegment(progress);
                 ctx.setLineDash([dashA - 1, dashB - 2]);
                 ctx.lineWidth = Math.max(2, root.width * 0.010);
-                ctx.strokeStyle = root.cssColor(root.moon ? Qt.rgba(0.90, 0.88, 0.98, 0.48) : Qt.rgba(0.95, 0.80,
-                                                                                                      0.49, 0.56));
+                ctx.strokeStyle = root.cssColor(root.moon ? Qt.rgba(0.90, 0.88, 0.98, 0.48) : Qt.rgba(0.95, 0.80, 0.49, 0.56));
                 ctx.lineCap = "round";
                 ctx.stroke();
             }
@@ -428,6 +413,8 @@ Rectangle {
         anchors.leftMargin: 18
         anchors.bottomMargin: root.moon ? 42 : 40
         text: root.riseText
+        renderType: Fonts.renderType
+        font.hintingPreference: Fonts.hintingPreference
         color: root.cardInk
         font.family: Fonts.expressive
         font.pixelSize: Math.round(root.width * 0.095)
@@ -441,6 +428,8 @@ Rectangle {
         anchors.rightMargin: 18
         anchors.bottomMargin: root.moon ? 42 : 40
         text: root.setText
+        renderType: Fonts.renderType
+        font.hintingPreference: Fonts.hintingPreference
         color: root.cardInk
         font.family: Fonts.expressive
         font.pixelSize: Math.round(root.width * 0.095)
@@ -516,23 +505,20 @@ Rectangle {
                 } else if (angle < 180) {
                     drawCircle(dark);
                     drawHalf(light, -Math.PI / 2, Math.PI / 2);
-                    drawScaledHemisphere(light, Math.sin((angle - 90) * Math.PI / 180), Math.PI / 2, Math.PI
-                                         * 1.5);
+                    drawScaledHemisphere(light, Math.sin((angle - 90) * Math.PI / 180), Math.PI / 2, Math.PI * 1.5);
                 } else if (angle === 180) {
                     drawCircle(light);
                 } else if (angle < 270) {
                     drawCircle(dark);
                     drawHalf(light, Math.PI / 2, Math.PI * 1.5);
-                    drawScaledHemisphere(light, Math.cos((angle - 180) * Math.PI / 180), -Math.PI / 2,
-                                         Math.PI / 2);
+                    drawScaledHemisphere(light, Math.cos((angle - 180) * Math.PI / 180), -Math.PI / 2, Math.PI / 2);
                 } else if (angle === 270) {
                     drawCircle(dark);
                     drawHalf(light, Math.PI / 2, Math.PI * 1.5);
                 } else {
                     drawCircle(light);
                     drawHalf(dark, -Math.PI / 2, Math.PI / 2);
-                    drawScaledHemisphere(dark, Math.cos((360 - angle) * Math.PI / 180), Math.PI / 2, Math.PI
-                                         * 1.5);
+                    drawScaledHemisphere(dark, Math.cos((360 - angle) * Math.PI / 180), Math.PI / 2, Math.PI * 1.5);
                 }
 
                 ctx.beginPath();
@@ -546,6 +532,8 @@ Rectangle {
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: root.phaseText(root.phaseAngle)
+            renderType: Fonts.renderType
+            font.hintingPreference: Fonts.hintingPreference
             color: Appearance.colors.colOnWeatherCardSurfaceVariant
             font.family: Fonts.expressive
             font.pixelSize: NexusStyle.font.labelSmall

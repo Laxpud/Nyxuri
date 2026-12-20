@@ -25,12 +25,49 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional, Tuple
 
-from nyxuri.state.store import active_shell, custom_shell_bin, set_shell
+from nyxuri.state.store import custom_shell_bin, set_shell
 
 READY_TIMEOUT_COLD = 60.0
 READY_TIMEOUT_WARM = 20.0
 NOCTALIA_ROLLBACK_TIMEOUT = 25.0
 _PROBE_MARKER = "NYXURI_RUNTIME_PREFLIGHT_READY"
+
+NYXURI_SHELL_REQUIRED_PACKAGES = (
+    "quickshell",
+    "qt6-5compat",
+    "ttf-material-symbols-variable",
+)
+NYXURI_SHELL_OPTIONAL_PACKAGES = ("matugen",)
+NYXURI_SHELL_PACKAGES = NYXURI_SHELL_REQUIRED_PACKAGES + NYXURI_SHELL_OPTIONAL_PACKAGES
+
+
+def _has_qs_runtime() -> bool:
+    """Return True when qs (or a QS_BIN override such as qs-rs) is executable."""
+    qs_override = os.environ.get("QS_BIN", "").strip()
+    if qs_override and os.path.isfile(qs_override) and os.access(qs_override, os.X_OK):
+        return True
+    return shutil.which("qs") is not None
+
+
+def missing_nyxuri_shell_packages(*, include_optional: bool = False) -> list[str]:
+    """Return missing runtime packages required by the experimental Nyxuri Shell."""
+    from nyxuri.system import platform as hosts
+    from nyxuri.system.pkg import DependencyProbe
+
+    probe = DependencyProbe()
+    platform = getattr(probe, "platform", "arch")
+    if platform != "arch":
+        return probe.missing(hosts.shell_runtime_requirements(platform))
+    targets = NYXURI_SHELL_PACKAGES if include_optional else NYXURI_SHELL_REQUIRED_PACKAGES
+    qs_override = os.environ.get("QS_BIN", "").strip()
+    has_qs_override = bool(qs_override and os.path.isfile(qs_override) and os.access(qs_override, os.X_OK))
+    missing: list[str] = []
+    for pkg_name in targets:
+        if pkg_name == "quickshell" and has_qs_override:
+            continue
+        if not probe.installed(pkg_name):
+            missing.append(pkg_name)
+    return missing
 
 
 def normalize_shell_name(name: str) -> str:
@@ -376,6 +413,53 @@ def probe_running_shell() -> Tuple[str, Optional[int]]:
     return "none", None
 
 
+def _is_pid_zombie(pid: int) -> bool:
+    """Return True if /proc/<pid>/stat reports the process as zombie or dead."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return False
+    rparen = stat.rfind(")")
+    if rparen == -1:
+        return False
+    rest = stat[rparen + 1:].lstrip()
+    return bool(rest) and rest[0] in ("Z", "X")
+
+
+def _reap_child(pid: int) -> bool:
+    """Attempt a non-blocking waitpid on pid; True when reaped."""
+    try:
+        reaped, _ = os.waitpid(pid, os.WNOHANG)
+        return reaped == pid
+    except OSError:
+        return False
+
+
+def _pid_exited(pid: int) -> bool:
+    """Return True once pid is gone, reaped as our child, or already a zombie.
+
+    A shell spawned earlier by the same long-lived process (such as the TUI)
+    turns into a zombie upon termination until reaped. On Linux, os.kill(pid, 0)
+    still succeeds on zombies, so waiting on os.kill alone stalls until timeout.
+    """
+    if _reap_child(pid):
+        return True
+
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+
+    if _is_pid_zombie(pid):
+        # The child may have transitioned to Z between the first waitpid and
+        # the /proc read; reap it now if it belongs to us so no zombie lingers.
+        _reap_child(pid)
+        return True
+    return False
+
+
 def stop_shell_process(shell_name: str, pid: Optional[int], bin_path: str = "", timeout: float = 2.5) -> bool:
     """Gracefully terminate a shell process with bounded timeout.
 
@@ -404,26 +488,24 @@ def stop_shell_process(shell_name: str, pid: Optional[int], bin_path: str = "", 
 
     deadline = time.time() + timeout
     while time.time() < deadline:
-        try:
-            os.kill(pid, 0)
-            time.sleep(0.1)
-        except ProcessLookupError:
+        if _pid_exited(pid):
             return True
+        time.sleep(0.1)
 
     # Force kill if still lingering
     try:
         os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return True
     except Exception:
         pass
 
     # Bounded wait so SIGKILL delivery is observable, not assumed.
     deadline = time.time() + 1.0
     while time.time() < deadline:
-        try:
-            os.kill(pid, 0)
-            time.sleep(0.1)
-        except ProcessLookupError:
+        if _pid_exited(pid):
             return True
+        time.sleep(0.1)
     return False
 
 
@@ -443,21 +525,37 @@ def stop_all_shell_instances(shell_name: str, bin_path: str = "", timeout: float
     return clean
 
 
+def shell_log_path(shell_name: str) -> Path:
+    """Resolve the session log path for the given shell."""
+    norm = normalize_shell_name(shell_name)
+    state_base = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local" / "state")))
+    return state_base / "nyxuri" / f"{norm}-session.log"
+
+
+def read_shell_log_tail(shell_name: str, max_lines: int = 8) -> "list[str]":
+    """Return the last non-empty lines from a shell session log."""
+    path = shell_log_path(shell_name)
+    if not path.is_file():
+        return []
+    try:
+        lines = [line.strip() for line in path.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
+    except OSError:
+        return []
+    return lines[-max_lines:] if max_lines > 0 else []
+
+
 def spawn_shell(shell_name: str, bin_path: str) -> subprocess.Popen:
     """Launch target shell in an independent session with logging."""
-    norm = normalize_shell_name(shell_name)
-    # Honor XDG_STATE_HOME (TempEnv sandbox relies on it); same pattern as doctor.py.
-    state_base = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local" / "state")))
-    log_dir = state_base / "nyxuri"
-    log_dir.mkdir(parents=True, exist_ok=True)
-    log_file = open(log_dir / f"{norm}-session.log", "a", encoding="utf-8")
+    log_path = shell_log_path(shell_name)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
     cmd = [bin_path]
-    return subprocess.Popen(
-        cmd,
-        stdout=log_file,
-        stderr=log_file,
-        start_new_session=True,
-    )
+    with open(log_path, "a", encoding="utf-8") as log_file:
+        return subprocess.Popen(
+            cmd,
+            stdout=log_file,
+            stderr=log_file,
+            start_new_session=True,
+        )
 
 
 def wait_shell_ready(shell_name: str, proc: subprocess.Popen, bin_path: str, timeout: float = 3.5) -> bool:
@@ -733,6 +831,17 @@ def handoff_theme_state(target: str, mode: Optional[str], wallpaper: Optional[st
         pass
 
 
+def _terminate_spawned_proc(proc) -> None:
+    try:
+        proc.terminate()
+        time.sleep(0.2)
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=1.0)
+    except Exception:
+        pass
+
+
 def hot_switch_shell(target: str, custom_bin_override: Optional[str] = None) -> Tuple[bool, str]:
     """Execute end-to-end atomic hot-switch state machine between shells.
 
@@ -833,13 +942,7 @@ def hot_switch_shell(target: str, custom_bin_override: Optional[str] = None) -> 
         # Target failed to report ready or crashed: cleanup the whole field —
         # this spawn AND any residue from earlier switches — so the rollback
         # revives into a clean single-shell state.
-        try:
-            new_proc.terminate()
-            time.sleep(0.2)
-            if new_proc.poll() is None:
-                new_proc.kill()
-        except Exception:
-            pass
+        _terminate_spawned_proc(new_proc)
         stop_all_shell_instances("nyxuri-shell", "", timeout=1.5)
         stop_all_shell_instances("noctalia", timeout=1.5)
 
@@ -854,6 +957,12 @@ def hot_switch_shell(target: str, custom_bin_override: Optional[str] = None) -> 
                 pass
 
         fail_msg = f"Target shell {target} failed readiness probe within {READY_TIMEOUT_COLD:.1f}s."
+        log_path = shell_log_path(target)
+        tail = read_shell_log_tail(target, max_lines=5)
+        if tail:
+            fail_msg += f" Last log ({log_path}): {' | '.join(tail)}"
+        elif log_path.is_file():
+            fail_msg += f" See {log_path}."
         if restored:
             handoff_theme_state(current_name, captured_mode, captured_wallpaper)
             fail_msg += f" Successfully recovered and rolled back to {current_name}."
@@ -908,19 +1017,14 @@ def restart_shell(timeout: float = READY_TIMEOUT_COLD) -> Tuple[bool, str]:
     if not wait_shell_ready(target, new_proc, target_bin, timeout=timeout):
         # A shell that never reported ready did not restart. Sweep the field so
         # the next attempt does not inherit a half-dead instance.
-        try:
-            new_proc.terminate()
-            time.sleep(0.2)
-            if new_proc.poll() is None:
-                new_proc.kill()
-        except Exception:
-            pass
+        _terminate_spawned_proc(new_proc)
         stop_all_shell_instances(target, target_bin, timeout=1.5)
-        state_base = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local" / "state")))
-        log_path = state_base / "nyxuri" / f"{target}-session.log"
+        log_path = shell_log_path(target)
+        tail = read_shell_log_tail(target, max_lines=5)
+        tail_note = f" Last log: {' | '.join(tail)}" if tail else ""
         return False, (
             f"{target} failed the {timeout:.1f}s readiness probe and was stopped again. "
-            f"See {log_path}"
+            f"See {log_path}.{tail_note}"
         )
 
     return True, f"{target} restarted (PID: {new_proc.pid})"
@@ -960,6 +1064,33 @@ def running_shell_dir() -> Optional[Path]:
         if found is not None:
             return found
     return None
+
+
+def probe_nyxuri_shell_runtime(pid: Optional[int] = None, timeout: float = 1.5) -> Optional[dict]:
+    """Query live nyxuri-shell startup stage, unit counts, and circuit-breaker state via IPC."""
+    shell_dir = _shell_ipc_dir(pid) if pid is not None else running_shell_dir()
+    if shell_dir is None:
+        return None
+    try:
+        res = subprocess.run(
+            ["qs", "-p", str(shell_dir), "ipc", "call", "shell", "status"],
+            timeout=timeout, capture_output=True, text=True, check=False,
+        )
+    except Exception:
+        return None
+    if res.returncode != 0 or not res.stdout:
+        return None
+    raw = res.stdout.strip()
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        # Some qs builds emit log lines before the JSON line; check the last line.
+        last_line = raw.splitlines()[-1].strip() if raw.splitlines() else ""
+        try:
+            parsed = json.loads(last_line)
+        except ValueError:
+            return None
+    return parsed if isinstance(parsed, dict) else None
 
 
 def notify_plugin_changed(plugin_id: str, state: str) -> None:

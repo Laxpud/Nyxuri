@@ -133,11 +133,13 @@ class StoreTest(unittest.TestCase):
 class ForkTest(unittest.TestCase):
     """The dux resolver fork is verbatim (SegmentRoles precedent)."""
 
+    @unittest.skipUnless(os.path.isdir(DUX_BAR), "dux-shell reference baseline is not checked out")
     def test_overflow_layout_fork_is_verbatim_dux(self):
         ours, upstream = dux_original("OverflowLayout.js")
         self.assertIn("Fork & Trim: dux-shell", read(os.path.join(BAR_DIR, "OverflowLayout.js")))
         self.assertEqual(ours, upstream)
 
+    @unittest.skipUnless(os.path.isdir(DUX_BAR), "dux-shell reference baseline is not checked out")
     def test_center_layout_fork_is_verbatim_dux(self):
         ours, upstream = dux_original("CenterLayout.js")
         self.assertIn("Fork & Trim: dux-shell", read(os.path.join(BAR_DIR, "CenterLayout.js")))
@@ -156,9 +158,9 @@ class EngineTest(unittest.TestCase):
     def test_engine_lives_in_both_hosts(self):
         for host in self.hosts:
             self.assertIn('import "OverflowLayout.js" as OverflowLayout', host)
-            self.assertIn("function overflowMeasure(entries, plainRepeater, materialRepeater, zone)", host)
+            self.assertIn("function overflowMeasure(entries, repeater, zone)", host)
             self.assertIn("function resolveOverflow()", host)
-            self.assertIn("function applyOverflow(entries, plainRepeater, materialRepeater, hidden, sizes, zone)", host)
+            self.assertIn("function applyOverflow(entries, repeater, hidden, sizes, zone)", host)
             self.assertIn("id: overflowTimer", host)
             self.assertIn("overflowPrevious", host)
 
@@ -178,15 +180,9 @@ class EngineTest(unittest.TestCase):
             self.assertIn('root.axes[zone + "OverflowMode"]', host)
 
     def test_buttons_mount_in_all_six_rows(self):
-        # Left/middle lanes host the button at the END (inner edge = towards
-        # the screen centre), the right lane at index 0 — dux
-        # defaultPosition semantics. D4g: zone ids are storage truth, so the
-        # same six ids serve the rail (left/top, right/bottom).
-        self.assertEqual(self.content.count("LaneOverflowHost {"), 6)
-        for id_name in (
-            "leftOverflowHost", "leftOverflowHostMaterial", "middleOverflowHost",
-            "middleOverflowHostMaterial", "rightOverflowHost", "rightOverflowHostMaterial",
-        ):
+        # Single-tree lane hosts (D4i去冗余): 3 zones = 3 LaneOverflowHost instances.
+        self.assertEqual(self.content.count("LaneOverflowHost {"), 3)
+        for id_name in ("leftOverflowHost", "middleOverflowHost", "rightOverflowHost"):
             self.assertIn(f"id: {id_name}", self.content)
 
     def test_hidden_groups_feed_the_buttons(self):
@@ -205,35 +201,30 @@ class EngineTest(unittest.TestCase):
 
 
 class GroupProtocolTest(unittest.TestCase):
-    """BarGroup: collapse + measurement + relocation; Media flexibility."""
+    """BarCapsule: collapse + measurement + relocation; Media flexibility."""
 
     @classmethod
     def setUpClass(cls):
-        cls.group = read(os.path.join(BAR_DIR, "BarGroup.qml"))
+        cls.group = read(os.path.join(BAR_DIR, "BarCapsule.qml"))
         cls.media = read(os.path.join(BAR_DIR, "Media.qml"))
         cls.host = read(os.path.join(BAR_DIR, "LaneOverflowHost.qml"))
 
     def test_overflow_collapse_folds_into_has_content(self):
         self.assertIn("property bool inOverflow: false", self.group)
-        self.assertIn("root.inOverflow ? false :", self.group)
+        self.assertIn("!root.inOverflow &&", self.group)
 
     def test_measurement_protocol(self):
         self.assertIn("readonly property real overflowEntrySize:", self.group)
         self.assertIn("readonly property real overflowEntryMin:", self.group)
-        self.assertIn('"naturalPrimarySize" in widget ? widget.naturalPrimarySize', self.group)
-        self.assertIn('return Math.min(widget.minimumPrimarySize + root.padding * 2, root.overflowEntrySize);', self.group)
+        self.assertIn('"naturalPrimarySize" in root.singleItem', self.group)
+        self.assertIn('return Math.min(root.singleItem.minimumPrimarySize + root.basePadding * 2, root.overflowEntrySize);', self.group)
 
     def test_relocation_api(self):
-        self.assertIn("function setWidgetHost(host: Item): void", self.group)
-        self.assertIn("function restoreWidget(): void", self.group)
+        self.assertIn("function setWidgetHost(host)", self.group)
+        self.assertIn("function restoreWidget()", self.group)
         self.assertIn("function setOverflowAllotment(size: real): void", self.group)
-        self.assertIn("loader.parent = host;", self.group)
-        # The loader reference is captured ONCE at completion: a bound
-        # children-lookup dies mid-relocation (nulls the moment the loader
-        # leaves the layout, so restore would no-op and the loader would be
-        # destroyed with the popup window — probe-caught).
-        self.assertIn("property Item widgetLoader: null", self.group)
-        self.assertIn("root.widgetLoader = gridLayout.children[0];", self.group)
+        self.assertIn("root.widgetLoader.parent = host;", self.group)
+        self.assertIn("readonly property Item widgetLoader: root.isGroup ? groupHost : singleLoader", self.group)
 
     def test_media_flexible_protocol(self):
         self.assertIn("property real allottedPrimarySize: -1", self.media)
@@ -257,7 +248,7 @@ class HoverPopoutsTest(unittest.TestCase):
     """The axis absorbs the retired clickToShow hardcode."""
 
     CONSUMERS = (
-        "ClockWidget.qml", "Resources.qml", "BatteryIndicator.qml",
+        "ClockWidget.qml", "BatteryIndicator.qml",
         "NetworkSpeed.qml", "WeatherBar.qml", "Media.qml",
     )
 
@@ -280,12 +271,13 @@ class HoverPopoutsTest(unittest.TestCase):
             self.assertIn("property var widgetBar: null", source, name)
             self.assertIn("readonly property var barAxes: root.widgetBar ? root.widgetBar.axes : PersonalizationConfig.barAxes", source, name)
             self.assertIn("!root.barAxes.hoverPopouts", source, name)
-        self.assertIn("hoverEnabled: root.barAxes.hoverPopouts", read(os.path.join(BAR_DIR, "Media.qml")))
+        self.assertIn("hoverPopouts", read(os.path.join(BAR_DIR, "BarBehaviorSection.qml")))
 
     def test_styled_popup_pinned_open_and_axis_delay(self):
         popup = read(os.path.join(BAR_DIR, "StyledPopup.qml"))
         self.assertIn("property bool pinnedOpen: false", popup)
-        self.assertIn("active: root._hoverHold || root.pinnedOpen", popup)
+        self.assertIn("readonly property bool wantOpen: root._hoverHold || root.pinnedOpen", popup)
+        self.assertIn("active: root.wantOpen || root._keepMounted", popup)
         self.assertIn("property var widgetBar: null", popup)
         self.assertIn("readonly property var barAxes: widgetBar ? widgetBar.axes : PersonalizationConfig.barAxes", popup)
         self.assertIn("property int hoverOpenDelay: root.barAxes.hoverPopoutDelay", popup)
@@ -298,7 +290,7 @@ class BarBehaviorTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.bar = read(os.path.join(BAR_DIR, "Bar.qml"))
-        cls.niri = read(os.path.join(SERVICES_DIR, "NiriDriver.qml"))
+        cls.niri = read(os.path.join(SHELL, "plugins", "niri", "Driver.qml"))
         cls.driver = read(os.path.join(SERVICES_DIR, "CompositorDriver.qml"))
 
     def test_delay_grace_wiring(self):
@@ -324,15 +316,15 @@ class BarBehaviorTest(unittest.TestCase):
         self.assertIn("(barRoot.axes.autoHide === true) || barRoot.fullscreenAutoHide", self.bar)
 
     def test_fullscreen_state_face(self):
-        self.assertIn("isFullscreen: !!rawWindow.is_fullscreen,", self.niri)
+        self.assertIn("CompositorModel.fullscreenToplevelOnScreen(root.windows, root.workspacesMap, outputName)", self.niri)
         self.assertIn("function fullscreenToplevelOnScreen(outputName)", self.niri)
-        self.assertIn("return NiriDriver.fullscreenToplevelOnScreen(outputName);", self.driver)
+        self.assertIn("_driver.fullscreenToplevelOnScreen(outputName)", self.driver)
 
     def test_click_through_mask_swaps_to_lanes(self):
-        self.assertIn("item: barRoot.clickThroughEnabled ? null : hoverMaskRegion", self.bar)
-        self.assertIn("item: barRoot.clickThroughEnabled ? barRoot.laneMaskLeft : null", self.bar)
-        self.assertIn("item: barRoot.clickThroughEnabled ? barRoot.laneMaskMiddle : null", self.bar)
-        self.assertIn("item: barRoot.clickThroughEnabled ? barRoot.laneMaskRight : null", self.bar)
+        self.assertIn("barRoot.clickThroughEnabled ? null : hoverMaskRegion", self.bar)
+        self.assertIn("barRoot.clickThroughEnabled ? barRoot.laneMaskLeft : null", self.bar)
+        self.assertIn("barRoot.clickThroughEnabled ? barRoot.laneMaskMiddle : null", self.bar)
+        self.assertIn("barRoot.clickThroughEnabled ? barRoot.laneMaskRight : null", self.bar)
 
     def test_dux_reveal_semantics_ported(self):
         self.assertIn("property bool gapEnterSuppressed: false", self.bar)
@@ -346,24 +338,17 @@ class SettingsPageTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.appearance = read(os.path.join(BAR_DIR, "BarAppearanceSection.qml"))
+        cls.behavior = read(os.path.join(BAR_DIR, "BarBehaviorSection.qml"))
         cls.widget_page = read(os.path.join(BAR_DIR, "BarWidgetPage.qml"))
 
     def test_behavior_group_rows(self):
-        behavior_idx = self.appearance.index('text: I18n.tr("Behavior")')
-        section = self.appearance[behavior_idx:]
         for text in (
             "setBarAutoHideDelay", "setBarAutoHideStrict", "setBarHideOnFullscreen",
             "setBarClickThrough", "setBarHoverPopouts", "setBarHoverPopoutDelay",
         ):
-            self.assertIn(text, section)
-        # D4h: the toggle became the three-state segmented control (the
-        # single home for the autohide storage keys); the plain "Autohide"
-        # toggle row no longer exists anywhere in the section.
-        self.assertIn("setBarAutoHideMode", section)
-        self.assertIn("autoHideModePicker", self.appearance)
-        self.assertNotIn('text: I18n.tr("Autohide")', section)
-        self.assertNotIn("setBarAutoHideMode", self.appearance[:behavior_idx])
+            self.assertIn(text, self.behavior)
+        self.assertIn("setBarAutoHideMode", self.behavior)
+        self.assertIn("autoHideModePicker", self.behavior)
 
     def test_widget_editor_overflow_group(self):
         self.assertIn('["spacer", "separator", "island"].indexOf(root.widgetId) === -1', self.widget_page)

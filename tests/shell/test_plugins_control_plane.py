@@ -33,7 +33,7 @@ class TestPluginsControlPlaneContract(unittest.TestCase):
 
     def test_state_projection_emits_units_changed(self):
         source = (SERVICES / "StateProjection.qml").read_text(encoding="utf-8")
-        self.assertIn("signal unitsChanged()", source)
+        self.assertIn("signal unitsChanged", source)
         self.assertIn("root.unitsChanged()", source)
 
     def test_plugin_registry_populates_third_party_flag(self):
@@ -51,9 +51,21 @@ class TestPluginsControlPlaneContract(unittest.TestCase):
             "pragma Singleton",
             "function installPlugin(",
             "function updatePlugin(",
+            "function updateAllPlugins(",
             "function removePlugin(",
             "function resetPlugin(",
             "function openPluginDir(",
+            "function addRepo(",
+            "function editRepo(",
+            "function removeRepo(",
+            "function setRepoEnabled(",
+            "function refreshRepos(",
+            "function loadRepos(",
+            "function loadCatalog(",
+            "function checkUpdates(",
+            "function loadInstalledMetadata(",
+            "id: queryProc",
+            "function _stripAnsi(",
             "signal operationFinished(",
             "Component.onDestruction:",
         ):
@@ -77,6 +89,47 @@ class TestPluginsControlPlaneContract(unittest.TestCase):
         self.assertIn("PluginManagerService.updatePlugin(", source)
         self.assertIn("PluginManagerService.removePlugin(", source)
         self.assertIn("PluginManagerService.openPluginDir(", source)
+        for token in (
+            "M3ButtonGroup {",
+            '"installed"',
+            '"browse"',
+            '"repos"',
+            "PluginManagerService.loadCatalog(false)",
+            "PluginManagerService.checkUpdates(",
+            "PluginManagerService.updateAllPlugins(",
+            "PluginManagerService.addRepo(",
+            "PluginManagerService.editRepo(",
+            "PluginManagerService.removeRepo(",
+            "PluginManagerService.setRepoEnabled(",
+            "PluginManagerService.refreshRepos(",
+            "PluginManagerService.officialRepoAvailable",
+        ):
+            self.assertIn(token, source, f"missing repo management token in PluginsPage: {token}")
+
+    def test_t4_circuit_breaker_and_diagnostics_transparency(self):
+        shell_root = (SHELL / "shell.qml").read_text(encoding="utf-8")
+        self.assertIn("property bool tripped: false", shell_root)
+        self.assertIn("ShellStartupService.recordUnitTripped(", shell_root)
+        self.assertIn("ShellStartupService.clearUnitTripped(", shell_root)
+        self.assertIn("ShellStartupService.clearAllTrippedUnits()", shell_root)
+
+        startup = (SERVICES / "ShellStartupService.qml").read_text(encoding="utf-8")
+        self.assertIn("function _loaderStatusName(", startup)
+        self.assertIn("property var trippedUnits:", startup)
+        self.assertIn('"tripped_units": root.trippedUnitList()', startup)
+
+        registry = (SERVICES / "PluginRegistry.qml").read_text(encoding="utf-8")
+        self.assertIn("property var failedPlugins: []", registry)
+
+        control = (SETTINGS / "ShellControlService.qml").read_text(encoding="utf-8")
+        self.assertIn('state = "tripped"', control)
+        self.assertIn("ShellStartupService.trippedUnitList()", control)
+        self.assertIn("PluginRegistry.failedPlugins", control)
+
+        for ui_file in ("ControlCenterWindow.qml", "ShellPage.qml", "PluginsPage.qml"):
+            text = (SETTINGS / ui_file).read_text(encoding="utf-8")
+            self.assertIn("UI plugin circuit breaker tripped:", text, ui_file)
+            self.assertIn("Plugin manifest rejected:", text, ui_file)
 
 
 if __name__ == "__main__":

@@ -4,6 +4,9 @@
 # files and does no template rendering — application templates are rendered
 # by the in-shell TemplateService from the written palettes.
 #
+# issue #172: every matugen call passes a generated minimal --config so the
+# user's ~/.config/matugen/config.toml (templates/hooks) can never run here.
+#
 # Outputs (under $generated_home/nyxuri/):
 #   colors.json         50-key snake_case M3 palette for the active mode
 #                       (the shell's hot-load contract, byte-compatible with
@@ -20,13 +23,14 @@ scheme="scheme-tonal-spot"
 image_path=""
 source_color=""
 dry_run=false
+no_previews=false
 # assets shipped with @NYXURI_SHELL_GENERATED_HOME@-style placeholders once; since the
 # Tera render path retired there is nothing to substitute — the shell always
 # passes the real directory and the fallback keeps manual CLI use working.
 generated_home="${NYXURI_SHELL_GENERATED_HOME:-}"
 
 usage() {
-    printf 'Usage: %s (--image PATH | --color HEX) [--mode dark|light] [--scheme SCHEME] [--generated-home DIR] [--dry-run]\n' "$0" >&2
+    printf 'Usage: %s (--image PATH | --color HEX) [--mode dark|light] [--scheme SCHEME] [--generated-home DIR] [--dry-run] [--no-previews]\n' "$0" >&2
 }
 
 while [[ $# -gt 0 ]]; do
@@ -58,6 +62,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --dry-run)
             dry_run=true
+            shift
+            ;;
+        --no-previews)
+            no_previews=true
             shift
             ;;
         -h|--help)
@@ -95,6 +103,8 @@ fi
 
 runtime_dir=$(mktemp -d "${TMPDIR:-/tmp}/nyxuri-matugen.XXXXXX")
 cleanup() { rm -rf -- "$runtime_dir"; }
+matugen_config="$runtime_dir/isolation.toml"
+printf '[config]\nversion_check = false\n\n[templates]\n' > "$matugen_config"
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' HUP TERM
@@ -106,10 +116,10 @@ common_args=(--mode "$mode" --type "$scheme" --json hex -q)
 # through a subshell whose stdout is the palette file and redirect the hooks to
 # the log by way of a pipe that strips the JSON payload.
 if [[ -n "$image_path" ]]; then
-    matugen --source-color-index 0 image "$image_path" "${common_args[@]}" \
+    matugen --config "$matugen_config" --source-color-index 0 image "$image_path" "${common_args[@]}" \
         > "$runtime_dir/raw.json" 2> "$runtime_dir/log" || matugen_status=$?
 else
-    matugen color hex "$source_color" "${common_args[@]}" \
+    matugen --config "$matugen_config" color hex "$source_color" "${common_args[@]}" \
         > "$runtime_dir/raw.json" 2> "$runtime_dir/log" || matugen_status=$?
 fi
 
@@ -158,26 +168,39 @@ fi
 
 target_dir="$generated_home/nyxuri"
 mkdir -p -- "$target_dir"
-if ! assemble > "$target_dir/.colors.tmp" 2>"$runtime_dir/assemble.log"; then
-    rm -f -- "$target_dir/.colors.tmp"
+colors_tmp=$(mktemp "$target_dir/.colors.XXXXXX")
+modes_tmp=$(mktemp "$target_dir/.palette-modes.XXXXXX")
+cleanup_staged() {
+    [[ -z "$colors_tmp" ]] || rm -f -- "$colors_tmp"
+    [[ -z "$modes_tmp" ]] || rm -f -- "$modes_tmp"
+}
+trap cleanup_staged EXIT
+if ! assemble > "$colors_tmp" 2>"$runtime_dir/assemble.log"; then
+    rm -f -- "$colors_tmp"
     event core-error "$(tail -c 2000 "$runtime_dir/assemble.log" 2>/dev/null || echo "palette assembly failed")"
     exit 1
 fi
-if ! assemble_modes > "$target_dir/.palette-modes.tmp" 2>>"$runtime_dir/assemble.log"; then
-    rm -f -- "$target_dir/.colors.tmp" "$target_dir/.palette-modes.tmp"
+if ! assemble_modes > "$modes_tmp" 2>>"$runtime_dir/assemble.log"; then
+    rm -f -- "$colors_tmp" "$modes_tmp"
     event core-error "$(tail -c 2000 "$runtime_dir/assemble.log" 2>/dev/null || echo "palette assembly failed")"
     exit 1
 fi
-mv -f -- "$target_dir/.colors.tmp" "$target_dir/colors.json"
-mv -f -- "$target_dir/.palette-modes.tmp" "$target_dir/palette-modes.json"
+mv -f -- "$colors_tmp" "$target_dir/colors.json"
+colors_tmp=""
+mv -f -- "$modes_tmp" "$target_dir/palette-modes.json"
+modes_tmp=""
+trap - EXIT
 event core-ready
 
-# Detached preview sweep: nine extra matugen runs must never sit on the
-# scheme-switch path the user is waiting on. Best effort; the picker falls
-# back to the live palette while the cache is missing or stale.
-NYXURI_SHELL_GENERATED_HOME="$generated_home" \
-    bash "$script_dir/generate-matugen-previews.sh" \
-    ${image_path:+--image "$image_path"} ${source_color:+--color "$source_color"} \
-    --mode "$mode" >/dev/null 2>&1 & disown
+if [[ "$no_previews" != true ]]; then
+    # Detached preview sweep for manual CLI use: nine extra matugen runs must
+    # never sit on the scheme-switch path the user is waiting on. When driven
+    # by ColorExtractionService, the shell passes --no-previews and owns the
+    # preview Process lifecycle directly.
+    NYXURI_SHELL_GENERATED_HOME="$generated_home" \
+        bash "$script_dir/generate-matugen-previews.sh" \
+        ${image_path:+--image "$image_path"} ${source_color:+--color "$source_color"} \
+        --mode "$mode" >/dev/null 2>&1 & disown
+fi
 
 event finished

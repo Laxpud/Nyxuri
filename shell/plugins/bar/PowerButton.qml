@@ -1,59 +1,76 @@
-// Fork & Trim: end4-pC modules/ii/bar/PowerButton.qml
-// SPDX-License-Identifier: GPL-3.0-or-later
-//
-// Trimmed for Nyxuri: token names point at Appearance (the M3Palette bridge
-// stays only in the widgets that need pill ink). The button toggles the
-// session unit through ActionGateway (matching Mod+X).
-
 import QtQuick
-import Quickshell
-import qs.services
 import qs.commons
+import qs.services
 import qs.ui
-import M3Shapes
 import "../../services/BarWidgetDefaults.js" as BarWidgetDefaults
-import "BarStyle.js" as BarStyle
 
-RippleButton {
+// Pure power button widget. Standard "icon" style sets circularWhenCompact
+// so BarCapsule paints a strict 1:1 circular pill; "cookie" style preserves
+// end4's scalloped primary MaterialShapeCanvas badge.
+Item {
     id: root
+
+    property color contentColor: Appearance.colors.colOnLayer1
+    property bool contentColorOverridden: false
+    property color iconColor: Appearance.colors.colOnLayer1
+    property bool iconColorOverridden: false
     property var widgetEntry: null
     property var widgetBar: null
     readonly property var barAxes: root.widgetBar ? root.widgetBar.axes : PersonalizationConfig.barAxes
-    property color contentColor: Appearance.colors.colOnLayer0
-    property bool contentColorOverridden: false
-    property bool isMaterial: BarStyle.isTinted(root.barAxes)
-    property bool vertical: root.barAxes.position === "left" || root.barAxes.position === "right"
-    property real buttonPadding: 5
+    property bool vertical: false
 
-    implicitWidth: isMaterial ? Appearance.sizes.barPowerButtonSize : 22
-    implicitHeight: implicitWidth
+    readonly property string powerStyle: String(BarWidgetDefaults.option("powerButton", root.widgetEntry, "style") || "icon")
+    readonly property string configuredIcon: String(BarWidgetDefaults.option("powerButton", root.widgetEntry, "iconName") || "power_settings_new")
+    readonly property bool isCookie: root.powerStyle === "cookie"
+    readonly property bool circularWhenCompact: !root.isCookie
+    readonly property bool hasRightAction: String(BarWidgetDefaults.option("powerButton", root.widgetEntry, "rightClickAction") || "none") !== "none"
+    readonly property bool consumesRightClick: root.hasRightAction
+    readonly property real barCross: root.vertical ? PersonalizationConfig.resolvedVerticalBarWidth(root.barAxes) : PersonalizationConfig.resolvedBarHeight(root.barAxes)
+    readonly property real verticalInset: (root.widgetEntry && root.widgetEntry.overrides && typeof root.widgetEntry.overrides.verticalInset === "number" && root.widgetEntry.overrides.verticalInset >= 0) ? root.widgetEntry.overrides.verticalInset : Number(root.barAxes ? root.barAxes.capsuleVerticalInset : 4)
+    readonly property real maxBadgeCross: Math.max(18, root.barCross - root.verticalInset * 2)
+    readonly property real cookieSize: Math.min(root.maxBadgeCross, Math.max(22, Math.round(Appearance.sizes.barPowerButtonSize * BarScale.iconFor(root.widgetBar, root.widgetEntry))))
 
-    buttonRadius: Appearance.rounding.full
-    colBackground: isMaterial ? Appearance.colors.colPrimary : "transparent"
-    colBackgroundHover: isMaterial ? Appearance.colors.colPrimaryHover : Appearance.colors.colLayer1Hover
-    colRipple: isMaterial ? Appearance.colors.colPrimaryActive : Appearance.colors.colLayer1Active
+    implicitWidth: root.isCookie ? root.cookieSize : Math.ceil(plainSymbol.implicitWidth)
+    implicitHeight: root.isCookie ? root.cookieSize : Math.ceil(plainSymbol.implicitHeight)
 
-    onClicked: mouse => {
-        if (!BarWidgetActions.dispatchMouse("powerButton", root.widgetEntry, mouse.button))
-            ActionGateway.requestSessionToggle(root.QsWindow.window?.screen);
+    HoverHandler {
+        id: cookieHover
+        enabled: root.isCookie
+    }
+
+    TapHandler {
+        acceptedButtons: root.hasRightAction ? (Qt.LeftButton | Qt.MiddleButton | Qt.RightButton) : (Qt.LeftButton | Qt.MiddleButton)
+        gesturePolicy: TapHandler.ReleaseWithinBounds
+        onTapped: (_eventPoint, button) => {
+            if (!BarWidgetActions.dispatchMouse("powerButton", root.widgetEntry, button) && button === Qt.LeftButton)
+                ActionGateway.requestSessionToggle();
+        }
     }
 
     MaterialSymbol {
+        id: plainSymbol
+        visible: !root.isCookie
         anchors.centerIn: parent
-        visible: !root.isMaterial
-        text: "power_settings_new"
-        iconSize: 18 * BarScale.iconFor(root.widgetBar)
-        color: root.contentColor
+        text: root.configuredIcon
+        iconSize: 18 * BarScale.iconFor(root.widgetBar, root.widgetEntry)
+        color: root.iconColorOverridden ? root.iconColor : root.contentColor
     }
 
-    MaterialShapeWrappedMaterialSymbol {
-        anchors.centerIn: parent
-        visible: root.isMaterial
-        text: "power_settings_new"
-        iconSize: NexusStyle.font.bodyLarge * BarScale.fontFor(root.widgetBar)
-        color: Appearance.colors.colOnPrimary
-        colSymbol: Appearance.colors.colPrimary
-        wrappedShape: MaterialShape.Shape.Cookie12Sided
-        padding: 2
+    Item {
+        visible: root.isCookie
+        anchors.fill: parent
+
+        MaterialShapeCanvas {
+            anchors.fill: parent
+            shape: MaterialShapeCanvas.Shape.Cookie12Sided
+            color: cookieHover.hovered ? ColorUtils.mix(Appearance.colors.colPrimary, Appearance.colors.colLayer1Hover, 0.87) : Appearance.colors.colPrimary
+        }
+
+        MaterialSymbol {
+            anchors.centerIn: parent
+            text: root.configuredIcon
+            iconSize: Math.round(root.cookieSize * 0.56)
+            color: root.iconColorOverridden ? root.iconColor : Appearance.colors.colOnPrimary
+        }
     }
 }

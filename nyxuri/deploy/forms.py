@@ -27,7 +27,6 @@ from contextlib import ExitStack
 import secrets
 import stat
 import subprocess
-import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -383,7 +382,7 @@ def get_active_slot(app: str, slot: str) -> str:
 
 def _apply_slot(app: str, slot: str, variant: str, *, replay: bool = False) -> bool:
     """Hot-swap one declared slot axis (single-file atomic swap + state)."""
-    from nyxuri.deploy.manifest import load_manifest_for
+    from nyxuri.deploy.manifest import load_manifest_for, living_path
     from nyxuri.deploy.atomic import atomic_replace_item
     from nyxuri.state.store import read_state, set_form_slot
 
@@ -422,7 +421,7 @@ def _apply_slot(app: str, slot: str, variant: str, *, replay: bool = False) -> b
         log_msg("WARN", f"Variant '{variant}' not found in {source_dir_name}")
         return False
 
-    dest = _safe_child(env.config_dir / app, *Path(target_rel).parts)
+    dest = _safe_child(living_path(manifest, env.config_dir), *Path(target_rel).parts)
     if dest is None:
         log_msg("WARN", f"Refused unsafe slot target '{target_rel}' for {app}")
         return False
@@ -535,13 +534,16 @@ def use_form(app: str, axis: Optional[str], value: str,
     from nyxuri.deploy.atomic import CarryPolicy
     from nyxuri.deploy.deploy import _phase_atomic_deployment
     from nyxuri.deploy.engine import snapshot_files
-    from nyxuri.deploy.manifest import load_manifest_for, living_path
+    from nyxuri.deploy.manifest import is_single_file_target, load_manifest_for, living_path
     from nyxuri.state import store
 
+    if not _is_deployable_app(app) or not _is_safe_component(value):
+        return False
     if _find_form_src(app, value) is None:
         return False
     manifest = load_manifest_for(app)
-    if not manifest.is_atomic or manifest.target:
+    if not manifest.is_atomic or is_single_file_target(manifest, _plugin_root(app)) or manifest.merge:
+        log_msg("WARN", f"{app}: form axes do not apply to a single-file or merge plugin")
         return False
     rec = store.get_plugin(app) or {}
     policy = CarryPolicy(baselines={app: rec.get("files")}, unknown=True)
@@ -777,7 +779,7 @@ def apply_form(app: str, name: str) -> bool:
     and renders the result, including the preserved-file section.
     """
     from nyxuri.deploy.forms import _find_form_src
-    from nyxuri.deploy.manifest import load_manifest_for
+    from nyxuri.deploy.manifest import is_single_file_target, load_manifest_for
 
     if not _is_deployable_app(app) or not _is_safe_component(name):
         print(msg("preset_not_found", app, name))
@@ -786,7 +788,7 @@ def apply_form(app: str, name: str) -> bool:
         whole_manifest = load_manifest_for(app)
     except Exception:
         whole_manifest = None
-    if whole_manifest is not None and (whole_manifest.target or whole_manifest.merge):
+    if whole_manifest is not None and (is_single_file_target(whole_manifest, _plugin_root(app)) or whole_manifest.merge):
         print(msg("preset_axis_unsupported", app))
         return False
     if _find_form_src(app, name) is None:

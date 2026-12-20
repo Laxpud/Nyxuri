@@ -40,12 +40,22 @@ def _phase_render_templates(only_app: Optional[str] = None, *, exclude: Collecti
             continue
         text = path.read_text(encoding="utf-8").replace("/home/user", str(env.home))
         screenshots = pictures / "Screenshots"
-        default_path = comp.id == "niri" and _SCREENSHOT in {line.strip() for line in text.splitlines()}
-        if default_path:
+        has_default = comp.id == "niri" and _SCREENSHOT in {line.strip() for line in text.splitlines()}
+        if comp.id == "niri":
             prefix = f"~/{pictures.relative_to(env.home)}" if pictures.is_relative_to(env.home) else str(pictures)
-            text = text.replace(_SCREENSHOT, _SCREENSHOT.replace("~/Pictures", prefix))
+            target = f'screenshot-path "{prefix}/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"'
+            updated = re.sub(
+                r'^\s*(//)?\s*screenshot-path\s+.*',
+                lambda _m: target,
+                text,
+                flags=re.MULTILINE,
+            )
+            rewrote = updated != text
+            text = updated
+        else:
+            rewrote = False
         path.write_text(text, encoding="utf-8")
-        if default_path and deployed and not screenshots.is_symlink() and not has_link_parent(screenshots):
+        if (has_default or rewrote) and deployed and not screenshots.is_symlink() and not has_link_parent(screenshots):
             screenshots.mkdir(parents=True, exist_ok=True)
 
     if only_app in (None, "fish"):

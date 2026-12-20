@@ -305,5 +305,210 @@ class TestUpdate(SourceFixtureMixin, unittest.TestCase):
                 sources.update("io.github.test.cool")
 
 
+class TestCollectionRepoAndPayload(unittest.TestCase):
+    """Collection monorepo (#subpath), directory target, and payload whitelist."""
+
+    def _make_collection(self, ctx) -> Path:
+        repo = ctx.home / "nyxuri-plugins"
+        nvim = repo / "plugins" / "nvim"
+        nvim.mkdir(parents=True)
+        (nvim / "manifest.toml").write_text(
+            'schemaVersion = 1\n'
+            'id = "nvim"\n'
+            'kinds = ["config"]\n'
+            'target = "nvim"\n'
+            'packages = []\n'
+            'preserve = ["lazy-lock.json"]\n',
+            encoding="utf-8",
+        )
+        (nvim / "init.lua").write_text("-- nvim v1\n", encoding="utf-8")
+        (nvim / "lazy-lock.json").write_text("{}\n", encoding="utf-8")
+
+        dw = repo / "shell" / "desktopwidgets"
+        dw.mkdir(parents=True)
+        (dw / "manifest.toml").write_text(
+            'schemaVersion = 1\n'
+            'id = "desktopwidgets"\n'
+            'kinds = ["surface:desktop"]\n'
+            '[entryPoints]\n'
+            '"surface:desktop" = "Host.qml"\n',
+            encoding="utf-8",
+        )
+        (dw / "Host.qml").write_text("import QtQuick\nItem {}\n", encoding="utf-8")
+
+        (repo / "README.md").write_text("# Nyxuri Plugins\n", encoding="utf-8")
+        _git(repo, "init", "-q")
+        _git(repo, "config", "user.email", "test@local")
+        _git(repo, "config", "user.name", "test")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "init collection")
+        return repo
+
+    def _commit(self, repo: Path, rel: str, content: str) -> str:
+        p = repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", f"update {rel}")
+        return _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    def test_collection_subpath_add_on_preserve_off_remove_and_update(self):
+        with TempEnv() as ctx:
+            repo = self._make_collection(ctx)
+
+            # 1. Install directory-target nvim via #subpath
+            res = sources.add(f"file://{repo}#plugins/nvim")
+            self.assertEqual(res["id"], "nvim")
+            origin = store.get_source("nvim")
+            self.assertEqual(origin["subpath"], "plugins/nvim")
+            self.assertEqual(origin["url"], f"file://{repo}")
+
+            # 2. Install UI plugin via explicit subpath=
+            res_dw = sources.add(f"file://{repo}", subpath="shell/desktopwidgets")
+            self.assertEqual(res_dw["id"], "desktopwidgets")
+            self.assertEqual(store.get_source("desktopwidgets")["subpath"], "shell/desktopwidgets")
+
+            # 3. Enable directory-target nvim -> lands at ~/.config/nvim (NOT nyxuri/plugins/nvim)
+            steps = engine.plugin_on("nvim", install_packages=None)
+            self.assertTrue(steps and all(s.ok for s in steps))
+            living = ctx.env.config_dir / "nvim"
+            self.assertTrue((living / "init.lua").is_file())
+            self.assertFalse((ctx.env.config_dir / "nyxuri" / "plugins" / "nvim").exists())
+
+            # 4. User edits preserved file; update affects only subpath diff
+            (living / "lazy-lock.json").write_text('{"pinned": true}\n', encoding="utf-8")
+            self._commit(repo, "shell/desktopwidgets/extra.txt", "dw change\n")
+            new_commit = self._commit(repo, "plugins/nvim/init.lua", "-- nvim v2\n")
+            preview = sources.update("nvim")
+            self.assertIn("plugins/nvim/init.lua", preview["diff"])
+            self.assertNotIn("desktopwidgets", preview["diff"])
+            applied = sources.update_apply("nvim", preview)
+            self.assertTrue(applied["redeployed"])
+            self.assertEqual(store.get_source("nvim")["commit"], new_commit)
+            self.assertEqual((living / "init.lua").read_text(encoding="utf-8"), "-- nvim v2\n")
+            self.assertEqual((living / "lazy-lock.json").read_text(encoding="utf-8"), '{"pinned": true}\n')
+
+            # 5. Off archives preserved file to Vault and wipes managed files
+            steps_off = engine.plugin_off("nvim")
+            self.assertTrue(steps_off and all(s.ok for s in steps_off))
+            self.assertFalse((living / "init.lua").exists())
+            self.assertTrue((engine.vault_dir("nvim") / "lazy-lock.json").is_file())
+
+            # 6. Clean remove of subpath git install leaves no trash backup
+            rm_nvim = sources.remove("nvim")
+            self.assertIsNone(rm_nvim["backup"])
+            self.assertFalse((ctx.env.data_dir / "plugins" / "nvim").exists())
+            self.assertIsNone(store.get_source("nvim"))
+
+            # 7. Validation failure on subpath update rolls back cleanly
+            old_dw_commit = store.get_source("desktopwidgets")["commit"]
+            self._commit(
+                repo, "shell/desktopwidgets/manifest.toml",
+                'schemaVersion = 1\nid = "desktopwidgets"\nkinds = ["surface:desktop"]\nboom = 1\n'
+                '[entryPoints]\n"surface:desktop" = "Host.qml"\n',
+            )
+            dw_preview = sources.update("desktopwidgets")
+            with self.assertRaisesRegex(ValueError, "rolled back"):
+                sources.update_apply("desktopwidgets", dw_preview)
+            self.assertEqual(store.get_source("desktopwidgets")["commit"], old_dw_commit)
+            self.assertIn("desktopwidgets", catalog.plugin_ids())
+
+    def test_deploy_strips_git_and_honours_payload_whitelist(self):
+        with TempEnv() as ctx:
+            upstream = ctx.home / "orbit-repo"
+            (upstream / "orbit_translate").mkdir(parents=True)
+            (upstream / "config").mkdir(parents=True)
+            (upstream / "tests").mkdir(parents=True)
+            (upstream / "humans-wiki").mkdir(parents=True)
+            (upstream / ".github").mkdir(parents=True)
+            (upstream / "manifest.toml").write_text(
+                'schemaVersion = 1\n'
+                'id = "orbit-translate"\n'
+                'kinds = ["config"]\n'
+                'packages = []\n'
+                'payload = ["orbit-translate.py", "orbit_translate", "config"]\n'
+                'chmod = ["orbit-translate.py"]\n',
+                encoding="utf-8",
+            )
+            (upstream / "orbit-translate.py").write_text("#!/bin/sh\n", encoding="utf-8")
+            (upstream / "orbit_translate" / "__init__.py").write_text("", encoding="utf-8")
+            (upstream / "config" / "orbit-translate__custom__.toml").write_text("# cfg\n", encoding="utf-8")
+            (upstream / "tests" / "test_x.py").write_text("# test\n", encoding="utf-8")
+            (upstream / "humans-wiki" / "Home.md").write_text("# wiki\n", encoding="utf-8")
+            (upstream / ".github" / "ci.yml").write_text("name: ci\n", encoding="utf-8")
+            (upstream / "README.md").write_text("# readme\n", encoding="utf-8")
+            _git(upstream, "init", "-q")
+            _git(upstream, "config", "user.email", "test@local")
+            _git(upstream, "config", "user.name", "test")
+            _git(upstream, "add", "-A")
+            _git(upstream, "commit", "-q", "-m", "init orbit")
+
+            sources.add(f"file://{upstream}")
+            steps = engine.plugin_on("orbit-translate", install_packages=None)
+            self.assertTrue(steps and all(s.ok for s in steps))
+
+            dest = ctx.env.config_dir / "nyxuri" / "plugins" / "orbit-translate"
+            self.assertTrue((dest / "orbit-translate.py").is_file())
+            self.assertTrue((dest / "orbit_translate" / "__init__.py").is_file())
+            self.assertTrue((dest / "config" / "orbit-translate__custom__.toml").is_file())
+            self.assertFalse((dest / ".git").exists())
+            self.assertFalse((dest / ".github").exists())
+            self.assertFalse((dest / "tests").exists())
+            self.assertFalse((dest / "humans-wiki").exists())
+            self.assertFalse((dest / "README.md").exists())
+            rec = store.get_plugin("orbit-translate")
+            self.assertFalse(any(k.startswith(".git") for k in rec["files"]))
+            self.assertFalse(any(k.startswith("tests/") for k in rec["files"]))
+
+
+class TestBatchAndInspection(SourceFixtureMixin, unittest.TestCase):
+    """check_updates, update_all, add(ref=...), and describe_sources."""
+
+    def test_add_with_explicit_ref(self):
+        with TempEnv() as ctx:
+            upstream = self._make_upstream(ctx, pid="branch-plugin")
+            _git(upstream, "checkout", "-q", "-b", "v2")
+            self._commit_upstream(upstream, "marker.txt", "from-v2\n")
+            _git(upstream, "checkout", "-q", "main")
+
+            res = sources.add(f"file://{upstream}", ref="v2")
+            self.assertEqual(res["id"], "branch-plugin")
+            self.assertEqual(store.get_source("branch-plugin")["ref"], "v2")
+            self.assertTrue((self._landed(ctx, "branch-plugin") / "marker.txt").is_file())
+
+    def test_check_updates_non_mutating_and_update_all(self):
+        with TempEnv() as ctx:
+            up1 = self._make_upstream(ctx, pid="plug-one")
+            up2 = self._make_upstream(ctx, pid="plug-two")
+            local_dir = ctx.home / "local-only"
+            local_dir.mkdir()
+            (local_dir / "manifest.toml").write_text(
+                'schemaVersion = 1\nid = "plug-local"\nkinds = ["config"]\n',
+                encoding="utf-8",
+            )
+            (local_dir / "a.txt").write_text("hi\n", encoding="utf-8")
+
+            self._add_git(ctx, up1)
+            self._add_git(ctx, up2)
+            sources.add(str(local_dir))
+
+            self._commit_upstream(up1, "payload.txt", "v2\n")
+            checks = {r["id"]: r for r in sources.check_updates()}
+            self.assertTrue(checks["plug-one"]["has_update"])
+            self.assertFalse(checks["plug-two"]["has_update"])
+            self.assertTrue(checks["plug-local"]["local_only"])
+            self.assertEqual((self._landed(ctx, "plug-one") / "payload.txt").read_text(), "v1\n")
+
+            meta = sources.describe_sources()
+            self.assertTrue(meta["plug-one"]["is_git"])
+            self.assertTrue(meta["plug-local"]["local_only"])
+
+            results = {r["id"]: r for r in sources.update_all()}
+            self.assertEqual(results["plug-one"]["status"], "updated")
+            self.assertEqual(results["plug-two"]["status"], "up-to-date")
+            self.assertEqual(results["plug-local"]["status"], "skipped")
+            self.assertEqual((self._landed(ctx, "plug-one") / "payload.txt").read_text(), "v2\n")
+
+
 if __name__ == "__main__":
     unittest.main()

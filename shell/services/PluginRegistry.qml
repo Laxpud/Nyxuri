@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.commons.i18n
 import "../commons/Toml.js" as Toml
 import "PluginManifest.js" as Manifest
 
@@ -57,6 +58,7 @@ Singleton {
 
     // { pluginId: record } — validated records from both roots.
     property var installedPlugins: ({})
+    property var failedPlugins: []
     property int registryRevision: 0
     property bool scanning: false
     property bool ready: false
@@ -72,6 +74,8 @@ Singleton {
     property var settingsAnchors: []
     // Searchable fixed actions (the search index's include set).
     property var actions: []
+    // Plugin-owned TOML translations ({ "<lang>": [ "<raw toml>", ... ] }).
+    property var pluginI18n: ({})
 
     signal pluginsChanged
     signal scanFinished
@@ -116,40 +120,45 @@ Singleton {
             const record = records[i];
             const isThirdParty = record.dir.indexOf(registry.pluginsDir) === 0;
             toggleRows.push({
-                                unitId: record.id,
-                                id: record.domain,
-                                label: record.label,
-                                order: record.order,
-                                dir: record.dir,
-                                isThirdParty: isThirdParty,
-                                kinds: record.kinds,
-                                category: record.category || ""
-                            });
+                unitId: record.id,
+                id: record.domain,
+                label: record.label,
+                order: record.order,
+                dir: record.dir,
+                isThirdParty: isThirdParty,
+                kinds: record.kinds,
+                category: record.category || ""
+            });
             for (let k = 0; k < record.kinds.length; k++) {
                 const kind = record.kinds[k];
                 if (kind === "config")
                     continue;
                 mountRows.push({
-                                   unitId: record.id,
-                                   id: record.domain,
-                                   label: record.label,
-                                   kind: kind,
-                                   order: record.order,
-                                   entryUrl: record.entryUrls[kind]
-                               });
+                    unitId: record.id,
+                    id: record.domain,
+                    label: record.label,
+                    category: record.category || "",
+                    kind: kind,
+                    order: record.order,
+                    entryUrl: record.entryUrls[kind]
+                });
             }
             for (let r = 0; r < record.settingsRoutes.length; r++)
                 routes.push(Object.assign({
-                                              pluginId: record.id
-                                          }, record.settingsRoutes[r]));
+                    pluginId: record.id,
+                    pluginDomain: record.domain,
+                    pluginCategory: record.category || ""
+                }, record.settingsRoutes[r]));
             for (let a = 0; a < record.settingsAnchors.length; a++)
                 anchors.push(Object.assign({
-                                               pluginId: record.id
-                                           }, record.settingsAnchors[a]));
+                    pluginId: record.id,
+                    pluginDomain: record.domain,
+                    pluginCategory: record.category || ""
+                }, record.settingsAnchors[a]));
             for (let s = 0; s < record.actions.length; s++)
                 acts.push(Object.assign({
-                                            pluginId: record.id
-                                        }, record.actions[s]));
+                    pluginId: record.id
+                }, record.actions[s]));
         }
         mountRows.sort((a, b) => (a.order - b.order) || (a.id < b.id ? -1 : 1) || (a.kind < b.kind ? -1 : 1));
         routes.sort((a, b) => (a.order - b.order) || (a.id < b.id ? -1 : 1));
@@ -174,13 +183,37 @@ Singleton {
         var lines = String(text || "").split("\n");
         var firstParty = {};
         var thirdParty = {};
+        var i18nByLang = {};
+        var failed = [];
         var currentSource = null;
         var currentKind = null;
+        var currentI18nLang = null;
         var currentToml = [];
+
+        function recordFailure(id, reason) {
+            failed.push({
+                id: String(id || ""),
+                error: String(reason || "")
+            });
+            registry.pluginLoadFailed(id, reason);
+        }
 
         function flush() {
             if (!currentSource)
                 return;
+            if (currentKind === "i18n") {
+                var rawI18n = currentToml.join("\n").trim();
+                if (currentI18nLang && rawI18n.length > 0) {
+                    if (!i18nByLang[currentI18nLang])
+                        i18nByLang[currentI18nLang] = [];
+                    i18nByLang[currentI18nLang].push(rawI18n);
+                }
+                currentSource = null;
+                currentKind = null;
+                currentI18nLang = null;
+                currentToml = [];
+                return;
+            }
             var dir = currentSource;
             var base = dir.split("/").pop();
             var parsed = null;
@@ -188,7 +221,7 @@ Singleton {
                 parsed = Toml.parse(currentToml.join("\n").trim());
             } catch (e) {
                 console.warn("PluginRegistry: bad toml at " + dir + "/manifest.toml: " + e);
-                registry.pluginLoadFailed(base, String(e));
+                recordFailure(base, String(e));
             }
             if (parsed) {
                 var expectedId = currentKind === "firstparty" ? registry.idPrefix + base : base;
@@ -199,27 +232,37 @@ Singleton {
                     if (currentKind === "firstparty") {
                         firstParty[record.id] = record;
                     } else if (!registry.isReverseDns(record.id)) {
-                        console.warn("PluginRegistry: plugin " + record.id
-                                     + " rejected: third-party ids must be safe leaf names and not reserved");
-                        registry.pluginLoadFailed(record.id, "id is not safe or reserved");
+                        console.warn("PluginRegistry: plugin " + record.id + " rejected: third-party ids must be safe leaf names and not reserved");
+                        recordFailure(record.id, "id is not safe or reserved");
                     } else {
                         thirdParty[record.id] = record;
                     }
                 } else {
-                    registry.pluginLoadFailed(expectedId, "manifest rejected");
+                    recordFailure(expectedId, "manifest rejected");
                 }
             }
             currentSource = null;
             currentKind = null;
+            currentI18nLang = null;
             currentToml = [];
         }
 
         for (var i = 0; i < lines.length; i++) {
             var line = lines[i];
+            var i18nMatch = line.match(/^===i18n::([a-zA-Z0-9_.-]+)::(.+)===$/);
+            if (i18nMatch) {
+                flush();
+                currentKind = "i18n";
+                currentI18nLang = i18nMatch[1];
+                currentSource = i18nMatch[2].replace(/\/$/, "");
+                currentToml = [];
+                continue;
+            }
             var startMatch = line.match(/^===([a-z]+)::(.+)===$/);
             if (startMatch) {
                 flush();
                 currentKind = startMatch[1];
+                currentI18nLang = null;
                 currentSource = startMatch[2].replace(/\/$/, "");
                 currentToml = [];
                 continue;
@@ -241,15 +284,16 @@ Singleton {
         // "shell." / "nyxuri." space belongs to the built-in roots.
         for (var tk in thirdParty) {
             if (firstParty[tk] !== undefined || tk.indexOf("shell.") === 0 || tk.indexOf("nyxuri.") === 0) {
-                console.warn("PluginRegistry: plugin " + tk
-                             + " rejected: id is reserved for first-party plugins");
-                registry.pluginLoadFailed(tk, "id is reserved for first-party plugins");
+                console.warn("PluginRegistry: plugin " + tk + " rejected: id is reserved for first-party plugins");
+                recordFailure(tk, "id is reserved for first-party plugins");
                 continue;
             }
             merged[tk] = thirdParty[tk];
         }
 
+        registry.failedPlugins = failed;
         registry.installedPlugins = merged;
+        registry.pluginI18n = i18nByLang;
         registry.deriveViews(merged);
         registry.registryRevision++;
         registry.scanning = false;
@@ -258,29 +302,71 @@ Singleton {
         registry.scanFinished();
     }
 
+    property string scanError: ""
+    property int _scanAttempts: 0
+    property bool _scanTimedOut: false
+
+    property Timer scanRetry: Timer {
+        interval: 1500
+        repeat: false
+        onTriggered: registry.rescan()
+    }
+
+    property Timer scanHealRetry: Timer {
+        interval: 30000
+        repeat: true
+        running: registry.scanError !== ""
+        onTriggered: registry.rescan()
+    }
+
     property Timer scanTimeout: Timer {
         interval: 10000
         repeat: false
         onTriggered: {
             if (!scanProcess.running)
                 return;
+            registry._scanTimedOut = true;
             scanProcess.running = false;
             registry.scanning = false;
             console.warn("PluginRegistry: manifest scan timed out; retaining previous registry");
+            if (registry._scanAttempts < 3) {
+                registry._scanAttempts += 1;
+                registry.scanRetry.restart();
+            } else {
+                registry.scanError = I18n.tr("Unable to scan plugins");
+            }
         }
     }
 
     property Process scanProcess: Process {
         onExited: function (exitCode) {
             scanTimeout.stop();
-            // An empty registry must never look like a successful scan.
-            if (exitCode !== 0)
-                console.warn("PluginRegistry: manifest scan exited with " + exitCode);
+            registry.scanning = false;
+            if (registry._scanTimedOut) {
+                registry._scanTimedOut = false;
+                return;
+            }
+            if (exitCode !== 0) {
+                const detail = String(scanStderr.text || "").trim();
+                console.warn("PluginRegistry: manifest scan failed with exit " + exitCode + (detail !== "" ? ": " + detail.split("\n").pop() : ""));
+                if (registry._scanAttempts < 3) {
+                    registry._scanAttempts += 1;
+                    registry.scanRetry.restart();
+                } else {
+                    registry.scanError = detail.split("\n").pop() || I18n.tr("Unable to scan plugins");
+                }
+                return;
+            }
+            registry._scanAttempts = 0;
+            registry.scanError = "";
             registry.parseScanOutput(scanStdout.text || "");
         }
         stdout: StdioCollector {
             id: scanStdout
             waitForEnd: true
+        }
+        stderr: StdioCollector {
+            id: scanStderr
         }
     }
 
@@ -297,13 +383,7 @@ Singleton {
     }
 
     function reapOrphanedPluginWatchers() {
-        watcherReaper.command = ["bash", "-c",
-                                 "mkdir -p \"$1\" 2>/dev/null; for p in $(pgrep -f '[i]notifywait -m -r -q -e close_write,create,delete,move' || true); do "
-                                 + "tr '\\0' '\\n' < \"/proc/$p/cmdline\" 2>/dev/null | grep -Fxq \"$1\" || continue; "
-                                 + "parent=$(ps -o ppid= -p \"$p\" 2>/dev/null | tr -d ' '); "
-                                 + "[[ $parent =~ ^[0-9]+$ ]] || continue; "
-                                 + "case \"$(ps -o comm= -p \"$parent\" 2>/dev/null)\" in quickshell|qs) ;; *) kill \"$p\" 2>/dev/null || true ;; esac; "
-                                 + "done; true", "watcher-reaper", registry.pluginsDir];
+        watcherReaper.command = ["bash", "-c", "mkdir -p \"$1\" 2>/dev/null; for p in $(pgrep -f '[i]notifywait -m -r -q -e close_write,create,delete,move' || true); do " + "tr '\\0' '\\n' < \"/proc/$p/cmdline\" 2>/dev/null | grep -Fxq \"$1\" || continue; " + "parent=$(ps -o ppid= -p \"$p\" 2>/dev/null | tr -d ' '); " + "[[ $parent =~ ^[0-9]+$ ]] || continue; " + "case \"$(ps -o comm= -p \"$parent\" 2>/dev/null)\" in quickshell|qs) ;; *) kill \"$p\" 2>/dev/null || true ;; esac; " + "done; true", "watcher-reaper", registry.pluginsDir];
         watcherReaper.running = true;
     }
 
@@ -315,8 +395,7 @@ Singleton {
         property bool watcherStarted: false
         property int watcherRestartAttempts: 0
         property bool watcherUnavailableReported: false
-        command: ["inotifywait", "-m", "-r", "-q", "-e", "close_write,create,delete,move", "--format", "%w%f",
-            registry.pluginsDir]
+        command: ["inotifywait", "-m", "-r", "-q", "-e", "close_write,create,delete,move", "--format", "%w%f", registry.pluginsDir]
         stdout: SplitParser {
             onRead: function (path) {
                 var pluginId = registry.localPluginIdForPath(path);
@@ -371,18 +450,13 @@ Singleton {
     function rescan() {
         if (scanning)
             return;
+        registry._scanTimedOut = false;
         scanning = true;
         // $0 = first-party dir, $1 = third-party dir. Both roots share one
         // shape: <root>/<name>/manifest.toml at depth 2. find never follows
         // symlinks (no -L), so a symlinked plugin directory or manifest
         // simply yields nothing — the engine's 禁软链 rule, scan-layer form.
-        var script = "" + "emit_manifest() { local kind=\"$1\"; local manifest=\"$2\"; "
-                + "  printf '===%s::%s===\\n' \"$kind\" \"${manifest%/manifest.toml}\"; "
-                + "  printf '%s\\n' \"$(<\"$manifest\")\"; " + "  printf '\\n=== EOM ===\\n'; " + "}; "
-                + "scan_root() { local kind=\"$1\"; local dir=\"$2\"; " + "  [[ -d \"$dir\" ]] || return 0; "
-                + "  while IFS= read -r manifest; do emit_manifest \"$kind\" \"$manifest\"; "
-                + "  done < <(find \"$dir\" -mindepth 2 -maxdepth 2 -type f -name manifest.toml | sort); "
-                + "}; " + "scan_root firstparty \"$0\"; " + "scan_root thirdparty \"$1\"";
+        var script = "" + "set -o pipefail; " + "emit_manifest() { local kind=\"$1\"; local manifest=\"$2\"; " + "  printf '===%s::%s===\\n' \"$kind\" \"${manifest%/manifest.toml}\"; " + "  printf '%s\\n' \"$(<\"$manifest\")\"; " + "  printf '\\n=== EOM ===\\n'; " + "}; " + "emit_i18n() { local file=\"$1\"; local base lang pdir; base=\"${file##*/}\"; lang=\"${base%.toml}\"; pdir=\"${file%/i18n/*}\"; " + "  printf '===i18n::%s::%s===\\n' \"$lang\" \"$pdir\"; " + "  printf '%s\\n' \"$(<\"$file\")\"; " + "  printf '\\n=== EOM ===\\n'; " + "}; " + "scan_root() { local kind=\"$1\"; local dir=\"$2\"; local manifests i18ns status; " + "  [[ -d \"$dir\" ]] || return 0; " + "  manifests=$(find \"$dir\" -mindepth 2 -maxdepth 2 -type f -name manifest.toml | sort); status=$?; " + "  [[ $status -eq 0 ]] || return $status; " + "  while IFS= read -r manifest; do if [[ -n \"$manifest\" ]]; then emit_manifest \"$kind\" \"$manifest\"; fi; " + "  done <<< \"$manifests\"; " + "  i18ns=$(find \"$dir\" -mindepth 3 -maxdepth 3 -type f -path '*/i18n/*.toml' | sort); status=$?; " + "  [[ $status -eq 0 ]] || return $status; " + "  while IFS= read -r file; do if [[ -n \"$file\" ]]; then emit_i18n \"$file\"; fi; " + "  done <<< \"$i18ns\"; " + "}; " + "command -v find >/dev/null 2>&1 || { echo 'find is required for the plugin scan' >&2; exit 1; }; " + "scan_root firstparty \"$0\" || exit $?; " + "scan_root thirdparty \"$1\" || exit $?";
         scanProcess.command = ["bash", "-c", script, registry.firstPartyDir, registry.pluginsDir];
         scanProcess.running = true;
         scanTimeout.restart();

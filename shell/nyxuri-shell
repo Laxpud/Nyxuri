@@ -55,12 +55,22 @@ fi
 # path, and stat data. Hashing the executable avoids starting a second Qt
 # process just to print its version on every launch.
 qml_cache_fingerprint() {
-    local qs_bin="$1" qs_content qs_stat tree qs_id
+    local qs_bin="${1:-}" qs_content qs_stat tree plugins_dir plugins_tree qs_id
+    if [ -z "${qs_bin}" ]; then
+        qs_bin="$(command -v qs)" || return 1
+        qs_bin="$(readlink -f -- "${qs_bin}")" || return 1
+    fi
     qs_content="$(sha256sum -- "${qs_bin}")" || return 1
     qs_stat="$(stat -L -c '%s:%i:%Y:%Z' -- "${qs_bin}")" || return 1
     tree="$(cd -- "${SHELL_DIR}" && find . -type f \( -name '*.qml' -o -name '*.js' -o -name qmldir -o -name manifest.toml \) -print0 | LC_ALL=C sort -z | tar --null --no-recursion --files-from=- --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=0644 -cf - | sha256sum)" || return 1
+    plugins_dir="${XDG_DATA_HOME:-$HOME/.local/share}/nyxuri/plugins"
+    plugins_tree="empty"
+    if [ -d "${plugins_dir}" ] && [ -n "$(find "${plugins_dir}" -type f \( -name '*.qml' -o -name '*.js' -o -name qmldir -o -name manifest.toml \) -print -quit)" ]; then
+        plugins_tree="$(cd -- "${plugins_dir}" && find . -type f \( -name '*.qml' -o -name '*.js' -o -name qmldir -o -name manifest.toml \) -print0 | LC_ALL=C sort -z | tar --null --no-recursion --files-from=- --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=0644 -cf - | sha256sum)" || return 1
+        plugins_tree="${plugins_tree%% *}"
+    fi
     qs_id="$(printf '%s\n%s\n%s\n%s' "${SHELL_DIR}" "${qs_bin}" "${qs_stat}" "${qs_content%% *}" | sha256sum)" || return 1
-    printf '%s|%s' "${qs_id%% *}" "${tree%% *}" | sha256sum | cut -c1-16
+    printf '%s|%s|%s' "${qs_id%% *}" "${tree%% *}" "${plugins_tree}" | sha256sum | cut -c1-16
 }
 
 prepare_qml_cache() {
@@ -75,6 +85,44 @@ prepare_qml_cache() {
     rm -f -- "${SHELL_DIR}/.qmlls.ini"
 }
 
+prepare_qt_font_env() {
+    # Match iNiR's Wayland buffer policy: let the compositor report native DPI
+    # and round fractional scales cleanly instead of resampling the buffer.
+    export QT_SCALE_FACTOR=1
+    export QT_SCALE_FACTOR_ROUNDING_POLICY=RoundPreferFloor
+    unset QT_WAYLAND_FORCE_DPI QT_FONT_DPI QT_AUTO_SCREEN_SCALE_FACTOR QT_SCREEN_SCALE_FACTORS 2>/dev/null || true
+
+    # By default, inherit the user's native fontconfig (e.g. rgba=rgb, lcddefault,
+    # hintslight) so text matches native desktop apps on 1x LCD displays.
+    # Opt in via NYXURI_FONT_GRAYSCALE=1 if you use heavy surface transparency
+    # and want grayscale AA (rgba=none) scoped to quickshell only.
+    if [ "${NYXURI_FONT_GRAYSCALE:-0}" = "1" ] && [ -z "${FONTCONFIG_FILE:-}" ] && [ -r /etc/fonts/fonts.conf ]; then
+        local fc_dir fc_file fc_tmp
+        fc_dir="${XDG_RUNTIME_DIR:-/tmp}/nyxuri-shell"
+        fc_file="${fc_dir}/fonts.conf"
+        if mkdir -p -- "${fc_dir}" 2>/dev/null; then
+            fc_tmp="${fc_file}.tmp.$$"
+            cat > "${fc_tmp}" <<'EOF'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+  <match target="font">
+    <test target="pattern" name="prgname"><string>quickshell</string></test>
+    <edit name="rgba" mode="assign"><const>none</const></edit>
+  </match>
+  <match target="font">
+    <test target="pattern" name="prgname"><string>.quickshell-wrapped</string></test>
+    <edit name="rgba" mode="assign"><const>none</const></edit>
+  </match>
+</fontconfig>
+EOF
+            mv -f -- "${fc_tmp}" "${fc_file}"
+            export FONTCONFIG_FILE="${fc_file}"
+        fi
+    fi
+}
+
 # The generated palette has to be written where the shell reads it. The two sides
 # defaulted to different places: scripts/lib/nyxuri-paths.sh resolves to
 # $XDG_STATE_HOME/quickshell/user/generated, while Paths.qml computed
@@ -83,6 +131,10 @@ prepare_qml_cache() {
 # to the same directory here, which is also the only place the deployer would set.
 GENERATED_HOME_DEFAULT="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/user/generated"
 export NYXURI_SHELL_GENERATED_HOME="${NYXURI_SHELL_GENERATED_HOME:-$GENERATED_HOME_DEFAULT}"
+
+if [ "${GALLIUM_DRIVER:-}" = "virpipe" ] && [ -z "${QSG_RENDER_LOOP:-}" ]; then
+    export QSG_RENDER_LOOP=basic
+fi
 
 ACTION=""
 IPC_CALL=""
@@ -214,11 +266,12 @@ if [ -n "$ACTION" ]; then
             exec "$QS_BIN" -p "${SHELL_DIR}" ipc call control-center toggle ""
             ;;
         clipboard)
-            exec "$QS_BIN" -p "${SHELL_DIR}" ipc call spotlight openMode clipboard
+            exec "$QS_BIN" -p "${SHELL_DIR}" ipc call clipboard toggle
             ;;
         lock)
             if ! "$QS_BIN" -p "${SHELL_DIR}" ipc call lock open 2>/dev/null; then
                 prepare_qml_cache
+                prepare_qt_font_env
                 "$QS_BIN" -p "${SHELL_DIR}" --no-duplicate >/dev/null 2>&1 &
                 for _ in $(seq 1 30); do
                     sleep 0.1
@@ -297,4 +350,5 @@ fi
 
 # Default: start Nyxuri Shell via quickshell
 prepare_qml_cache
+prepare_qt_font_env
 exec "$QS_BIN" -p "${SHELL_DIR}" --no-duplicate "$@"

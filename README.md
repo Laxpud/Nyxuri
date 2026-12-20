@@ -76,33 +76,43 @@ Pure Python standard library, no pip. Turning a plugin off cleans up after it, a
 
 </details>
 
+### Nyxuri Shell (WIP)
+
+Still under heavy construction — a few bits from the new Quickshell-based shell:
+
+<table>
+<tr>
+<td width="33%" align="center" valign="top">
+<a href="https://github.com/user-attachments/assets/61177f07-f941-4825-97fb-86bbc0db9ec7"><img src="https://github.com/user-attachments/assets/61177f07-f941-4825-97fb-86bbc0db9ec7" alt="Nyxuri Shell Launcher" width="100%" /></a><br />
+<sub><strong>Launcher</strong> · Unified search</sub>
+</td>
+<td width="33%" align="center" valign="top">
+<a href="https://github.com/user-attachments/assets/fdb55ee6-24a6-4f28-b628-614b424dfd64"><img src="https://github.com/user-attachments/assets/fdb55ee6-24a6-4f28-b628-614b424dfd64" alt="Nyxuri Shell Clipboard" width="100%" /></a><br />
+<sub><strong>Clipboard</strong> · Staggered notes</sub>
+</td>
+<td width="33%" align="center" valign="top">
+<a href="https://github.com/user-attachments/assets/7c7d4a88-a40d-4c6f-a86b-b3e1b6ffc06e"><img src="https://github.com/user-attachments/assets/7c7d4a88-a40d-4c6f-a86b-b3e1b6ffc06e" alt="Nyxuri Shell Media Card" width="100%" /></a><br />
+<sub><strong>Media Card</strong> · MPRIS &amp; Monet</sub>
+</td>
+</tr>
+</table>
+
 ## Installation
 
 > [!WARNING]
 > `main` moves fast right now. If you want something stable, use the latest [Release](https://github.com/ech678/Nyxuri/releases). Nyxuri Shell is far from finished, and both its look and structure will still change a lot, so don't daily-drive it yet.
 
-**From the Git repo (recommended)**
+**From the AUR (Recommended)**
 
 ```bash
-# Shallow clone: grabs only the latest snapshot; drop --depth 1 if you want full git history
-git clone --depth 1 https://github.com/ech678/Nyxuri.git ~/Nyxuri
-cd ~/Nyxuri && ./install.sh
-```
-
-**Standalone online install**
-
-```bash
-curl -fsSL --connect-timeout 10 https://raw.githubusercontent.com/ech678/Nyxuri/main/install.sh | bash
+paru -S nyxuri-git        # the nyxuri tool itself, no desktop apps
+nyxuri                    # open the panel, pick plugins to install
 ```
 
 > [!TIP]
-> Works out of the box with Shelly, paru, and yay. If none are installed, `nyxuri install full` sets up `paru` for you.
-
-**From the AUR**
-
-```bash
-paru -S nyxuri-git
-```
+> Installing enters system-package mode: updates are handled by pacman. Desktop apps are not bundled — enabling a plugin installs only what it needs. Works with Shelly, paru, and yay. Have none? You'll be asked before one (Shelly on CachyOS, paru elsewhere) is installed from the official repos.
+>
+> **Size note:** The first install of `nyxuri-git` clones the full Git history (The size can be huge; subsequent updates are just a few KB, and the installed package is ~2 MiB). I'll look into trimming this down, and a smaller tagged release package is planned for the next Release/Tag.
 
 <details>
 <summary>No AUR helper yet? Build it by hand</summary>
@@ -116,6 +126,17 @@ cd nyxuri-git && makepkg -si
 ```
 
 </details>
+
+**From the Git repo (development)**
+
+```bash
+# Shallow clone: grabs only the latest snapshot; drop --depth 1 if you want full git history
+git clone --depth 1 https://github.com/ech678/Nyxuri.git ~/Nyxuri
+cd ~/Nyxuri && ./install.sh
+
+# Or standalone online install
+curl -fsSL --connect-timeout 10 https://raw.githubusercontent.com/ech678/Nyxuri/main/install.sh | bash
+```
 
 ## Usage
 
@@ -180,6 +201,11 @@ And everyone who has contributed:
 - [sanweiya/fcitx5-mellow-themes](https://github.com/sanweiya/fcitx5-mellow-themes): NyxMellow's rounded corners
 - [StarWhiteIsBusy/Round-Simple-Fcitx5-Skin](https://github.com/StarWhiteIsBusy/Round-Simple-Fcitx5-Skin): NyxMellow reference
 - [doctorlogix](https://github.com/doctorlogix): website design inspiration
+- Nyxuri Shell upstreams: [Clavis](https://github.com/StatIndet/quickshell), [end4-pC](https://github.com/pctrade/end4-pC), [Caelestia](https://github.com/caelestia-dots/shell), [iNiR](https://github.com/snowarch/inir), [Omarchy](https://github.com/basecamp/omarchy), [Noctalia](https://github.com/noctalia-dev/noctalia), [dux-shell](https://github.com/duxlabs-dev/dux-shell), [QmlMaterial](https://github.com/hypengw/QmlMaterial), and [Zen Browser](https://github.com/zen-browser/desktop) (see [shell/LICENSE](shell/LICENSE))
+
+## License
+
+Nyxuri is licensed under [GPL-3.0-only](LICENSE). Third-party attributions and license texts for Nyxuri Shell live in [shell/LICENSE](shell/LICENSE). The bundled wallpaper `plugins/wallpapers/lawson_fuji.webp` is sourced from Wallhaven and is outside the code license.
 
 <details>
 <summary>The little secret behind the name</summary>

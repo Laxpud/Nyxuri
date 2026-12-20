@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import qs.services
 import qs.commons
+import qs.ui
 import qs.commons.i18n
 
 Rectangle {
@@ -9,31 +10,22 @@ Rectangle {
 
     property real availableHeight: height
     readonly property string temp: fmtTemp(WeatherService.currentTemperatureC, "--")
-    readonly property string cond: WeatherService.loading ? I18n.tr("Loading…") : (
-                                                                WeatherService.currentWeatherText || I18n.tr(
-                                                                    "Unknown"))
+    readonly property string cond: WeatherService.loading ? I18n.tr("Loading…") : (WeatherService.currentWeatherText || I18n.tr("Unknown"))
     readonly property string loc: WeatherService.locationName || I18n.tr("Location")
     readonly property string iconName: WeatherService.currentIconName || "cloud"
-    readonly property string feelsLike: I18n.tr("Feels like: %1").arg(fmtTemp(WeatherService.currentFeelsLikeC,
-                                                                              "--"))
-    readonly property string humidity: I18n.tr("Humidity: %1").arg(fmtPercent(
-                                                                       WeatherService.currentRelativeHumidity))
+    readonly property string feelsLike: I18n.tr("Feels like: %1").arg(fmtTemp(WeatherService.currentFeelsLikeC, "--"))
+    readonly property string humidity: I18n.tr("Humidity: %1").arg(fmtPercent(WeatherService.currentRelativeHumidity))
     readonly property bool loadingState: WeatherService.loading || !WeatherService.hasValidData
     readonly property bool veryCompact: root.availableHeight < Metrics.lockVeryCompactBreakpoint
     readonly property bool showTitle: root.availableHeight >= Metrics.lockCompactBreakpoint
     readonly property bool allowForecast: root.availableHeight >= Metrics.lockForecastBreakpoint
     readonly property bool showSkeletonForecast: root.loadingState && root.allowForecast
-    readonly property bool showForecast: WeatherService.hasValidData && root.allowForecast
-                                         && WeatherService.hourlyForecast.count() > 0
-    readonly property int forecastCount: root.availableHeight < Metrics.lockFetchExpandedBreakpoint ? 3 :
-                                                                                                      root.width
-                                                                                                      < 360 ? 4 :
-                                                                                                              5
+    readonly property bool showForecast: WeatherService.hasValidData && root.allowForecast && WeatherService.hourlyForecast.count() > 0
+    readonly property int forecastCount: root.availableHeight < Metrics.lockFetchExpandedBreakpoint ? 3 : root.width < 360 ? 4 : 5
     readonly property int forecastSpacing: root.width < 400 ? Metrics.spacingM : Metrics.spacingXL
     readonly property int forecastFontSize: root.width < 400 ? 18 : 20
     readonly property int forecastIconSize: root.width < 400 ? 50 : 56
-    readonly property int contentMargin: root.veryCompact ? Metrics.lockOuterPadding :
-                                                            Metrics.lockOuterPadding * 2
+    readonly property int contentMargin: root.veryCompact ? Metrics.lockOuterPadding : Metrics.lockOuterPadding * 2
     property real skeletonPulse: 0
 
     function validNumber(value) {
@@ -77,8 +69,7 @@ Rectangle {
         const model = WeatherService.hourlyForecast;
         if (!model)
             return [];
-        const count = Math.min(root.forecastCount, typeof model.count === "function" ? model.count() : Number(
-                                   model.length || 0));
+        const count = Math.min(root.forecastCount, typeof model.count === "function" ? model.count() : Number(model.length || 0));
         const items = [];
         for (let i = 0; i < count; i += 1)
             items.push(typeof model.get === "function" ? model.get(i) : model[i]);
@@ -86,14 +77,14 @@ Rectangle {
     }
 
     Layout.fillWidth: true
-    implicitHeight: Math.max(contentLayout.implicitHeight + contentLayout.anchors.topMargin
-                             + contentLayout.anchors.bottomMargin, skeletonLayout.implicitHeight
-                             + skeletonLayout.anchors.topMargin + skeletonLayout.anchors.bottomMargin)
+    implicitHeight: Math.max(contentLayout.implicitHeight + contentLayout.anchors.topMargin + contentLayout.anchors.bottomMargin, skeletonLayout.implicitHeight + skeletonLayout.anchors.topMargin + skeletonLayout.anchors.bottomMargin)
     color: Appearance.colors.colLayer2
     radius: Metrics.lockCardRadius
     clip: true
+    property string weatherLeaseId: ""
     Component.onCompleted: {
-        WeatherService.acquire("lock-weather-card");
+        weatherLeaseId = WeatherService.allocateLeaseId("lock-weather-card");
+        WeatherService.acquire(weatherLeaseId);
         if (!WeatherService.hasValidData)
             WeatherService.refresh();
     }
@@ -113,6 +104,8 @@ Rectangle {
         Text {
             visible: root.showTitle
             text: I18n.tr("Weather")
+            renderType: Fonts.renderType
+            font.hintingPreference: Fonts.hintingPreference
             color: Appearance.colors.colPrimary
             font.family: Fonts.ui
             font.pixelSize: NexusStyle.font.displaySmall
@@ -127,6 +120,8 @@ Rectangle {
 
             Text {
                 text: root.iconName
+                renderType: Fonts.renderType === Text.CurveRendering ? Text.CurveRendering : Text.NativeRendering
+                font.hintingPreference: Font.PreferNoHinting
                 color: Appearance.colors.colSecondary
                 font.family: Fonts.materialSymbolsOutlined
                 font.pixelSize: root.width < 320 ? 72 : 92
@@ -141,6 +136,8 @@ Rectangle {
                 Text {
                     Layout.fillWidth: true
                     text: root.width <= 320 ? root.temp + "  " + root.cond : root.cond
+                    renderType: Fonts.renderType
+                    font.hintingPreference: Fonts.hintingPreference
                     color: Appearance.colors.colSecondary
                     font.family: Fonts.ui
                     font.pixelSize: NexusStyle.font.headlineSmall
@@ -151,6 +148,8 @@ Rectangle {
                 Text {
                     Layout.fillWidth: true
                     text: root.humidity
+                    renderType: Fonts.renderType
+                    font.hintingPreference: Fonts.hintingPreference
                     color: Appearance.colors.colOnSurfaceVariant
                     font.family: Fonts.ui
                     font.pixelSize: NexusStyle.font.bodyLarge
@@ -167,6 +166,8 @@ Rectangle {
                 Text {
                     Layout.fillWidth: true
                     text: root.temp
+                    renderType: Fonts.renderType
+                    font.hintingPreference: Fonts.hintingPreference
                     color: Appearance.colors.colPrimary
                     font.family: Fonts.ui
                     font.pixelSize: NexusStyle.font.displaySmall
@@ -179,6 +180,8 @@ Rectangle {
                     Layout.fillWidth: true
                     text: root.feelsLike
                     visible: !root.veryCompact
+                    renderType: Fonts.renderType
+                    font.hintingPreference: Fonts.hintingPreference
                     color: Appearance.colors.colOutline
                     font.family: Fonts.ui
                     font.pixelSize: NexusStyle.font.bodyLarge
@@ -206,6 +209,8 @@ Rectangle {
                     Text {
                         Layout.fillWidth: true
                         text: root.hourLabel(parent.modelData.time)
+                        renderType: Fonts.renderType
+                        font.hintingPreference: Fonts.hintingPreference
                         color: Appearance.colors.colOutline
                         font.family: Fonts.ui
                         font.pixelSize: root.forecastFontSize
@@ -217,6 +222,8 @@ Rectangle {
                         Layout.alignment: Qt.AlignHCenter
                         Layout.preferredHeight: root.forecastIconSize + 8
                         text: parent.modelData.iconName || "cloud_alert"
+                        renderType: Fonts.renderType === Text.CurveRendering ? Text.CurveRendering : Text.NativeRendering
+                        font.hintingPreference: Font.PreferNoHinting
                         color: Appearance.colors.colOnSurface
                         font.family: Fonts.materialSymbolsOutlined
                         font.pixelSize: root.forecastIconSize
@@ -227,6 +234,8 @@ Rectangle {
                     Text {
                         Layout.alignment: Qt.AlignHCenter
                         text: root.fmtTemp(parent.modelData.temperatureC, "--")
+                        renderType: Fonts.renderType
+                        font.hintingPreference: Fonts.hintingPreference
                         color: Appearance.colors.colSecondary
                         font.family: Fonts.ui
                         font.pixelSize: root.forecastFontSize
@@ -236,18 +245,14 @@ Rectangle {
         }
 
         Behavior on opacity {
-            NumberAnimation {
-                duration: Appearance.animation.expressiveEffects.duration
-                easing.type: Appearance.animation.expressiveEffects.type
-                easing.bezierCurve: Appearance.animation.expressiveEffects.bezierCurve
+            M3EffectsAnim {
+                speed: M3Motion.fast
             }
         }
 
         Behavior on scale {
-            NumberAnimation {
-                duration: Appearance.animation.expressiveDefaultSpatial.duration
-                easing.type: Appearance.animation.expressiveDefaultSpatial.type
-                easing.bezierCurve: Appearance.animation.expressiveDefaultSpatial.bezierCurve
+            M3SpatialAnim {
+                speed: M3Motion.normal
             }
         }
     }
@@ -268,8 +273,7 @@ Rectangle {
             anchors.leftMargin: root.contentMargin
             anchors.rightMargin: root.contentMargin
             anchors.topMargin: root.showTitle ? Metrics.lockOuterPadding * 2 : Metrics.lockOuterPadding
-            anchors.bottomMargin: root.showSkeletonForecast ? Metrics.lockOuterPadding * 2 :
-                                                              Metrics.lockOuterPadding
+            anchors.bottomMargin: root.showSkeletonForecast ? Metrics.lockOuterPadding * 2 : Metrics.lockOuterPadding
             spacing: 7
 
             SkeletonBlock {
@@ -370,18 +374,14 @@ Rectangle {
         }
 
         Behavior on opacity {
-            NumberAnimation {
-                duration: Appearance.animation.expressiveEffects.duration
-                easing.type: Appearance.animation.expressiveEffects.type
-                easing.bezierCurve: Appearance.animation.expressiveEffects.bezierCurve
+            M3EffectsAnim {
+                speed: M3Motion.fast
             }
         }
 
         Behavior on scale {
-            NumberAnimation {
-                duration: Appearance.animation.expressiveDefaultSpatial.duration
-                easing.type: Appearance.animation.expressiveDefaultSpatial.type
-                easing.bezierCurve: Appearance.animation.expressiveDefaultSpatial.bezierCurve
+            M3SpatialAnim {
+                speed: M3Motion.normal
             }
         }
     }
@@ -393,18 +393,14 @@ Rectangle {
         running: root.loadingState
         loops: Animation.Infinite
 
-        NumberAnimation {
+        M3EffectsAnim {
+            speed: M3Motion.fast
             to: 1
-            duration: Appearance.animation.standard.duration
-            easing.type: Appearance.animation.standard.type
-            easing.bezierCurve: Appearance.animation.standard.bezierCurve
         }
 
-        NumberAnimation {
+        M3EffectsAnim {
+            speed: M3Motion.fast
             to: 0
-            duration: Appearance.animation.standard.duration
-            easing.type: Appearance.animation.standard.type
-            easing.bezierCurve: Appearance.animation.standard.bezierCurve
         }
     }
 
@@ -418,6 +414,7 @@ Rectangle {
 
     Component.onDestruction: {
         weatherRefreshTimer.stop();
-        WeatherService.release("lock-weather-card");
+        if (weatherLeaseId !== "")
+            WeatherService.release(weatherLeaseId);
     }
 }

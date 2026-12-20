@@ -76,33 +76,43 @@ NyxMellow 输入法皮肤、Fastfetch、Kitty、Starship、Greeter、Zed、壁�
 
 </details>
 
+### Nyxuri Shell（开发中）
+
+还在全力赶工中——先把新 Quickshell 桌面里已经做出来的几个小组件摆出来看看：
+
+<table>
+<tr>
+<td width="33%" align="center" valign="top">
+<a href="https://github.com/user-attachments/assets/61177f07-f941-4825-97fb-86bbc0db9ec7"><img src="https://github.com/user-attachments/assets/61177f07-f941-4825-97fb-86bbc0db9ec7" alt="Nyxuri Shell 启动器" width="100%" /></a><br />
+<sub><strong>启动器</strong> · 统一搜索</sub>
+</td>
+<td width="33%" align="center" valign="top">
+<a href="https://github.com/user-attachments/assets/fdb55ee6-24a6-4f28-b628-614b424dfd64"><img src="https://github.com/user-attachments/assets/fdb55ee6-24a6-4f28-b628-614b424dfd64" alt="Nyxuri Shell 剪贴板" width="100%" /></a><br />
+<sub><strong>剪贴板</strong> · 瀑布流便签</sub>
+</td>
+<td width="33%" align="center" valign="top">
+<a href="https://github.com/user-attachments/assets/7c7d4a88-a40d-4c6f-a86b-b3e1b6ffc06e"><img src="https://github.com/user-attachments/assets/7c7d4a88-a40d-4c6f-a86b-b3e1b6ffc06e" alt="Nyxuri Shell 媒体卡片" width="100%" /></a><br />
+<sub><strong>媒体卡片</strong> · MPRIS 与 Monet</sub>
+</td>
+</tr>
+</table>
+
 ## 安装
 
 > [!WARNING]
 > `main` 分支正在激进开发。想要稳定的话，建议用最新的 [Release](https://github.com/ech678/Nyxuri/releases)。Nyxuri Shell 也远没完工，外观和架构都还会大改，暂不推荐日用。
 
-**从 Git 仓库安装（推荐）**
+**从 AUR 安装（推荐）**
 
 ```bash
-# 浅克隆：只拉最新快照；要完整历史去掉 --depth 1
-git clone --depth 1 https://github.com/ech678/Nyxuri.git ~/Nyxuri
-cd ~/Nyxuri && ./install.sh
-```
-
-**独立在线安装**
-
-```bash
-curl -fsSL --connect-timeout 10 https://raw.githubusercontent.com/ech678/Nyxuri/main/install.sh | bash
+paru -S nyxuri-git        # nyxuri 本体，不含桌面软件
+nyxuri                    # 打开面板，挑插件装桌面
 ```
 
 > [!TIP]
-> 自动支持 Shelly、paru、yay；都没装的话，`nyxuri install full` 会帮你装好 `paru`。
-
-**从 AUR 安装**
-
-```bash
-paru -S nyxuri-git
-```
+> 安装即进入系统包模式：更新交给 pacman。桌面软件不捆绑——启用哪个插件才装它需要的软件。自动支持 Shelly、paru、yay；都没有时，装 AUR 包前会先问你，并从官方仓库代装一个（CachyOS 优先 Shelly）。
+>
+> **体积提示**：`nyxuri-git` 目前首次安装会拉取完整 Git 历史（可能非常大。后续更新只有几 KB，包本体约 2 MiB）。后续会继续想办法优化体积，并在下次发布正式 Release / Tag 时提供更轻量的版本。
 
 <details>
 <summary>还没有 AUR 助手？手动构建</summary>
@@ -116,6 +126,17 @@ cd nyxuri-git && makepkg -si
 ```
 
 </details>
+
+**从 Git 仓库安装（开发）**
+
+```bash
+# 浅克隆：只拉最新快照；要完整历史去掉 --depth 1
+git clone --depth 1 https://github.com/ech678/Nyxuri.git ~/Nyxuri
+cd ~/Nyxuri && ./install.sh
+
+# 或独立在线安装
+curl -fsSL --connect-timeout 10 https://raw.githubusercontent.com/ech678/Nyxuri/main/install.sh | bash
+```
 
 ## 上手
 
@@ -180,6 +201,11 @@ nyxhelp                        # 速查菜单（nyxhelp keys 看快捷键）
 - [sanweiya/fcitx5-mellow-themes](https://github.com/sanweiya/fcitx5-mellow-themes)：NyxMellow 的圆角形状
 - [StarWhiteIsBusy/Round-Simple-Fcitx5-Skin](https://github.com/StarWhiteIsBusy/Round-Simple-Fcitx5-Skin)：NyxMellow 参考
 - [doctorlogix](https://github.com/doctorlogix)：官网设计借鉴
+- Nyxuri Shell 上游参考与复用：[Clavis](https://github.com/StatIndet/quickshell)、[end4-pC](https://github.com/pctrade/end4-pC)、[Caelestia](https://github.com/caelestia-dots/shell)、[iNiR](https://github.com/snowarch/inir)、[Omarchy](https://github.com/basecamp/omarchy)、[Noctalia](https://github.com/noctalia-dev/noctalia)、[dux-shell](https://github.com/duxlabs-dev/dux-shell)、[QmlMaterial](https://github.com/hypengw/QmlMaterial)、[Zen Browser](https://github.com/zen-browser/desktop)（详见 [shell/LICENSE](shell/LICENSE)）
+
+## 许可证
+
+本项目使用 [GPL-3.0-only](LICENSE)。Nyxuri Shell 的第三方归属与协议原文统一放在 [shell/LICENSE](shell/LICENSE)。随仓壁纸 `plugins/wallpapers/lawson_fuji.webp` 来自 Wallhaven，不包含在代码许可证范围内。
 
 <details>
 <summary>名字的小秘密</summary>

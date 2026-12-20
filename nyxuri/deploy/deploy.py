@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from nyxuri.system.env import Colors, THEME_ENGINE, get_env, log_msg, timed_run
+from nyxuri.system.env import Colors, get_env, log_msg, timed_run
 from nyxuri.system.i18n import msg
 from nyxuri.system import ask
 from nyxuri.system.ask import banner as show_logo
@@ -26,9 +26,12 @@ from nyxuri.deploy.atomic import (
 )
 from nyxuri.deploy.manifest import (
     ModuleManifest,
+    REPO_META_NAMES,
     discover_deployable_apps,
+    is_single_file_target,
     load_manifest,
     living_path,
+    payload_matches,
 )
 from nyxuri.deploy.forms import (
     FormSrcResult,
@@ -79,10 +82,9 @@ def config_item_dest(item: str) -> Path:
 def config_item_src(item: str) -> Path:
     """Blueprint payload path for a plugin: the target file itself for
     single-file plugins, else the plugin directory."""
-    from nyxuri.system.env import get_env
     src = _item_src(item)
     m = load_manifest(src)
-    if not m.target or m.merge:
+    if m.merge or not is_single_file_target(m, src):
         return src
     return src / m.target.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
 
@@ -121,12 +123,13 @@ def _phase_atomic_deployment(
         if manifest.is_hook_only or manifest.is_runtime or manifest.merge or not manifest.is_deployable:
             continue
 
-        if manifest.target:
+        item_src = _item_src(item)
+        if is_single_file_target(manifest, item_src):
             # Single-file plugin (§4 target exception): one file inside the
             # plugin dir lands at ~/.config/<target>. Form axes are
             # directory affordances and do not apply.
             payload_rel = manifest.target.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
-            src = _item_src(item) / payload_rel
+            src = item_src / payload_rel
             try:
                 dest = living_path(manifest, config_dir)
             except ValueError as exc:
@@ -143,7 +146,13 @@ def _phase_atomic_deployment(
             # atomic call below bound (a stale loop iteration must never leak).
             result = FormSrcResult(src=src, reset_form=None)
         else:
-            dest = living_path(manifest, config_dir)
+            try:
+                dest = living_path(manifest, config_dir)
+            except ValueError as exc:
+                failed_items.append(item)
+                print(msg("log_deploy_config_failed", item), file=sys.stderr)
+                log_msg("ERROR", f"Refused unsafe target for plugin '{item}': {exc}")
+                continue
 
             # Resolve which source tree to deploy: default config, an official
             # form, or a user form — based on the plugin's state record.
@@ -192,23 +201,14 @@ def _phase_atomic_deployment(
             base_src=result.base_src,
             base_include=result.base_include,
             base_exclude=result.base_exclude,
+            payload_whitelist=manifest.payload or None,
             **carry_kwargs,
         ):
             failed_items.append(item)
             print(msg("log_deploy_config_failed", item), file=sys.stderr)
             continue
 
-        # Executable permissions — manifest chmod globs, relative to app dir
-        for pattern in manifest.chmod:
-            if not pattern or os.path.isabs(pattern) or ".." in pattern.replace("\\", "/").split("/"):
-                continue
-            for p in dest.glob(pattern):
-                if (not p.is_symlink() and not has_link_parent(p) and p.is_file()
-                        and p.relative_to(dest).as_posix() not in (carry_kwargs.get("carried_out") or {})):
-                    try:
-                        p.chmod(0o755)
-                    except OSError:
-                        pass
+        _apply_manifest_chmod(dest, manifest, carried_out=carry_kwargs.get("carried_out"))
 
         replay_failures = replay_active_forms(item, manifest)
         if replay_failures:
@@ -236,6 +236,26 @@ def _phase_atomic_deployment(
     return failed_items
 
 
+def _apply_manifest_chmod(
+    dest: Path,
+    manifest: ModuleManifest,
+    *,
+    carried_out: Optional[Dict[str, str]] = None,
+) -> None:
+    """Apply executable permissions for manifest chmod globs relative to dest."""
+    excluded = carried_out or {}
+    for pattern in manifest.chmod:
+        if not pattern or os.path.isabs(pattern) or ".." in pattern.replace("\\", "/").split("/"):
+            continue
+        for p in dest.glob(pattern):
+            if (not p.is_symlink() and not has_link_parent(p) and p.is_file()
+                    and p.relative_to(dest).as_posix() not in excluded):
+                try:
+                    p.chmod(0o755)
+                except OSError:
+                    pass
+
+
 def merge_deploy_plugin(item: str, manifest: ModuleManifest, *, baseline: Optional[Dict[str, str]] = None,
                         force: bool = False) -> Optional[Dict[str, str]]:
     """Refresh only recorded merge leaves; an existing unrecorded name is foreign."""
@@ -248,10 +268,12 @@ def merge_deploy_plugin(item: str, manifest: ModuleManifest, *, baseline: Option
             raise OSError(f"symlinked living area: {dest}")
         for path in sorted(src.rglob("*")):
             rel = path.relative_to(src)
-            if path.is_dir() or path.name == "manifest.toml" or {"hooks", "__forms__", "__pycache__"}.intersection(rel.parts):
+            if path.is_dir() or any(part in REPO_META_NAMES for part in rel.parts):
+                continue
+            name = rel.as_posix()
+            if manifest.payload and not payload_matches(name, manifest.payload):
                 continue
             target = dest / rel
-            name = rel.as_posix()
             if has_link_parent(target):
                 continue
             if target.exists() or target.is_symlink():

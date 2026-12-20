@@ -14,11 +14,14 @@ Singleton {
     readonly property string configDir: Paths.configHome
     readonly property string filePath: ConfigService.filePath
     readonly property bool storeReady: ConfigService.storeReady
+    property string launcherStyle: "spotlight"
     property string spotlightSearchEngine: "google"
     readonly property var searchEngines: SpotlightSearch.engines
     property string spotlightAppOrder: "name"
     property string spotlightAppStyle: "list"
-    property string spotlightClipboardStyle: "default"
+    property string spotlightClipboardStyle: "notes"
+    property string clipboardAutoPasteMode: "auto"
+    property string clipboardOrderOnUse: "keep"
     property bool dndEnabled: SessionState.dndEnabled
     property bool darkMode: PersonalizationConfig.themeMode === "dark"
 
@@ -53,6 +56,10 @@ Singleton {
     signal systemThemeModeObserved(string mode)
     property string language: root.systemLanguage
     property string weatherTemperatureUnit: "celsius"
+    property string weatherLocationMode: "auto"
+    property real weatherManualLatitude: 0.0
+    property real weatherManualLongitude: 0.0
+    property string weatherManualLocationName: ""
     property string systemTemperatureUnit: "celsius"
     property string systemMonitorGpuId: "auto"
     property string systemMonitorDiskDevice: ""
@@ -81,6 +88,7 @@ Singleton {
     property bool requestedDarkMode: false
     property bool startupAligned: false
     property string systemThemeLastError: ""
+    property bool _systemThemeWriterStarted: false
     property var drawerGridLayout: SessionState.drawerGridLayout
     property var systemCards: SessionState.systemCards
     readonly property string defaultRecordingVideoDirectory: root.standardDirectory(StandardPaths.MoviesLocation, "Videos") + "/Recordings"
@@ -100,6 +108,14 @@ Singleton {
     readonly property string systemLanguage: {
         const l = (Quickshell.env("LANG") || Quickshell.env("LC_ALL") || "en").toLowerCase();
         return l.startsWith("zh") ? "zh_CN" : "en_US";
+    }
+
+    function setLauncherStyle(value) {
+        const normalized = root.allowedValue(value, ["spotlight", "edge"], "spotlight");
+        if (root.launcherStyle === normalized)
+            return;
+        root.launcherStyle = normalized;
+        root.save();
     }
 
     function setSpotlightSearchEngine(value) {
@@ -129,10 +145,26 @@ Singleton {
     }
 
     function setSpotlightClipboardStyle(value) {
-        const normalized = root.allowedValue(value, ["default", "details"], "default");
+        const normalized = root.allowedValue(value, ["notes", "details", "default"], "notes");
         if (root.spotlightClipboardStyle === normalized)
             return;
         root.spotlightClipboardStyle = normalized;
+        root.save();
+    }
+
+    function setClipboardAutoPasteMode(value) {
+        const normalized = root.allowedValue(value, ["auto", "ctrl_v", "ctrl_shift_v", "shift_insert"], "auto");
+        if (root.clipboardAutoPasteMode === normalized)
+            return;
+        root.clipboardAutoPasteMode = normalized;
+        root.save();
+    }
+
+    function setClipboardOrderOnUse(value) {
+        const normalized = root.allowedValue(value, ["keep", "promote"], "keep");
+        if (root.clipboardOrderOnUse === normalized)
+            return;
+        root.clipboardOrderOnUse = normalized;
         root.save();
     }
 
@@ -166,6 +198,40 @@ Singleton {
 
         root.weatherTemperatureUnit = normalized;
         root.save();
+    }
+
+    function normalizedWeatherLocationMode(value) {
+        return String(value || "").toLowerCase() === "manual" ? "manual" : "auto";
+    }
+
+    function setWeatherManualLocation(lat, lon, name) {
+        const latNum = Number(lat);
+        const lonNum = Number(lon);
+        if (!isFinite(latNum) || !isFinite(lonNum) || latNum < -90 || latNum > 90 || lonNum < -180 || lonNum > 180)
+            return false;
+
+        const cleanName = String(name || "").trim() || (latNum.toFixed(4) + ", " + lonNum.toFixed(4));
+        if (root.weatherLocationMode === "manual" && Math.abs(root.weatherManualLatitude - latNum) < 1e-6 && Math.abs(root.weatherManualLongitude - lonNum) < 1e-6 && root.weatherManualLocationName === cleanName)
+            return true;
+
+        root.weatherLocationMode = "manual";
+        root.weatherManualLatitude = latNum;
+        root.weatherManualLongitude = lonNum;
+        root.weatherManualLocationName = cleanName;
+        root.save();
+        return true;
+    }
+
+    function clearWeatherManualLocation() {
+        if (root.weatherLocationMode === "auto" && root.weatherManualLatitude === 0.0 && root.weatherManualLongitude === 0.0 && root.weatherManualLocationName === "")
+            return true;
+
+        root.weatherLocationMode = "auto";
+        root.weatherManualLatitude = 0.0;
+        root.weatherManualLongitude = 0.0;
+        root.weatherManualLocationName = "";
+        root.save();
+        return true;
     }
 
     function setSystemTemperatureUnit(value) {
@@ -400,8 +466,10 @@ Singleton {
         }
         root.systemThemeWriteQueued = false;
         root.systemThemeLastError = "";
+        root._systemThemeWriterStarted = false;
         systemThemeWriter.command = [Paths.binHome + "/nyxuri", "theme", root.requestedDarkMode ? "dark" : "light"];
         systemThemeWriter.running = true;
+        systemThemeWriterSpawnWatch.restart();
     }
 
     // Publish both documents before scheduling their single durable write in SessionState.
@@ -476,11 +544,18 @@ Singleton {
         return {
             language: root.language,
             weatherTemperatureUnit: root.weatherTemperatureUnit,
+            weatherLocationMode: root.weatherLocationMode,
+            weatherManualLatitude: root.weatherManualLatitude,
+            weatherManualLongitude: root.weatherManualLongitude,
+            weatherManualLocationName: root.weatherManualLocationName,
             systemTemperatureUnit: root.systemTemperatureUnit,
+            launcherStyle: root.launcherStyle,
             spotlightSearchEngine: root.spotlightSearchEngine,
             spotlightAppStyle: root.spotlightAppStyle,
             spotlightAppOrder: root.spotlightAppOrder,
             spotlightClipboardStyle: root.spotlightClipboardStyle,
+            clipboardAutoPasteMode: root.clipboardAutoPasteMode,
+            clipboardOrderOnUse: root.clipboardOrderOnUse,
             systemMonitorGpuId: root.systemMonitorGpuId,
             systemMonitorDiskDevice: root.systemMonitorDiskDevice,
             systemMonitorNetworkInterface: root.systemMonitorNetworkInterface,
@@ -532,8 +607,25 @@ Singleton {
 
         root.language = root.normalizedLanguage(parsed.language || root.systemLanguage);
         root.weatherTemperatureUnit = root.normalizedTemperatureUnit(parsed.weatherTemperatureUnit);
+        const parsedMode = root.normalizedWeatherLocationMode(parsed.weatherLocationMode);
+        const parsedLat = Number(parsed.weatherManualLatitude);
+        const parsedLon = Number(parsed.weatherManualLongitude);
+        if (parsedMode === "manual" && isFinite(parsedLat) && isFinite(parsedLon) && parsedLat >= -90 && parsedLat <= 90 && parsedLon >= -180 && parsedLon <= 180) {
+            root.weatherLocationMode = "manual";
+            root.weatherManualLatitude = parsedLat;
+            root.weatherManualLongitude = parsedLon;
+            root.weatherManualLocationName = String(parsed.weatherManualLocationName || "").trim();
+        } else {
+            root.weatherLocationMode = "auto";
+            root.weatherManualLatitude = 0.0;
+            root.weatherManualLongitude = 0.0;
+            root.weatherManualLocationName = "";
+        }
         root.systemTemperatureUnit = root.normalizedTemperatureUnit(parsed.systemTemperatureUnit);
-        root.spotlightClipboardStyle = root.allowedValue(parsed.spotlightClipboardStyle, ["default", "details"], "default");
+        root.spotlightClipboardStyle = root.allowedValue(parsed.spotlightClipboardStyle, ["notes", "details", "default"], "notes");
+        root.clipboardAutoPasteMode = root.allowedValue(parsed.clipboardAutoPasteMode, ["auto", "ctrl_v", "ctrl_shift_v", "shift_insert"], "auto");
+        root.clipboardOrderOnUse = root.allowedValue(parsed.clipboardOrderOnUse, ["keep", "promote"], "keep");
+        root.launcherStyle = root.allowedValue(parsed.launcherStyle, ["spotlight", "edge"], "spotlight");
         root.spotlightSearchEngine = SpotlightSearch.normalizedEngine(parsed.spotlightSearchEngine);
         root.spotlightAppOrder = AppOrder.normalizedOrder(parsed.spotlightAppOrder);
         root.spotlightAppStyle = root.allowedValue(parsed.spotlightAppStyle, ["list", "grid"], "list");
@@ -597,6 +689,7 @@ Singleton {
 
     Component.onCompleted: {
         root.baselineExport = root.exportPreferences();
+        root.startSystemThemePolling();
         if (ConfigService.storeReady)
             root.loadFromConfigStore();
     }
@@ -626,8 +719,11 @@ Singleton {
                         }
                     }
                 }
-                if (prefersDark !== root.requestedDarkMode && (systemThemeWriter.running || root.systemThemeLastError !== ""))
-                    return;
+                if (prefersDark !== root.requestedDarkMode) {
+                    if (systemThemeWriter.running)
+                        return;
+                    root.systemThemeLastError = "";
+                }
                 root.darkMode = prefersDark;
                 root.systemThemeModeObserved(prefersDark ? "dark" : "light");
             }
@@ -648,7 +744,9 @@ Singleton {
                 "NYXURI_THEME_SOURCE": "shell"
             })
 
+        onStarted: root._systemThemeWriterStarted = true
         onExited: exitCode => {
+            systemThemeWriterSpawnWatch.stop();
             if (exitCode !== 0) {
                 root.systemThemeLastError = systemThemeWriteError.text.trim() || I18n.tr("Unable to sync the system color scheme");
                 console.warn("UiPreferences failed to set system color scheme:", root.systemThemeLastError);
@@ -662,6 +760,22 @@ Singleton {
 
         stderr: StdioCollector {
             id: systemThemeWriteError
+        }
+    }
+
+    Timer {
+        id: systemThemeWriterSpawnWatch
+
+        interval: 1500
+        repeat: false
+        onTriggered: {
+            if (root._systemThemeWriterStarted)
+                return;
+            systemThemeWriter.running = false;
+            root.systemThemeWriteQueued = false;
+            root.systemThemeLastError = I18n.tr("Unable to sync the system color scheme");
+            console.warn("UiPreferences system color scheme writer could not start");
+            themeDebounce.restart();
         }
     }
 

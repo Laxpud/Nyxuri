@@ -1,88 +1,87 @@
 pragma ComponentBehavior: Bound
+import qs.commons
 import qs.services
-import Qt5Compat.GraphicalEffects
+import qs.ui
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Layouts
+import Qt5Compat.GraphicalEffects
 import Quickshell
 import Quickshell.Services.Mpris
 import Quickshell.Wayland
-import qs.commons
-import qs.ui
 import "../../services/BarWidgetDefaults.js" as BarWidgetDefaults
-import "BarStyle.js" as BarStyle
 
+// Pure media widget content. Outer capsule background, padding, and StateLayer
+// hover belong exclusively to BarCapsule; all visual options (album art,
+// progress ring, controls, artistFirst, idleMode) work identically with or
+// without M3 tinting.
 Item {
     id: root
-    property color contentColor: Appearance.colors.colOnSecondaryContainer
-    property bool contentColorOverridden: false
-    signal styleEditorRequested
 
+    property color contentColor: Appearance.colors.colOnLayer1
+    property bool contentColorOverridden: false
     property var widgetEntry: null
     property var widgetBar: null
     readonly property var barAxes: root.widgetBar ? root.widgetBar.axes : PersonalizationConfig.barAxes
     property bool vertical: root.barAxes.position === "left" || root.barAxes.position === "right"
-    property bool isMaterial: BarStyle.isTinted(root.barAxes)
+
+    readonly property string layoutStyle: String(BarWidgetDefaults.option("media", root.widgetEntry, "layoutStyle") || "stacked")
+    readonly property bool isStacked: root.layoutStyle !== "inline"
     readonly property real mediaMinWidth: BarWidgetDefaults.option("media", root.widgetEntry, "minWidth")
     readonly property real mediaMaxWidth: BarWidgetDefaults.option("media", root.widgetEntry, "maxWidth")
-    readonly property bool showTitle: BarWidgetDefaults.option("media", root.widgetEntry, "showTitle")
-    readonly property bool showArtist: BarWidgetDefaults.option("media", root.widgetEntry, "showArtist")
-    readonly property bool showAlbumArt: BarWidgetDefaults.option("media", root.widgetEntry, "showAlbumArt")
-    readonly property bool alwaysVisible: BarWidgetDefaults.option("media", root.widgetEntry, "alwaysVisible")
-    readonly property string scrollAction: BarWidgetDefaults.option("media", root.widgetEntry, "scrollAction")
-    readonly property MprisPlayer activePlayer: {
-        const preferred = Config.options.bar.m3.media.preferredPlayer.trim().toLowerCase();
-        if (preferred.length === 0)
-            return MprisController.activePlayer;
-        const _ = MprisController.players.length;
-        for (const p of MprisController.players) {
-            if ((p.identity ?? "").toLowerCase().includes(preferred) || (p.desktopEntry ?? "").toLowerCase().includes(preferred))
-                return p;
-        }
-        return MprisController.activePlayer;
-    }
+    readonly property bool showTitle: BarWidgetDefaults.option("media", root.widgetEntry, "showTitle") !== false
+    readonly property bool showArtist: BarWidgetDefaults.option("media", root.widgetEntry, "showArtist") !== false
+    readonly property bool artistFirst: BarWidgetDefaults.option("media", root.widgetEntry, "artistFirst") === true
+    readonly property bool showAlbumArt: BarWidgetDefaults.option("media", root.widgetEntry, "showAlbumArt") !== false
+    readonly property bool hasCustomArtSize: !!(root.widgetEntry && root.widgetEntry.overrides && root.widgetEntry.overrides.artSize !== undefined)
+    readonly property real artSize: Math.max(16, root.hasCustomArtSize ? Number(root.widgetEntry.overrides.artSize) : (root.isStacked ? 26 : (Number(BarWidgetDefaults.option("media", root.widgetEntry, "artSize")) || 22)))
+    readonly property bool showProgressRing: BarWidgetDefaults.option("media", root.widgetEntry, "showProgressRing") === true
+    readonly property string idleMode: String(BarWidgetDefaults.option("media", root.widgetEntry, "idleMode") || "hide")
+    readonly property bool alwaysVisible: BarWidgetDefaults.option("media", root.widgetEntry, "alwaysVisible") === true
+    readonly property bool compactMode: BarWidgetDefaults.option("media", root.widgetEntry, "compactMode") === true
+    readonly property bool showControls: BarWidgetDefaults.option("media", root.widgetEntry, "showControls") !== false
+    readonly property string scrollAction: String(BarWidgetDefaults.option("media", root.widgetEntry, "scrollAction") || "none")
 
-    readonly property string cleanedTitle: root.trackTitle.length > 0 ? root.trackTitle : Translation.tr("No media")
-    readonly property string popupMode: Config.options?.media?.popupMode ?? "dock"
+    readonly property MprisPlayer activePlayer: MprisController.barActivePlayer
+
+    readonly property string popupMode: String(BarWidgetDefaults.option("media", root.widgetEntry, "popupMode") || "dock")
     property bool barMediaPopupVisible: false
 
-    readonly property string artUrl: MprisController.artUrlOf(activePlayer) ?? ""
-    readonly property string trackTitle: MprisController.titleOf(activePlayer) ?? ""
-    readonly property string trackArtist: MprisController.artistOf(activePlayer) ?? ""
-    readonly property string artworkTransitionKey: `${activePlayer?.dbusName ?? ""}\u001f${activePlayer?.uniqueId ?? 0}\u001f${root.artUrl}`
-    property bool isPlaying: activePlayer?.isPlaying ?? false
-    property bool hasTrack: trackTitle.length > 0
-    readonly property bool shouldShow: root.alwaysVisible || (Config.options?.bar?.m3?.media?.alwaysVisible ?? false) || root.hasTrack
-    // BarGroup's group chrome keys off this, not Item.visible: `visible` is
-    // effective visibility, so a collapsed group would mask the widget forever.
+    readonly property string artUrl: MprisController.artUrlOf(root.activePlayer) ?? ""
+    readonly property string trackTitle: MprisController.titleOf(root.activePlayer) ?? ""
+    readonly property string trackArtist: MprisController.artistOf(root.activePlayer) ?? ""
+    readonly property string artworkTransitionKey: `${root.activePlayer?.dbusName ?? ""}\u001f${root.activePlayer?.uniqueId ?? 0}\u001f${root.artUrl}`
+    readonly property bool isPlaying: root.activePlayer?.isPlaying ?? false
+    readonly property bool hasTrack: root.trackTitle.length > 0
+    readonly property bool shouldShow: root.idleMode !== "hide" || root.alwaysVisible || root.hasTrack
     readonly property bool barWidgetVisible: root.shouldShow
-    // Probe surface (scripts/dev/probe-bar.sh): the D1 fill contract — the
-    // material row must never paint wider than the widget's clamped box.
+    readonly property bool hasContent: root.shouldShow
+
+    onShouldShowChanged: {
+        if (!root.shouldShow)
+            root.barMediaPopupVisible = false;
+    }
+
+    // Probe telemetry contract preserved cleanly.
     readonly property bool probeMediaSurface: true
-    readonly property real probeRowImplicitWidth: materialRow.implicitWidth
-    readonly property real probeRowAssignedWidth: materialRow.width
+    readonly property real probeRowImplicitWidth: horizRow.implicitWidth
+    readonly property real probeRowAssignedWidth: horizRow.width
     readonly property real probeWidgetWidth: root.width
+
     readonly property color mediaContainer: M3Palette.pillContainer("media")
-    readonly property color mediaInk: root.contentColorOverridden ? root.contentColor : M3Palette.pillInk("media")
+    readonly property color mediaInk: root.contentColor
     readonly property color playContainer: root.isPlaying ? M3Palette.primary : M3Palette.surfaceContainerLow
     readonly property color playInk: ColorUtils.ensureReadable(root.isPlaying ? M3Palette.primaryForeground : M3Palette.surfaceForeground, root.playContainer, 4.5)
-    // end4 hover semantics: playing mixes toward the hover layer (0.87),
-    // paused jumps to the primary-container hover pair.
     readonly property color playHover: root.isPlaying ? ColorUtils.mix(M3Palette.primary, Appearance.colors.colLayer1Hover, 0.87) : M3Palette.primaryContainerHover
     readonly property color playActive: root.isPlaying ? ColorUtils.mix(M3Palette.primary, Appearance.colors.colLayer1Active, 0.7) : M3Palette.primaryContainerActive
     readonly property color transparentHover: ColorUtils.applyAlpha(root.mediaInk, 0.12)
     readonly property color transparentActive: ColorUtils.applyAlpha(root.mediaInk, 0.22)
 
-    visible: root.shouldShow
-    // D1: the pill content must respect the widget's clamped width. When a
-    // compressed lane squeezes the widget below its implicit width the
-    // material cluster used to keep its full implicit width centered on the
-    // shrunken box (no fill, no elide, no clip), bleeding text out of both
-    // pill ends. Clip is the last-resort guard for transient polish states.
-    clip: true
-
-    readonly property bool artDownloaded: artworkResolver.ready
-    readonly property string displayedArtFilePath: artworkResolver.ready ? artworkResolver.displaySource : ""
+    readonly property real trackProgress: {
+        const len = MprisController.lengthOf(root.activePlayer);
+        if (!(len > 0))
+            return 0;
+        return Math.max(0, Math.min(1, MprisController.positionOf(root.activePlayer) / len));
+    }
 
     MediaArtworkResolver {
         id: artworkResolver
@@ -91,25 +90,23 @@ Item {
         artist: root.trackArtist
     }
 
-    Layout.fillHeight: true
-    // D4d flexible protocol (bar-config.md D4d): the overflow resolver's
-    // shrink phase allots between naturalPrimarySize and minimumPrimarySize
-    // BEFORE anything leaves the bar; allottedPrimarySize (-1 = none) is the
-    // resolver's decision and clamps inside [min, max] exactly like a
-    // natural width. The natural size is the UNCLAMPED row width — the
-    // resolver must see the true want, not the already-clamped implicit.
-    property real allottedPrimarySize: -1
-    readonly property real naturalPrimarySize: !root.shouldShow ? 0 : root.vertical ? root.implicitHeight : Math.max(root.mediaMinWidth, (isMaterial ? materialRow.implicitWidth : rowLayout.implicitWidth + 8))
-    readonly property real minimumPrimarySize: !root.shouldShow ? 0 : root.vertical ? root.implicitHeight : root.mediaMinWidth
-    implicitWidth: !root.shouldShow ? 0 : vertical ? PersonalizationConfig.resolvedVerticalBarWidth(root.barAxes) : Math.max(root.mediaMinWidth, Math.min((root.allottedPrimarySize > 0 ? root.allottedPrimarySize : (isMaterial ? materialRow.implicitWidth : rowLayout.implicitWidth + 8)), root.mediaMaxWidth))
-    implicitHeight: vertical ? (isMaterial ? 32 : mediaCircProg.implicitHeight) : PersonalizationConfig.resolvedBarHeight(root.barAxes)
+    readonly property bool artDownloaded: artworkResolver.ready
+    readonly property string displayedArtFilePath: artworkResolver.ready ? artworkResolver.displaySource : ""
 
     Timer {
-        running: activePlayer?.playbackState == MprisPlaybackState.Playing
+        running: root.isPlaying
         interval: Config.options?.resources?.updateInterval ?? 1000
         repeat: true
-        onTriggered: activePlayer.positionChanged()
+        onTriggered: {
+            if (root.activePlayer)
+                root.activePlayer.positionChanged();
+        }
     }
+
+    property real allottedPrimarySize: -1
+    readonly property real contentNaturalW: Math.max(root.mediaMinWidth, horizRow.implicitWidth)
+    readonly property real naturalPrimarySize: !root.shouldShow ? 0 : (root.vertical ? root.implicitHeight : Math.min(root.mediaMaxWidth, root.contentNaturalW))
+    readonly property real minimumPrimarySize: !root.shouldShow ? 0 : (root.vertical ? root.implicitHeight : root.mediaMinWidth)
 
     function toggleMediaSurface(): void {
         if (root.popupMode === "bar") {
@@ -126,8 +123,6 @@ Item {
             root.barMediaPopupVisible = false;
     }
 
-    // Keep the same From bar contract as the stock/vertical bar. M3 owns the
-    // anchor and chrome; BarMediaPopup remains the canonical player content.
     Loader {
         active: root.barMediaPopupVisible && root.popupMode === "bar" && CompositorDriver.available
         sourceComponent: PanelWindow {
@@ -149,96 +144,46 @@ Item {
         }
     }
 
-    Loader {
-        id: barMediaPopupLoader
-        active: (root.barMediaPopupVisible || _closing) && root.popupMode === "bar"
-        property bool _closing: false
+    StyledPopup {
+        id: barMediaPopup
+        widgetBar: root.widgetBar
+        hoverTarget: root
+        hoverActivates: false
+        pinnedOpen: root.barMediaPopupVisible
+        onRequestClose: root.barMediaPopupVisible = false
 
-        Connections {
-            target: root
-            function onBarMediaPopupVisibleChanged() {
-                if (!root.barMediaPopupVisible) {
-                    barMediaPopupLoader._closing = true;
-                    closeTimer.restart();
-                }
-            }
-        }
-
-        Timer {
-            id: closeTimer
-            interval: Math.max(50, Appearance.animation.elementMoveFast.duration + 40)
-            onTriggered: barMediaPopupLoader._closing = false
-        }
-
-        sourceComponent: PopupWindow {
-            visible: true
-            color: "transparent"
-            anchor {
-                window: root.QsWindow.window
-                item: root
-                edges: root.barAxes.position === "bottom" ? Edges.Top : Edges.Bottom
-                gravity: root.barAxes.position === "bottom" ? Edges.Top : Edges.Bottom
-            }
-            implicitWidth: mediaPopupContent.width + Appearance.sizes.elevationMargin * 2
-            implicitHeight: mediaPopupContent.height + Appearance.sizes.elevationMargin * 2
-
+        Item {
+            id: popupCardHost
+            implicitWidth: popupCard.implicitWidth + 16
+            implicitHeight: popupCard.implicitHeight + 16
             BarMediaPopup {
-                id: mediaPopupContent
+                id: popupCard
+                player: root.activePlayer
                 anchors.centerIn: parent
+                presented: true
                 onCloseRequested: root.barMediaPopupVisible = false
-                property bool presented: false
-                Component.onCompleted: Qt.callLater(() => {
-                    mediaPopupContent.presented = root.barMediaPopupVisible;
-                })
-                Connections {
-                    target: root
-                    function onBarMediaPopupVisibleChanged() {
-                        mediaPopupContent.presented = root.barMediaPopupVisible;
-                    }
-                }
-                opacity: presented ? 1 : 0
-                scale: presented ? 1 : 0.975
-                transformOrigin: root.barAxes.position === "bottom" ? Item.Bottom : Item.Top
-                Behavior on opacity {
-                    enabled: Appearance.animationsEnabled
-                    NumberAnimation {
-                        duration: Appearance.animation.elementMoveFast.duration
-                        easing.type: Appearance.animation.elementMoveFast.type
-                        easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
-                    }
-                }
-                Behavior on scale {
-                    enabled: Appearance.animationsEnabled
-                    NumberAnimation {
-                        duration: Appearance.animation.elementMoveFast.duration
-                        easing.type: Appearance.animation.elementMoveFast.type
-                        easing.bezierCurve: Appearance.animation.elementMoveFast.bezierCurve
-                    }
-                }
             }
         }
     }
 
+    visible: root.shouldShow
+    Layout.alignment: Qt.AlignVCenter
+    implicitWidth: !root.shouldShow ? 0 : (root.vertical ? PersonalizationConfig.resolvedVerticalBarWidth(root.barAxes) : Math.min(root.mediaMaxWidth, root.allottedPrimarySize > 0 ? Math.min(root.allottedPrimarySize, Math.max(root.minimumPrimarySize, horizRow.implicitWidth)) : Math.max(root.mediaMinWidth, horizRow.implicitWidth)))
+    implicitHeight: !root.shouldShow ? 0 : (root.vertical ? Math.max(24, vertCircle.implicitHeight) : Math.max(22, horizRow.implicitHeight))
+
     MouseArea {
         anchors.fill: parent
-        acceptedButtons: Qt.MiddleButton | Qt.BackButton | Qt.ForwardButton | Qt.RightButton | Qt.LeftButton
-        hoverEnabled: root.barAxes.hoverPopouts
+        acceptedButtons: Qt.MiddleButton | Qt.BackButton | Qt.ForwardButton | Qt.LeftButton
         onPressed: event => {
             if (event.button === Qt.MiddleButton)
-                activePlayer?.togglePlaying();
+                root.activePlayer?.togglePlaying();
             else if (event.button === Qt.BackButton)
-                MprisController.previousForPlayer(activePlayer);
-            else if (event.button === Qt.ForwardButton || event.button === Qt.RightButton)
-                MprisController.nextForPlayer(activePlayer);
+                MprisController.previousForPlayer(root.activePlayer);
+            else if (event.button === Qt.ForwardButton)
+                MprisController.nextForPlayer(root.activePlayer);
             else if (event.button === Qt.LeftButton)
                 root.toggleMediaSurface();
         }
-        onPressAndHold: event => {
-            if (event.button === Qt.RightButton)
-                root.styleEditorRequested();
-        }
-        // D4b scrollAction axis: "volume" steps the default sink like the
-        // bar edge scroll; "none" leaves the wheel to the lane.
         onWheel: wheel => {
             if (root.scrollAction !== "volume") {
                 wheel.accepted = false;
@@ -249,302 +194,320 @@ Item {
         }
     }
 
-    // Vertical default
-    Loader {
-        id: mediaCircProg
-        active: root.vertical && !root.isMaterial
-        visible: active
+    // Vertical rail circular indicator + optional art.
+    Item {
+        id: vertCircle
+        visible: root.vertical
         anchors.centerIn: parent
-        sourceComponent: CircularProgress {
-            implicitSize: 20
-            lineWidth: Appearance.rounding.unsharpen
-            value: MprisController.lengthOf(root.activePlayer) > 0 ? MprisController.positionOf(root.activePlayer) / MprisController.lengthOf(root.activePlayer) : 0
-            colPrimary: root.contentColor
-            enableAnimation: false
-            Item {
-                anchors.centerIn: parent
-                width: 20
-                height: 20
-                MaterialSymbol {
-                    anchors.centerIn: parent
-                    fill: 1
-                    text: root.activePlayer?.isPlaying ? "pause" : "music_note"
-                    iconSize: NexusStyle.font.bodyLarge * BarScale.iconFor(root.widgetBar)
-                    color: root.contentColor
-                }
-            }
-        }
-    }
+        implicitWidth: 26
+        implicitHeight: 26
 
-    // Vertical Material
-    Rectangle {
-        visible: root.vertical && root.isMaterial
-        anchors.centerIn: parent
-        color: root.mediaContainer
-        radius: Appearance.rounding.full
-        implicitWidth: 32
-        implicitHeight: 32
+        CircularProgress {
+            anchors.centerIn: parent
+            lineWidth: 2
+            value: root.trackProgress
+            implicitSize: 24
+            colSecondary: Appearance.colors.colSecondaryContainer
+            colPrimary: Appearance.m3colors.m3primary
+        }
 
         MaterialSymbol {
             anchors.centerIn: parent
             fill: 1
-            text: root.activePlayer?.isPlaying ? "pause" : "music_note"
-            iconSize: NexusStyle.font.bodyLarge * BarScale.iconFor(root.widgetBar)
+            text: "music_note"
+            iconSize: NexusStyle.font.bodySmall * BarScale.iconFor(root.widgetBar, root.widgetEntry)
             color: root.mediaInk
         }
     }
 
-    // Horizontal default
-    Loader {
-        id: rowLayout
-        active: !root.vertical && !root.isMaterial
-        visible: active
-        anchors.fill: parent
-        sourceComponent: RowLayout {
-            spacing: 4
-            CircularProgress {
-                Layout.alignment: Qt.AlignVCenter
-                Layout.leftMargin: 3
-                implicitSize: 20
-                lineWidth: Appearance.rounding.unsharpen
-                value: MprisController.lengthOf(root.activePlayer) > 0 ? MprisController.positionOf(root.activePlayer) / MprisController.lengthOf(root.activePlayer) : 0
-                colPrimary: Appearance.colors.colOnLayer1
-                enableAnimation: false
-                Item {
-                    anchors.centerIn: parent
-                    width: 20
-                    height: 20
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        fill: 1
-                        text: root.activePlayer?.isPlaying ? "pause" : "music_note"
-                        iconSize: NexusStyle.font.bodyLarge * BarScale.iconFor(root.widgetBar)
-                        color: Appearance.colors.colOnLayer1
-                    }
-                }
-            }
-            StyledText {
-                visible: root.showTitle
-                Layout.alignment: Qt.AlignVCenter
-                Layout.fillWidth: true
-                Layout.rightMargin: 0
-                horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideRight
-                color: root.contentColorOverridden ? root.contentColor : Appearance.colors.colOnLayer1
-                text: (!root.showArtist || (Config.options?.bar?.m3?.media?.onlyTitle ?? false)) ? root.cleanedTitle : `${root.cleanedTitle}${MprisController.artistOf(root.activePlayer) ? ' • ' + MprisController.artistOf(root.activePlayer) : ''}`
-            }
-        }
-    }
+    // Unified horizontal bar row.
+    RowLayout {
+        id: horizRow
+        visible: !root.vertical
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.left: parent.left
+        anchors.right: parent.right
+        spacing: 6
 
-    // Horizontal Material
-    Loader {
-        id: materialRow
-        active: !root.vertical && root.isMaterial
-        visible: active
-        // Fill (not centerIn): the row adapts to the widget's clamped width
-        // and the fillWidth texts elide into whatever space is left, matching
-        // the non-material branch's contract. iNiR's formula stays the single
-        // width authority (implicitWidth is unaffected by the assigned width).
-        anchors.fill: parent
-        sourceComponent: RowLayout {
-            id: innerRow
-            anchors.fill: parent
+        // Idle Avatar branch (explicit idleMode === "avatar").
+        RowLayout {
+            visible: !root.hasTrack && root.idleMode === "avatar"
+            Layout.fillWidth: true
             spacing: 6
 
-            // No player
-            Loader {
-                active: !root.hasTrack
-                visible: active
+            Rectangle {
+                id: avatarRect
+                implicitWidth: root.artSize
+                implicitHeight: root.artSize
+                radius: height / 2
+                color: M3Palette.primaryContainer
                 Layout.alignment: Qt.AlignVCenter
-                sourceComponent: RowLayout {
-                    spacing: 6
+                layer.enabled: true
+                layer.effect: OpacityMask {
+                    maskSource: Rectangle {
+                        width: avatarRect.width
+                        height: avatarRect.height
+                        radius: avatarRect.radius
+                    }
+                }
 
-                    // Avatar
-                    Rectangle {
-                        id: avatarRect
-                        implicitWidth: 26
-                        implicitHeight: 26
-                        radius: Appearance.rounding.full
-                        color: M3Palette.primaryContainer
-                        Layout.alignment: Qt.AlignVCenter
+                Image {
+                    id: avatarImg
+                    anchors.fill: parent
+                    source: AvatarService.avatarUrl
+                    sourceSize.width: avatarRect.width * 2
+                    sourceSize.height: avatarRect.height * 2
+                    fillMode: Image.PreserveAspectCrop
+                    onStatusChanged: {
+                        if (status === Image.Error)
+                            visible = false;
+                    }
+                }
 
-                        layer.enabled: true
-                        layer.effect: OpacityMask {
-                            maskSource: Rectangle {
-                                width: avatarRect.width
-                                height: avatarRect.height
-                                radius: avatarRect.radius
-                            }
-                        }
+                MaterialSymbol {
+                    anchors.centerIn: parent
+                    text: "account_circle"
+                    iconSize: Math.round(root.artSize * 0.72) * BarScale.iconFor(root.widgetBar, root.widgetEntry)
+                    color: M3Palette.primaryContainerForeground
+                    visible: avatarImg.status === Image.Error || avatarImg.status === Image.Null
+                }
+            }
 
-                        Image {
-                            id: avatarImage
-                            anchors.fill: parent
-                            // Upstream hardcoded ~/.face. iNiR already resolves
-                            // the avatar across AccountsService and the two
-                            // ricer paths, so use its primary source.
-                            source: AvatarService.avatarUrl
-                            sourceSize.width: avatarRect.width * 2
-                            sourceSize.height: avatarRect.height * 2
-                            fillMode: Image.PreserveAspectCrop
-                            onStatusChanged: {
-                                if (status === Image.Error)
-                                    visible = false;
-                            }
-                        }
+            ColumnLayout {
+                visible: !root.compactMode
+                readonly property bool hasSubLine: root.isStacked && SystemIdentityService.distroName !== ""
+                spacing: root.isStacked ? -3 : 0
+                Layout.topMargin: root.isStacked ? 2 : 0
+                Layout.alignment: Qt.AlignVCenter
+                Layout.fillWidth: true
+                Layout.maximumWidth: root.isStacked ? 120 : 10000
 
-                        MaterialSymbol {
-                            anchors.centerIn: parent
-                            text: "account_circle"
-                            iconSize: NexusStyle.font.bodyLarge * BarScale.iconFor(root.widgetBar)
-                            color: M3Palette.primaryContainerForeground
-                            visible: avatarImage.status === Image.Error || avatarImage.status === Image.Null
+                StyledText {
+                    Layout.fillWidth: true
+                    text: root.isStacked ? SystemIdentityService.accountName : (SystemIdentityService.accountName || SystemIdentityService.distroName)
+                    font.pixelSize: NexusStyle.font.bodySmall * BarScale.fontFor(root.widgetBar, root.widgetEntry)
+                    font.family: BarScale.fontFamilyFor(root.widgetBar, root.widgetEntry)
+                    font.weight: BarScale.fontWeightFor(root.widgetBar, root.widgetEntry)
+                    color: root.mediaInk
+                    elide: Text.ElideRight
+                }
+
+                StyledText {
+                    visible: parent.hasSubLine
+                    Layout.fillWidth: true
+                    text: SystemIdentityService.distroName
+                    font.pixelSize: NexusStyle.font.bodySmall * BarScale.fontFor(root.widgetBar, root.widgetEntry)
+                    font.family: BarScale.fontFamilyFor(root.widgetBar, root.widgetEntry)
+                    font.weight: BarScale.fontWeightFor(root.widgetBar, root.widgetEntry)
+                    color: root.mediaInk
+                    opacity: 0.7
+                    elide: Text.ElideRight
+                }
+            }
+        }
+
+        // Idle placeholder branch (idleMode === "placeholder" or alwaysVisible).
+        RowLayout {
+            visible: !root.hasTrack && root.idleMode !== "avatar"
+            Layout.fillWidth: true
+            spacing: 6
+
+            MaterialSymbol {
+                text: "music_note"
+                iconSize: 16 * BarScale.iconFor(root.widgetBar, root.widgetEntry)
+                color: root.mediaInk
+                Layout.alignment: Qt.AlignVCenter
+            }
+
+            StyledText {
+                visible: !root.compactMode
+                Layout.fillWidth: true
+                text: Translation.tr("No media")
+                font.pixelSize: NexusStyle.font.bodySmall * BarScale.fontFor(root.widgetBar, root.widgetEntry)
+                font.family: BarScale.fontFamilyFor(root.widgetBar, root.widgetEntry)
+                font.weight: BarScale.fontWeightFor(root.widgetBar, root.widgetEntry)
+                color: root.mediaInk
+                elide: Text.ElideRight
+            }
+        }
+
+        // Active track branch: art / progress ring + title/artist + optional controls.
+        RowLayout {
+            visible: root.hasTrack
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 6
+
+            Item {
+                id: artSlot
+                visible: root.showAlbumArt || root.showProgressRing || root.compactMode
+                Layout.alignment: Qt.AlignVCenter
+                Layout.leftMargin: root.isStacked ? -1 : 0
+                implicitWidth: root.artSize
+                implicitHeight: root.artSize
+
+                Rectangle {
+                    id: artRect
+                    anchors.centerIn: parent
+                    width: root.showProgressRing ? Math.max(14, root.artSize - 4) : root.artSize
+                    height: width
+                    radius: width / 2
+                    color: ColorUtils.transparentize(root.mediaContainer, 0.5)
+                    visible: root.showAlbumArt
+                    layer.enabled: true
+                    layer.effect: OpacityMask {
+                        maskSource: Rectangle {
+                            width: artRect.width
+                            height: artRect.height
+                            radius: artRect.radius
                         }
                     }
 
-                    ColumnLayout {
-                        spacing: -3
-                        Layout.alignment: Qt.AlignVCenter
-                        Layout.topMargin: 2
+                    MediaCrossSlideImage {
+                        anchors.fill: parent
+                        source: root.displayedArtFilePath
+                        transitionKey: root.artworkTransitionKey
+                        downloaded: root.artDownloaded
+                        artRadius: artRect.radius
+                        placeholderColor: root.mediaContainer
+                        iconColor: root.mediaInk
+                        iconSize: Math.round(root.artSize * 0.65) * BarScale.iconFor(root.widgetBar, root.widgetEntry)
+                    }
+                }
 
-                        StyledText {
-                            text: SystemIdentityService.accountName
-                            font.pixelSize: NexusStyle.font.bodySmall * BarScale.fontFor(root.widgetBar)
-                            color: root.mediaInk
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                            Layout.maximumWidth: 120
-                        }
+                MaterialSymbol {
+                    visible: !root.showAlbumArt && (root.compactMode || root.showProgressRing)
+                    anchors.centerIn: parent
+                    text: root.isPlaying ? "pause" : "play_arrow"
+                    iconSize: 15 * BarScale.iconFor(root.widgetBar, root.widgetEntry)
+                    fill: 1
+                    color: root.mediaInk
+                }
 
-                        StyledText {
-                            id: distroLabel
-                            font.pixelSize: NexusStyle.font.bodySmall * BarScale.fontFor(root.widgetBar)
-                            color: root.mediaInk
-                            opacity: 0.7
-                            elide: Text.ElideRight
-                            Layout.rightMargin: 8
-                            Layout.fillWidth: true
-                            Layout.maximumWidth: 120
-                            text: SystemIdentityService.distroName
-                        }
+                CircularProgress {
+                    visible: root.showProgressRing
+                    anchors.centerIn: parent
+                    lineWidth: 2
+                    value: root.trackProgress
+                    implicitSize: root.artSize
+                    colSecondary: ColorUtils.transparentize(root.mediaInk, 0.25)
+                    colPrimary: Appearance.colors.colPrimary
+                }
+            }
+
+            Item {
+                id: trackLabelSlot
+                visible: !root.compactMode && !root.isStacked && (root.showTitle || root.showArtist)
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                implicitWidth: trackLabel.implicitWidth
+                implicitHeight: Math.max(artSlot.implicitHeight, trackLabel.implicitHeight)
+
+                StyledText {
+                    id: trackLabel
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    font.pixelSize: Math.round(NexusStyle.font.bodyMedium * 0.93 * BarScale.fontFor(root.widgetBar, root.widgetEntry))
+                    font.family: BarScale.fontFamilyFor(root.widgetBar, root.widgetEntry)
+                    font.weight: BarScale.fontWeightFor(root.widgetBar, root.widgetEntry, Font.Medium)
+                    color: root.mediaInk
+                    text: {
+                        const t = root.showTitle ? root.trackTitle : "";
+                        const a = (root.showArtist && root.trackArtist.length > 0) ? root.trackArtist : "";
+                        if (t && a)
+                            return root.artistFirst ? (a + " - " + t) : (t + " - " + a);
+                        return t || a || Translation.tr("No media");
                     }
                 }
             }
 
-            // Player
-            Loader {
-                active: root.hasTrack
-                visible: active
+            ColumnLayout {
+                id: stackedTrackCol
+                visible: !root.compactMode && root.isStacked && (root.showTitle || root.showArtist)
+                readonly property bool hasArtist: root.showArtist && root.trackArtist.length > 0
+                readonly property bool hasBoth: root.showTitle && stackedTrackCol.hasArtist
+                readonly property real stackedPx: NexusStyle.font.bodySmall * BarScale.fontFor(root.widgetBar, root.widgetEntry)
+                readonly property real soloPx: Math.round(NexusStyle.font.bodyMedium * 0.93 * BarScale.fontFor(root.widgetBar, root.widgetEntry))
+                readonly property color subInk: root.contentColorOverridden ? Qt.alpha(root.contentColor, 0.7) : ColorUtils.readableSubtext(root.mediaInk, root.mediaContainer, 0.72)
+                spacing: -4
+                Layout.topMargin: stackedTrackCol.hasBoth ? 2 : 0
                 Layout.alignment: Qt.AlignVCenter
-                sourceComponent: RowLayout {
-                    spacing: 6
+                Layout.fillWidth: true
+                Layout.maximumWidth: 120
 
-                    // Art
-                    Rectangle {
-                        id: artRect
-                        visible: root.showAlbumArt
-                        implicitWidth: 26
-                        implicitHeight: 26
-                        radius: Appearance.rounding.full
-                        color: root.mediaContainer
-                        Layout.alignment: Qt.AlignVCenter
+                StyledText {
+                    visible: stackedTrackCol.hasBoth
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: 120
+                    text: root.artistFirst ? root.trackArtist : root.trackTitle
+                    font.pixelSize: stackedTrackCol.stackedPx
+                    font.family: BarScale.fontFamilyFor(root.widgetBar, root.widgetEntry)
+                    font.weight: BarScale.fontWeightFor(root.widgetBar, root.widgetEntry)
+                    color: root.mediaInk
+                    elide: Text.ElideRight
+                    animateChange: true
+                }
 
-                        // Rounded mask for the artwork. MediaCrossSlideImage
-                        // clips its slide layers rectangle-only, so without this
-                        // the cover renders square inside a rounded placeholder.
-                        layer.enabled: true
-                        layer.effect: OpacityMask {
-                            maskSource: Rectangle {
-                                width: artRect.width
-                                height: artRect.height
-                                radius: artRect.radius
-                            }
-                        }
-
-                        MediaCrossSlideImage {
-                            anchors.fill: parent
-                            source: root.displayedArtFilePath
-                            transitionKey: root.artworkTransitionKey
-                            downloaded: root.artDownloaded
-                            artRadius: artRect.radius
-                            placeholderColor: root.mediaContainer
-                            iconColor: root.mediaInk
-                            iconSize: NexusStyle.font.bodyLarge * BarScale.iconFor(root.widgetBar)
-                        }
+                StyledText {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: 120
+                    text: {
+                        if (stackedTrackCol.hasBoth)
+                            return root.artistFirst ? root.trackTitle : root.trackArtist;
+                        if (root.showTitle)
+                            return root.trackTitle.length > 0 ? root.trackTitle : Translation.tr("No media");
+                        return root.trackArtist || Translation.tr("No media");
                     }
+                    font.pixelSize: stackedTrackCol.hasBoth ? stackedTrackCol.stackedPx : stackedTrackCol.soloPx
+                    font.family: BarScale.fontFamilyFor(root.widgetBar, root.widgetEntry)
+                    font.weight: BarScale.fontWeightFor(root.widgetBar, root.widgetEntry, stackedTrackCol.hasBoth ? Font.Normal : Font.Medium)
+                    color: stackedTrackCol.hasBoth ? stackedTrackCol.subInk : root.mediaInk
+                    elide: Text.ElideRight
+                    animateChange: true
+                }
+            }
 
-                    // Title + Artist
-                    ColumnLayout {
-                        spacing: -4
-                        Layout.alignment: Qt.AlignVCenter
-                        Layout.topMargin: 2
+            RippleButton {
+                visible: root.showControls
+                Layout.alignment: Qt.AlignVCenter
+                implicitWidth: root.isStacked ? 40 : 22
+                implicitHeight: root.isStacked ? 23 : 22
+                buttonRadius: root.isStacked ? (root.isPlaying ? Appearance.rounding.normal : 13) : 11
+                colBackground: root.playContainer
+                colBackgroundHover: root.playHover
+                colRipple: root.playActive
+                downAction: () => root.activePlayer?.togglePlaying()
+                contentItem: MaterialSymbol {
+                    anchors.centerIn: parent
+                    text: root.isPlaying ? "pause" : "play_arrow"
+                    iconSize: (root.isStacked ? NexusStyle.font.bodyLarge : 14) * BarScale.iconFor(root.widgetBar, root.widgetEntry)
+                    fill: 1
+                    color: root.playInk
+                }
+            }
 
-                        StyledText {
-                            id: artistText
-                            visible: root.showArtist && !(Config.options?.bar?.m3?.media?.onlyTitle ?? false) && root.trackArtist.length > 0
-                            text: root.trackArtist
-                            font.pixelSize: NexusStyle.font.bodySmall * BarScale.fontFor(root.widgetBar)
-                            color: root.mediaInk
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                            Layout.maximumWidth: 120
-                            animateChange: true
-                        }
-                        StyledText {
-                            id: titleText
-                            readonly property bool titleOnly: !root.showArtist || (Config.options?.bar?.m3?.media?.onlyTitle ?? false)
-                            Layout.topMargin: (titleOnly || root.trackArtist.length === 0) ? -13 : 0
-                            text: root.trackTitle.length > 0 ? root.trackTitle : Translation.tr("No media")
-                            font.pixelSize: titleOnly ? NexusStyle.font.bodyMedium * BarScale.fontFor(root.widgetBar) : NexusStyle.font.bodySmall * BarScale.fontFor(root.widgetBar)
-                            font.weight: titleOnly ? Font.Medium : Font.Normal
-                            color: titleOnly ? root.mediaInk : (root.contentColorOverridden ? Qt.alpha(root.contentColor, 0.7) : ColorUtils.readableSubtext(root.mediaInk, root.mediaContainer, 0.72))
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                            Layout.maximumWidth: 120
-                            animateChange: true
-                        }
-                    }
-
-                    // Play/Pause
-                    RippleButton {
-                        implicitWidth: 40
-                        implicitHeight: 23
-                        buttonRadius: root.isPlaying ? Appearance.rounding.normal : 13
-                        colBackground: root.playContainer
-                        colBackgroundHover: root.playHover
-                        colRipple: root.playActive
-                        downAction: () => root.activePlayer?.togglePlaying()
-                        contentItem: MaterialSymbol {
-                            anchors.centerIn: parent
-                            horizontalAlignment: Text.AlignHCenter
-                            text: root.isPlaying ? "pause" : "play_arrow"
-                            iconSize: NexusStyle.font.bodyLarge * BarScale.iconFor(root.widgetBar)
-                            fill: 1
-                            color: root.playInk
-                        }
-                    }
-
-                    // Next
-                    RippleButton {
-                        implicitWidth: 26
-                        implicitHeight: 26
-                        Layout.leftMargin: -4
-                        Layout.rightMargin: -2
-                        buttonRadius: 13
-                        colBackground: "transparent"
-                        colBackgroundHover: root.transparentHover
-                        colRipple: root.transparentActive
-                        downAction: () => MprisController.nextForPlayer(root.activePlayer)
-                        altAction: () => MprisController.previousForPlayer(root.activePlayer)
-                        contentItem: MaterialSymbol {
-                            anchors.centerIn: parent
-                            horizontalAlignment: Text.AlignHCenter
-                            text: "skip_next"
-                            iconSize: NexusStyle.font.bodyLarge * BarScale.iconFor(root.widgetBar)
-                            fill: 1
-                            color: root.mediaInk
-                        }
-                    }
+            RippleButton {
+                visible: root.showControls
+                Layout.alignment: Qt.AlignVCenter
+                implicitWidth: root.isStacked ? 26 : 22
+                implicitHeight: root.isStacked ? 26 : 22
+                Layout.leftMargin: root.isStacked ? -4 : 0
+                Layout.rightMargin: root.isStacked ? -2 : 0
+                buttonRadius: root.isStacked ? 13 : 11
+                colBackground: "transparent"
+                colBackgroundHover: root.transparentHover
+                colRipple: root.transparentActive
+                downAction: () => MprisController.nextForPlayer(root.activePlayer)
+                altAction: () => MprisController.previousForPlayer(root.activePlayer)
+                contentItem: MaterialSymbol {
+                    anchors.centerIn: parent
+                    text: "skip_next"
+                    iconSize: (root.isStacked ? NexusStyle.font.bodyLarge : 14) * BarScale.iconFor(root.widgetBar, root.widgetEntry)
+                    fill: 1
+                    color: root.mediaInk
                 }
             }
         }

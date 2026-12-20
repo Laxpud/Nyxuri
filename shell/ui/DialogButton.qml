@@ -31,11 +31,13 @@ RippleButton {
         anchors.rightMargin: root.padding
         text: buttonText
         horizontalAlignment: Text.AlignHCenter
-        font.pixelSize: Appearance?.font.pixelSize.small ?? 12
+        font.pixelSize: NexusStyle.font.labelMedium
         color: root.enabled ? root.colEnabled : root.colDisabled
 
         Behavior on color {
-            animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
+            M3ColorAnim {
+                speed: M3Motion.fast
+            }
         }
     }
 }

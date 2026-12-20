@@ -75,7 +75,7 @@ Rectangle {
         height: root.coverHeight
         topLeftRadius: root.radius
         topRightRadius: root.radius
-        color: root.colorWallpaper ? root.wallpaperPath : Appearance.colors.colPrimaryContainer
+        color: root.colorWallpaper ? root.wallpaperPath : Appearance.m3colors.m3surfaceContainerHighest
 
         gradient: !root.wallpaperIsImage && !root.colorWallpaper ? fallbackGradient : null
 
@@ -84,11 +84,11 @@ Rectangle {
             orientation: Gradient.Horizontal
             GradientStop {
                 position: 0
-                color: Appearance.colors.colPrimaryContainer
+                color: ColorUtils.transparentize(Appearance.colors.colPrimary, 0.7)
             }
             GradientStop {
                 position: 1
-                color: Appearance.colors.colTertiaryContainer
+                color: Appearance.colors.colLayer1
             }
         }
 
@@ -106,10 +106,8 @@ Rectangle {
             }
             opacity: ready ? 1 : 0
             Behavior on opacity {
-                NumberAnimation {
-                    duration: Appearance.animation.expressiveDefaultEffects.duration
-                    easing.type: Appearance.animation.expressiveDefaultEffects.type
-                    easing.bezierCurve: Appearance.animation.expressiveDefaultEffects.bezierCurve
+                M3EffectsAnim {
+                    speed: M3Motion.normal
                 }
             }
             readonly property bool ready: coverLoader.item !== null && coverLoader.item.ready === true
@@ -165,7 +163,9 @@ Rectangle {
 
             anchors.fill: parent
             radius: Appearance.rounding.full
-            color: Appearance.colors.colPrimaryContainer
+            color: Appearance.colors.colSurfaceContainerHigh
+            border.color: ColorUtils.transparentize(Appearance.colors.colPrimary, 0.4)
+            border.width: 2
 
             Image {
                 id: fallbackAvatar
@@ -209,7 +209,7 @@ Rectangle {
                 visible: profileAvatar.status !== Image.Ready && fallbackAvatar.status !== Image.Ready
                 text: "account_circle"
                 iconSize: 42
-                color: Appearance.colors.colOnPrimaryContainer
+                color: Appearance.colors.colPrimary
             }
 
             Rectangle {
@@ -219,8 +219,8 @@ Rectangle {
                 opacity: avatarButton.pointerHovered ? 1 : 0
 
                 Behavior on opacity {
-                    NumberAnimation {
-                        duration: 160
+                    M3EffectsAnim {
+                        speed: M3Motion.fast
                     }
                 }
 
@@ -269,7 +269,7 @@ Rectangle {
             Layout.alignment: Qt.AlignVCenter
             spacing: Appearance.spacing.xSmall
 
-            Text {
+            StyledText {
                 Layout.fillWidth: true
                 text: root.accountIdentity
                 color: Appearance.colors.colOnSurface
@@ -283,14 +283,14 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: Appearance.spacing.small
 
-                Text {
+                StyledText {
                     text: root.distroLogo()
                     color: Appearance.colors.colPrimary
                     font.family: Fonts.numeric
                     font.pixelSize: NexusStyle.font.bodyLarge
                 }
 
-                Text {
+                StyledText {
                     Layout.minimumWidth: 0
                     Layout.maximumWidth: Math.max(0, profileDetails.width * 0.32)
                     text: root.distroName
@@ -306,7 +306,7 @@ Rectangle {
                     color: Appearance.colors.colOnSurfaceVariant
                 }
 
-                Text {
+                StyledText {
                     Layout.fillWidth: true
                     text: I18n.tr("Up for %1").arg(root.uptimeText)
                     color: Appearance.colors.colOnSurfaceVariant
@@ -331,9 +331,7 @@ Rectangle {
             focusStateLayerOpacity: 0.5
             pressedStateLayerOpacity: 0.7
             rippleColor: Appearance.colors.colPrimary
-            Accessible.name: root.networkStatusDetail.length > 0 ? root.networkStatusText + ", "
-                                                                   + root.networkStatusDetail :
-                                                                   root.networkStatusText
+            Accessible.name: root.networkStatusDetail.length > 0 ? root.networkStatusText + ", " + root.networkStatusDetail : root.networkStatusText
             onClicked: root.networkActivated()
 
             contentItem: ButtonLabel {

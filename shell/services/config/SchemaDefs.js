@@ -162,6 +162,61 @@ function normalizeSidebarSide(raw, fallback) {
     return raw === "left" || raw === "right" ? raw : fallback;
 }
 
+var IDLE_PRESETS = ["lock", "screenOff", "suspend", "custom"];
+
+function defaultIdleBehaviors() {
+    return [
+        { id: "lock", name: "Lock", preset: "lock", timeout: 300, enabled: true, command: [], resumeCommand: [] },
+        { id: "screenOff", name: "Screen Off", preset: "screenOff", timeout: 360, enabled: true, command: [], resumeCommand: [] },
+        { id: "lockAndSuspend", name: "Lock & Suspend", preset: "suspend", timeout: 900, enabled: true, command: [], resumeCommand: [] }
+    ];
+}
+
+function normalizeArgv(raw) {
+    if (Array.isArray(raw))
+        return raw.map(part => String(part || "").trim()).filter(part => part.length > 0);
+    if (typeof raw === "string") {
+        const s = raw.trim();
+        return s.length > 0 ? s.split(/\s+/).filter(part => part.length > 0) : [];
+    }
+    return [];
+}
+
+function normalizeIdleBehaviors(raw, fallback) {
+    if (!Array.isArray(raw))
+        return Array.isArray(fallback) ? fallback.slice() : defaultIdleBehaviors();
+    const out = [];
+    const seen = {};
+    for (let i = 0; i < raw.length; ++i) {
+        const item = raw[i];
+        if (!isObj(item))
+            continue;
+        let id = String(item.id || "").trim();
+        if (!id)
+            id = "behavior-" + (i + 1);
+        while (seen[id])
+            id = id + "_" + (i + 1);
+        seen[id] = true;
+        const presetRaw = String(item.preset || "custom");
+        const preset = IDLE_PRESETS.indexOf(presetRaw) !== -1 ? presetRaw : "custom";
+        const defaultName = preset === "lock" ? "Lock" : preset === "screenOff" ? "Screen Off" : preset === "suspend" ? "Lock & Suspend" : "Custom";
+        const name = String(item.name || "").trim() || defaultName;
+        const t = Number(item.timeout);
+        const timeout = isFinite(t) ? Math.max(0, Math.min(86400, Math.round(t))) : 300;
+        const enabled = typeof item.enabled === "boolean" ? item.enabled : true;
+        out.push({
+            id: id,
+            name: name,
+            preset: preset,
+            timeout: timeout,
+            enabled: enabled,
+            command: normalizeArgv(item.command),
+            resumeCommand: normalizeArgv(item.resumeCommand)
+        });
+    }
+    return out;
+}
+
 var SCHEMA = {
     wallpaper: {
         bannerSource: { type: "string", default: "" },
@@ -227,14 +282,16 @@ var SCHEMA = {
         matugenScheme: { type: "enum", values: MATUGEN_SCHEMES, default: "scheme-content" },
         matugenTemplates: { type: "custom", default: function () { return {}; }, normalize: function (r) { return normalizeMatugenTemplates(r); } },
         mode: { type: "enum", values: ["dark", "light"], default: "dark" },
-        superKeyStyle: { type: "enum", values: ["text", "command"], default: "text" },
         lockScreenStyle: { type: "enum", values: ["default", "caelestia"], default: "default" },
-        settingsPanelStyle: { type: "enum", values: ["default", "dashboard"], default: "default" },
+        settingsPanelStyle: { type: "enum", values: ["default"], default: "default" },
         lyricSource: { type: "enum", values: ["kugou", "lrclib"], default: "kugou" },
         lyricOffsetMs: { type: "int", min: -5000, max: 5000, default: 0 },
         lyricFontSize: { type: "int", min: 16, max: 40, default: 26 },
         lyricAlbumArtTint: { type: "bool", default: false },
         lyricShowTranslation: { type: "bool", default: true },
+        lyricSecondaryMode: { type: "enum", values: ["auto", "translation", "romaji"], default: "auto" },
+        islandShowLyrics: { type: "bool", default: true },
+        lyricMediaFaceEnabled: { type: "bool", default: false },
         cursorTheme: { type: "string", default: "", trim: true, maxLength: 256, noControl: true },
         cursorSize: { type: "int", min: 12, max: 128, default: 24 },
         cursorHideWhenTyping: { type: "bool", default: false },
@@ -287,7 +344,9 @@ var SCHEMA = {
         quickSettingsSide: { type: "custom", default: "right", normalize: function (r) { return normalizeSidebarSide(r, "right"); } },
         width: { type: "int", min: 320, max: 640, default: 420 },
         opacity: { type: "real", min: 0, max: 1, sentinel: -1, default: -1 },
-        blurEnabled: { type: "bool", default: true }
+        blurEnabled: { type: "bool", default: true },
+        mediaCardCompact: { type: "bool", default: false },
+        collapseEmptyNotifications: { type: "bool", default: false }
     },
 
     notifications: {
@@ -324,10 +383,13 @@ var SCHEMA = {
         },
         weatherTemperatureUnit: { type: "enum", values: ["celsius", "fahrenheit"], default: "celsius" },
         systemTemperatureUnit: { type: "enum", values: ["celsius", "fahrenheit"], default: "celsius" },
+        launcherStyle: { type: "enum", values: ["spotlight", "edge"], default: "spotlight" },
         spotlightSearchEngine: { type: "string", default: "google", trim: true, nonEmpty: true },
         spotlightAppStyle: { type: "enum", values: ["list", "grid"], default: "list" },
-        spotlightAppOrder: { type: "enum", values: ["name", "usage"], default: "name" },
-        spotlightClipboardStyle: { type: "enum", values: ["default", "details"], default: "default" },
+        spotlightAppOrder: { type: "enum", values: ["smart", "most-used", "recently-used", "name"], default: "name" },
+        spotlightClipboardStyle: { type: "enum", values: ["notes", "details", "default"], default: "notes" },
+        clipboardAutoPasteMode: { type: "enum", values: ["auto", "ctrl_v", "ctrl_shift_v", "shift_insert"], default: "auto" },
+        clipboardOrderOnUse: { type: "enum", values: ["keep", "promote"], default: "keep" },
         systemMonitorGpuId: { type: "string", default: "auto", trim: true, nonEmpty: true },
         systemMonitorDiskDevice: { type: "string", default: "", trim: true },
         systemMonitorNetworkInterface: { type: "string", default: "", trim: true },
@@ -367,20 +429,13 @@ var SCHEMA = {
     },
 
     idle: {
-        policyEnabled: { type: "bool", default: true },
-        dimEnabled: { type: "bool", default: false },
-        dimTimeout: { type: "real", min: 0, max: 86400, default: 300 },
-        dimRespectInhibitors: { type: "bool", default: true },
-        dimFraction: { type: "real", min: 0.05, max: 1, default: 0.35 },
-        lockEnabled: { type: "bool", default: true },
-        lockTimeout: { type: "real", min: 0, max: 86400, default: 600 },
-        lockRespectInhibitors: { type: "bool", default: true },
-        displayOffEnabled: { type: "bool", default: true },
-        displayOffTimeout: { type: "real", min: 0, max: 86400, default: 900 },
-        displayOffRespectInhibitors: { type: "bool", default: true },
-        suspendEnabled: { type: "bool", default: false },
-        suspendTimeout: { type: "real", min: 0, max: 86400, default: 1800 },
-        suspendRespectInhibitors: { type: "bool", default: true }
+        enabled: { type: "bool", default: true },
+        fadeDuration: { type: "int", min: 0, max: 60, default: 2 },
+        behaviors: {
+            type: "custom",
+            default: function () { return defaultIdleBehaviors(); },
+            normalize: function (r, fb) { return normalizeIdleBehaviors(r, fb); }
+        }
     },
 
     display: {
@@ -404,22 +459,18 @@ var SCHEMA = {
                 schemaVersion: 1,
                 options: {
                     position: "bottom",
+                    style: "float",
+                    revealMode: "hover",
                     iconSize: 40,
-                    magnification: true,
-                    magnificationScale: 1.5,
-                    autoHide: true,
-                    launchBounce: true,
-                    showIndicators: true,
-                    showRecent: true,
-                    showThumbnails: true,
-                    previewSize: 160,
-                    contextPinning: true,
-                    surfaceStyle: "default",
-                    opacity: -1,
+                    dockHeight: 68,
+                    showBackground: true,
                     blurEnabled: true,
                     edgeMargin: 8,
-                    cornerRadius: 20,
-                    borderEnabled: true
+                    enableDragReorder: true,
+                    smartIndicator: true,
+                    showAllWindowDots: true,
+                    showOnOverview: true,
+                    revealDelayMs: 80
                 },
                 pinned: [{ kind: "app", desktopId: "org.nyxuri.Settings" }]
             };
@@ -437,6 +488,10 @@ var SCHEMA = {
                 tray: {
                     pinnedItems: [],
                     invertPinnedItems: true
+                },
+                media: {
+                    blockBrowsers: false,
+                    blockedPlayers: []
                 },
                 quickToggles: [
                     { type: "network", size: 2 },

@@ -81,12 +81,15 @@ class TestShellManagement(unittest.TestCase):
         self.assertTrue(os.path.isdir(os.path.join(repo_root, "shell", "commons")))
         self.assertTrue(os.path.isdir(os.path.join(repo_root, "shell", "ui")))
         self.assertTrue(os.path.isdir(os.path.join(repo_root, "shell", "services")))
-        self.assertTrue(os.path.isdir(os.path.join(repo_root, "shell", "plugins", "session")))
+        self.assertTrue(os.path.isdir(os.path.join(repo_root, "shell", "plugins", "power")))
 
         # Verify ActionGateway and SessionHost exist
         self.assertTrue(os.path.isfile(os.path.join(repo_root, "shell", "services", "ActionGateway.qml")))
-        self.assertTrue(os.path.isfile(os.path.join(repo_root, "shell", "plugins", "session", "SessionHost.qml")))
-        self.assertTrue(os.path.isfile(os.path.join(repo_root, "shell", "plugins", "session", "SessionPanel.qml")))
+        self.assertTrue(os.path.isfile(os.path.join(repo_root, "shell", "plugins", "power", "SessionHost.qml")))
+        self.assertTrue(os.path.isfile(os.path.join(repo_root, "shell", "plugins", "power", "SessionPanel.qml")))
+        self.assertTrue(os.path.isfile(os.path.join(repo_root, "shell", "plugins", "power", "IdleHost.qml")))
+        self.assertTrue(os.path.isfile(os.path.join(repo_root, "shell", "plugins", "power", "IdleBackend.qml")))
+        self.assertTrue(os.path.isfile(os.path.join(repo_root, "shell", "plugins", "power", "IdleFadeOverlay.qml")))
 
         # Verify old PowerMenu directory and service are completely deleted
         self.assertFalse(os.path.exists(os.path.join(repo_root, "shell", "Modules", "PowerMenu")))
@@ -160,10 +163,17 @@ class TestShellManagement(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(shell_dir, "assets")),
                          "shell/assets/ must stay dissolved (KM4.6)")
         self.assertFalse(os.path.exists(os.path.join(shell_dir, "licenses")))
-        license_text = open(os.path.join(shell_dir, "LICENSE"), encoding="utf-8").read()
+        with open(os.path.join(shell_dir, "LICENSE"), encoding="utf-8") as _lf:
+            license_text = _lf.read()
         self.assertIn("APPENDIX: THIRD-PARTY LICENSES AND PROVENANCE", license_text)
         self.assertIn("VERBATIM LICENSE TEXT: M3Shapes-Apache-2.0.txt", license_text)
         self.assertIn("VERBATIM LICENSE TEXT: ZenBrowser-MPL-2.0.txt", license_text)
+        self.assertNotIn("VERBATIM LICENSE TEXT: caelestia-shell-GPL-3.0.txt", license_text)
+        self.assertNotIn("VERBATIM LICENSE TEXT: end-4-dots-hyprland-GPL-3.0.txt", license_text)
+        table_section = license_text.split("-" * 78)[0]
+        for ref_path in set(re.findall(r"`((?:shell|tests)/[^`\s]+)`", table_section)):
+            self.assertTrue(os.path.exists(os.path.join(repo_root, ref_path)),
+                            f"shell/LICENSE cites missing path: {ref_path}")
         self.assertFalse(os.path.exists(os.path.join(shell_dir, "Components")))
         self.assertTrue(os.path.isfile(os.path.join(shell_dir, "ui", "ThemeIcon.qml")))
         self.assertTrue(os.path.isfile(os.path.join(shell_dir, "ui", "FileThemeIcon.qml")))
@@ -210,7 +220,7 @@ class TestShellManagement(unittest.TestCase):
         # KM4.5: plugins/<domain>/ = manifest.toml + code (one domain, one directory).
         expected_units = [
             "bar", "desktopcards", "dock", "launcher", "lock",
-            "notifications", "regionselector", "session", "settings",
+            "notifications", "power", "regionselector", "settings",
             "sidebars", "wallpaper"
         ]
         self.assertFalse(os.path.exists(os.path.join(shell_dir, "plugins", "map")))
@@ -244,7 +254,6 @@ class TestShellManagement(unittest.TestCase):
                 )
 
         # 5. Zero occurrences of obsolete imports across all QML/JS files
-        import re
         qs_mod_re = re.compile(r"import\s+qs\.([A-Za-z0-9_.]+)")
         for root_path, dirs, files in os.walk(shell_dir):
             if root_path == shell_dir:
@@ -498,9 +507,12 @@ class TestShellManagement(unittest.TestCase):
         # D4e: the host consumes the entry view of its OWN bar (multi-bar);
         # the settings-facing views stay editor-only.
         self.assertIn("filterLayout(root.barConfig ? root.barConfig.lanes.left : [])", bc_content)
-        self.assertIn("root.getWidgetUrl(modelData.widgetId)", bc_content)
         self.assertIn("widgetEntry: modelData", bc_content)
-        self.assertIn("root.injectWidgetEntry(this, modelData)", bc_content)
+        with open(os.path.join(shell_dir, "plugins", "bar", "BarCapsule.qml"), "r", encoding="utf-8") as f:
+            capsule = f.read()
+        self.assertIn("BarWidgetFiles.fileFor(root.widgetName)", capsule)
+        self.assertIn("onLoaded: root.applyContext(item, root.widgetEntry)", capsule)
+        self.assertIn("item.widgetEntry = entry", capsule)
 
     def test_p3_notification_island_chain_contracts(self):
         repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -730,10 +742,10 @@ class TestShellManagement(unittest.TestCase):
                         rel_p = os.path.relpath(full_p, shell_dir)
                         if rel_p == "services/ActionGateway.qml":
                             continue
-                        # S0-5: the compositor driver is the sole argv truth
-                        # for the niri dialect; its exec calls are the
-                        # confined channel, not a gateway bypass.
-                        if rel_p == "services/NiriDriver.qml":
+                        # S0-5 / T5: compositor drivers are the sole argv truth
+                        # for their dialects; their exec calls are the confined
+                        # channel, not a gateway bypass.
+                        if rel_p in ("plugins/niri/Driver.qml", "plugins/umbriel/Driver.qml"):
                             continue
                         with open(full_p, "r", encoding="utf-8") as f:
                             c = f.read()
@@ -755,7 +767,6 @@ class TestShellManagement(unittest.TestCase):
             "services/BluetoothService.qml",
             "plugins/launcher/FileSearchService.qml",
             "plugins/launcher/SpotlightSearchService.qml",
-            "plugins/launcher/SpotlightToolService.qml",
             "plugins/wallpaper/WallpaperService.qml",
         ]
         for rel in high_risk_files:
@@ -1223,10 +1234,10 @@ class TestShellManagement(unittest.TestCase):
         migrated_services = [
             "plugins/launcher/FileSearchService.qml",
             "plugins/launcher/SpotlightSearchService.qml",
-            "plugins/launcher/SpotlightToolService.qml",
+            # SpotlightToolService.qml was retired when heavy external launcher tools were removed.
             "services/MediaPalette.qml",
             "plugins/sidebars/quicksettings/QuickToggleConfig.qml",
-            "plugins/sidebars/dashboard/infotools/TodoService.qml",
+            "services/TodoService.qml",
             "archive/settings/autostart/AutostartService.qml",
             "archive/settings/displays/DisplayConfigService.qml",
         ]
@@ -1244,17 +1255,20 @@ class TestShellManagement(unittest.TestCase):
         old_service_names = [
             "FileSearchService.qml",
             "SpotlightToolService.qml",
-            "AudioRecordingService.qml",
-            "RecordingService.qml",
             "TrayService.qml",
             "QuickToggleConfig.qml",
-            "TodoService.qml",
             "AutostartService.qml",
             "DisplayConfigService.qml",
         ]
         for name in old_service_names:
             old_file = os.path.join(shell_dir, "services", name)
             self.assertFalse(os.path.exists(old_file), f"Old service duplicate must not exist in app/services: {old_file}")
+
+        # RecordingService/AudioRecordingService are live QML services again
+        # (island recording face); they have no app-layer counterpart and are
+        # owned by the shell services domain, not this retired-duplicate list.
+        self.assertTrue(os.path.isfile(os.path.join(shell_dir, "services", "RecordingService.qml")))
+        self.assertTrue(os.path.isfile(os.path.join(shell_dir, "services", "AudioRecordingService.qml")))
 
         # 4. Redundant forwarders and duplicate wrappers physically deleted
         self.assertFalse(os.path.exists(os.path.join(shell_dir, "plugins", "bar", "island", "tools", "ToolsBackend.qml")),
@@ -1295,7 +1309,7 @@ class TestShellManagement(unittest.TestCase):
                          "cava-colors.ini template must stay deleted")
         with open(os.path.join(shell_dir, "commons", "assets", "templates", "config.toml"), "r", encoding="utf-8") as f:
             registry_content = f.read()
-        self.assertNotIn("cava", registry_content)
+        self.assertNotIn("cava-colors.ini", registry_content)
         self.assertNotIn("yazi", registry_content)
 
         # 4. AudioSpectrum and WindowPreviewService stubs deleted
@@ -1326,7 +1340,6 @@ class TestShellManagement(unittest.TestCase):
         self.assertTrue(os.path.isfile(calendar_layout))
         self.assertFalse(os.path.exists(os.path.join(shell_dir, "plugins", "sidebars", "dashboard", "infotools", "calendar_layout.js")))
 
-        import re
         pascal_case_re = re.compile(r"^[A-Z][a-zA-Z0-9]*\.js$")
         for root_dir, dirs, files in os.walk(shell_dir):
             if any(part in root_dir for part in ["native", "references", "build"]):
@@ -1415,9 +1428,11 @@ class TestShellManagement(unittest.TestCase):
         NiriDriver is the only live file allowed to speak niri's dialect."""
         repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         shell_dir = os.path.join(repo_root, "shell")
-        driver_path = os.path.join(shell_dir, "services", "NiriDriver.qml")
+        driver_path = os.path.join(shell_dir, "plugins", "niri", "Driver.qml")
+        umbriel_path = os.path.join(shell_dir, "plugins", "umbriel", "Driver.qml")
         surface_path = os.path.join(shell_dir, "services", "CompositorDriver.qml")
-        self.assertTrue(os.path.isfile(driver_path), f"NiriDriver.qml must exist at {driver_path}")
+        self.assertTrue(os.path.isfile(driver_path), f"Niri plugin Driver.qml must exist at {driver_path}")
+        self.assertTrue(os.path.isfile(umbriel_path), f"Umbriel plugin Driver.qml must exist at {umbriel_path}")
         self.assertTrue(os.path.isfile(surface_path), f"CompositorDriver.qml must exist at {surface_path}")
 
         with open(driver_path, "r", encoding="utf-8") as f:
@@ -1426,8 +1441,7 @@ class TestShellManagement(unittest.TestCase):
             surface_content = f.read()
 
         # 1. Driver contract invariants: the niri dialect (socket env, argv)
-        # and the IPC machinery are confined to this one file.
-        self.assertIn("pragma Singleton", driver_content)
+        # and the IPC machinery are confined to the niri plugin.
         self.assertIn("Component.onDestruction", driver_content)
         self.assertIn("eventStreamSocket", driver_content)
         self.assertIn("requestSocket", driver_content)
@@ -1441,18 +1455,19 @@ class TestShellManagement(unittest.TestCase):
         self.assertIn('Quickshell.env("NIRI_SOCKET")', driver_content)
         self.assertIn("setMonitorsPower", driver_content)
         self.assertIn("quitSession", driver_content)
+        self.assertIn("CompositorDriver.attachDriver(root)", driver_content)
 
-        # 2. Surface contract: the singleton facade projects the driver and
-        # carries no niri dialect of its own.
+        # 2. Surface contract: the singleton facade projects the active plugin
+        # driver and carries no compositor IPC dialect of its own.
         self.assertIn("pragma Singleton", surface_content)
-        self.assertIn("NiriDriver.isNiri", surface_content)
+        self.assertIn("function attachDriver(driver)", surface_content)
         self.assertNotIn("niri msg", surface_content)
-        self.assertNotIn("NIRI_SOCKET", surface_content)
+        self.assertNotIn("umbriel msg", surface_content)
         self.assertIn("readonly property bool available:", surface_content)
         self.assertIn("function quitSession()", surface_content)
         self.assertIn("function setMonitorsPower(", surface_content)
 
-        # 2a. Only the surface may reference the driver (single dial point).
+        # 2a. No file outside plugins/niri/ may reference NiriConfigBackend.
         driver_referrers = []
         for scope_dir in ["plugins", "services", "ui", "commons"]:
             target_path = os.path.join(shell_dir, scope_dir)
@@ -1462,12 +1477,13 @@ class TestShellManagement(unittest.TestCase):
                         continue
                     full_path = os.path.join(root_dir, f)
                     rel = os.path.relpath(full_path, shell_dir)
-                    if rel in ("services/NiriDriver.qml", "services/CompositorDriver.qml"):
+                    if rel.startswith("plugins/niri/"):
                         continue
                     with open(full_path, "r", encoding="utf-8") as qml_f:
-                        if "NiriDriver" in qml_f.read():
+                        txt = qml_f.read()
+                        if "NiriDriver" in txt or "NiriConfigService" in txt or "NiriConfigBackend" in txt:
                             driver_referrers.append(rel)
-        self.assertEqual(driver_referrers, [], f"Only CompositorDriver may reach the driver: {driver_referrers}")
+        self.assertEqual(driver_referrers, [], f"Niri driver/config must stay inside plugins/niri/: {driver_referrers}")
 
         # 2b. S0-5 death sentence: the NiriService name must stay dead across
         # the live tree (references/ is a read-only upstream mirror).
@@ -1496,7 +1512,7 @@ class TestShellManagement(unittest.TestCase):
                         continue
                     full_path = os.path.join(root_dir, f)
                     rel = os.path.relpath(full_path, shell_dir)
-                    if rel == "services/NiriDriver.qml":
+                    if rel == "plugins/niri/Driver.qml":
                         continue
                     with open(full_path, "r", encoding="utf-8") as qml_f:
                         if '["niri"' in qml_f.read():
@@ -1537,7 +1553,7 @@ class TestShellManagement(unittest.TestCase):
                 self.assertIn(pattern, cf.read(), f"{rel_path} must reference {pattern}")
 
         # 5. Assert ROADMAP status updated
-        roadmap_path = os.path.join(repo_root, "shell", "ROADMAP.md")
+        roadmap_path = os.path.join(repo_root, "ROADMAP.md")
         with open(roadmap_path, "r", encoding="utf-8") as rf:
             roadmap_content = rf.read()
         # D 卷 docs-charter：实施明细只进追加式台账（ROADMAP 的 R 表已随
@@ -1608,8 +1624,8 @@ class TestShellManagement(unittest.TestCase):
         shell_dir = os.path.join(repo_root, "shell")
 
         # 1. The compositor driver is the sole runtime entry for compositor
-        # state & IPC (S0-5: NiriDriver behind the CompositorDriver surface)
-        niri_service_path = os.path.join(shell_dir, "services", "NiriDriver.qml")
+        # state & IPC (T5: plugins/niri/Driver.qml behind CompositorDriver)
+        niri_service_path = os.path.join(shell_dir, "plugins", "niri", "Driver.qml")
         self.assertTrue(os.path.isfile(niri_service_path))
         with open(niri_service_path, "r", encoding="utf-8") as f:
             ns_content = f.read()
@@ -1618,13 +1634,12 @@ class TestShellManagement(unittest.TestCase):
         self.assertIn("property var windows:", ns_content)
         self.assertIn("property string currentOutput:", ns_content)
 
-        # 2. Units tier self-containment: expected domains exist (B1: 11 units
-        # — the island merged into plugins/bar/island as a layout part)
+        # 2. Units tier self-containment: expected domains exist
         units_dir = os.path.join(shell_dir, "plugins")
         expected_domains = [
             "bar", "desktopcards", "dock", "launcher", "lock",
-            "notifications", "regionselector", "session", "settings",
-            "sidebars", "wallpaper"
+            "niri", "notifications", "power", "regionselector", "settings",
+            "sidebars", "umbriel", "wallpaper"
         ]
         for domain in expected_domains:
             self.assertTrue(os.path.isdir(os.path.join(units_dir, domain)), f"Domain {domain} must exist in plugins/")
@@ -1642,7 +1657,7 @@ class TestShellManagement(unittest.TestCase):
                     self.assertNotIn("import Clavis", code, f"{file} must not import Clavis")
 
         # 4. Roadmap status reflects R4-C-05 and R4-C-06 completion
-        roadmap_path = os.path.join(repo_root, "shell", "ROADMAP.md")
+        roadmap_path = os.path.join(repo_root, "ROADMAP.md")
         with open(roadmap_path, "r", encoding="utf-8") as rf:
             roadmap_content = rf.read()
         # D 卷 docs-charter：实施明细只进追加式台账（ROADMAP 的 R 表已随
@@ -1703,7 +1718,7 @@ class TestShellManagement(unittest.TestCase):
         self.assertTrue(os.access(run_tests, os.X_OK))
 
         # 7. Roadmap status reflects R5 completion
-        roadmap_path = os.path.join(repo_root, "shell", "ROADMAP.md")
+        roadmap_path = os.path.join(repo_root, "ROADMAP.md")
         with open(roadmap_path, "r", encoding="utf-8") as rf:
             roadmap_content = rf.read()
         # D 卷 docs-charter：实施明细只进追加式台账（ROADMAP 的 R 表已随
@@ -1769,8 +1784,8 @@ class TestShellManagement(unittest.TestCase):
                         f"Found interval: 0 in {full_p} - must use Qt.callLater or non-zero interval",
                     )
 
-        # TimerService stopwatchTimer interval is 100ms (not 10ms)
-        timer_service_path = os.path.join(shell_dir, "plugins", "sidebars", "dashboard", "infotools", "TimerService.qml")
+        # TimerState stopwatch timer interval is 100ms (not 10ms)
+        timer_service_path = os.path.join(shell_dir, "services", "TimerState.qml")
         with open(timer_service_path, "r", encoding="utf-8") as f:
             ts_code = f.read()
         self.assertIn("interval: 100", ts_code)
@@ -1804,7 +1819,7 @@ class TestShellManagement(unittest.TestCase):
                     self.assertLessEqual(destruction_count, 1, f"Duplicate Component.onDestruction in {full_p}")
 
         # 4. Roadmap status reflects R6 completion
-        roadmap_path = os.path.join(repo_root, "shell", "ROADMAP.md")
+        roadmap_path = os.path.join(repo_root, "ROADMAP.md")
         with open(roadmap_path, "r", encoding="utf-8") as rf:
             roadmap_content = rf.read()
         # D 卷 docs-charter：实施明细只进追加式台账（ROADMAP 的 R 表已随
@@ -1906,7 +1921,7 @@ class TestShellManagement(unittest.TestCase):
         self.assertIn("SettingsSearch.cancelSearch();", sb_code)
 
         # 5. Roadmap reflects R9 completion
-        roadmap_path = os.path.join(repo_root, "shell", "ROADMAP.md")
+        roadmap_path = os.path.join(repo_root, "ROADMAP.md")
         with open(roadmap_path, "r", encoding="utf-8") as f:
             roadmap_code = f.read()
         # D 卷 docs-charter：R 表已退役，完成证据 = 台账分节 + 基线行。
@@ -1933,7 +1948,7 @@ class TestShellManagement(unittest.TestCase):
         def read(rel):
             target = os.path.join(shell_dir, rel)
             if rel == "ROADMAP.md" and not os.path.exists(target):
-                target = os.path.join(repo_root, "shell", "ROADMAP.md")
+                target = os.path.join(repo_root, "ROADMAP.md")
             with open(target, "r", encoding="utf-8") as f:
                 return f.read()
 
@@ -1970,7 +1985,7 @@ class TestShellManagement(unittest.TestCase):
         # 2b. Unit-owned IPC surfaces live in the unit roots.
         self.assertIn('target: "lock"', read("plugins/lock/Lock.qml"))
         self.assertIn('target: "spotlight"', read("plugins/launcher/LauncherHost.qml"))
-        self.assertIn('target: "power-menu"', read("plugins/session/SessionHost.qml"))
+        self.assertIn('target: "power-menu"', read("plugins/power/SessionHost.qml"))
         self.assertIn('target: "control-center"', read("plugins/settings/SettingsHost.qml"))
 
         # 3. WallpaperService owns its catalog action surface.
@@ -1979,23 +1994,21 @@ class TestShellManagement(unittest.TestCase):
         # 4. Theme truth closure: system scheme changes reach themeMode; the
         # generated palette lives in nyxuri/ with no legacy fallback.
         theme_svc = read("services/ThemeService.qml")
+        color_svc = read("services/ColorExtractionService.qml")
         self.assertIn("function toggleThemeMode", theme_svc)
         self.assertIn("onSystemThemeModeObserved", theme_svc)
-        self.assertIn('"/nyxuri/colors.json"', theme_svc)
         self.assertNotIn("clavis", theme_svc)
-        self.assertIn("--generated-home", theme_svc)
-        self.assertNotIn("--templates", theme_svc)
+        self.assertIn('"/nyxuri/colors.json"', color_svc)
+        self.assertIn('"/nyxuri/scheme-previews.json"', color_svc)
+        self.assertNotIn("clavis", color_svc)
+        self.assertIn("--generated-home", color_svc)
+        self.assertIn("--no-previews", color_svc)
+        self.assertNotIn("--templates", color_svc)
         self.assertIn("systemThemeModeObserved", read("services/UiPreferences.qml"))
         template_svc = read("services/TemplateService.qml")
-        self.assertIn('"/nyxuri/scheme-previews.json"', template_svc)
+        self.assertNotIn("scheme-previews.json", template_svc)
         self.assertNotIn("clavis", template_svc)
         self.assertIn('"/nyxuri/palette-modes.json"', template_svc)
-
-        # The previews FileView left the page: UI files carry no file I/O.
-        themes_page = read("plugins/settings/dashwindow/DashboardThemesPage.qml")
-        self.assertNotIn("FileView", themes_page)
-        self.assertNotIn("Quickshell.Io", themes_page)
-        self.assertIn("TemplateService.schemePreviews", themes_page)
 
         # 5. The generation script assembles palettes from matugen --json;
         # the Tera render path is retired.
@@ -2013,18 +2026,16 @@ class TestShellManagement(unittest.TestCase):
         for allowlisted in ("plugins/lock/Lock.qml", "plugins/lock/PreLockCapture.qml"):
             self.assertIn(allowlisted, audit_src)
 
-        # 7. Dock force-quit is a gateway action, not a popup-owned Process.
-        popup = read("plugins/dock/DockPreviewPopup.qml")
+        # 7. Dock context menu stays free of direct Process execution.
+        popup = read("plugins/dock/DockContextMenu.qml")
         self.assertNotIn("Process {", popup)
         self.assertNotIn("property Process", popup)
-        self.assertIn('"dock:force-quit"', popup)
 
         # 8. Color picker and screenshot actions route via GlobalActions / ActionGateway.
-        util_path = os.path.join(shell_dir, "plugins", "bar", "UtilButtons.qml")
-        with open(util_path, "r", encoding="utf-8") as f:
-            util_code = f.read()
-        self.assertIn('GlobalActions.runById("color-picker"', util_code)
-        self.assertIn('GlobalActions.runById("screenshot"', util_code)
+        color_code = read("plugins/bar/ColorPickerWidget.qml")
+        self.assertIn('GlobalActions.runById("color-picker"', color_code)
+        snip_code = read("plugins/bar/ScreenSnipWidget.qml")
+        self.assertIn('GlobalActions.runById("screenshot"', snip_code)
         probe_script = os.path.join(shell_dir, "scripts", "theme", "probe-tool.sh")
         self.assertTrue(os.path.isfile(probe_script) and os.access(probe_script, os.X_OK),
                         "probe-tool.sh missing or not executable")
@@ -2049,7 +2060,7 @@ class TestShellManagement(unittest.TestCase):
         def read(rel):
             target = os.path.join(shell_dir, rel)
             if rel == "ROADMAP.md" and not os.path.exists(target):
-                target = os.path.join(repo_root, "shell", "ROADMAP.md")
+                target = os.path.join(repo_root, "ROADMAP.md")
             with open(target, "r", encoding="utf-8") as f:
                 return f.read()
 
@@ -2123,9 +2134,12 @@ class TestShellManagement(unittest.TestCase):
         self.assertIn("atomicWrites: true", state)
 
         # 6. Compositor reconnection is publicly visible and recoverable.
-        niri = read("services/NiriDriver.qml")
+        niri = read("plugins/niri/Driver.qml")
+        umbriel = read("plugins/umbriel/Driver.qml")
         self.assertIn("readonly property bool reconnecting: reconnectTimer.running", niri)
         self.assertIn("function reconnect()", niri)
+        self.assertIn("readonly property bool reconnecting: reconnectTimer.running", umbriel)
+        self.assertIn("function reconnect()", umbriel)
 
         # 7. IPC diagnostics() delegates; shell.qml stays a thin assembler.
         app = read("shell.qml")
@@ -2134,11 +2148,7 @@ class TestShellManagement(unittest.TestCase):
         self.assertIn("host.diagnosticsJson()", app)
         self.assertNotIn("JSON.stringify(ShellControlService.buildDiagnostics()", app)
 
-        # 8. Dashboard-style routes land somewhere sensible.
-        dashboard = read("plugins/settings/dashwindow/DashboardContent.qml")
-        self.assertIn('"shell": "settings"', dashboard)
-
-        # 9. The manifest search anchors carry the new route and sections
+        # 8. The manifest search anchors carry the new route and sections
         #    (S0-2: SearchCatalog.js retired — [[settings]] blocks with a
         #    `route` key are the searchable section truth).
         with open(os.path.join(shell_dir, "plugins", "settings", "manifest.toml"), "rb") as f:
@@ -2160,7 +2170,7 @@ class TestShellManagement(unittest.TestCase):
         shell_dir = os.path.join(repo_root, "shell")
 
         # 1. SessionPanel actions and badges: 5 items (1~5), no hibernate
-        panel_path = os.path.join(shell_dir, "plugins", "session", "SessionPanel.qml")
+        panel_path = os.path.join(shell_dir, "plugins", "power", "SessionPanel.qml")
         with open(panel_path, "r", encoding="utf-8") as f:
             panel_content = f.read()
         self.assertIn('"action": "lock"', panel_content)
@@ -2183,7 +2193,7 @@ class TestShellManagement(unittest.TestCase):
         self.assertNotIn("Qt.Key_H:", panel_content)
 
         # 2. SessionHost closes immediately before triggering action
-        host_path = os.path.join(shell_dir, "plugins", "session", "SessionHost.qml")
+        host_path = os.path.join(shell_dir, "plugins", "power", "SessionHost.qml")
         with open(host_path, "r", encoding="utf-8") as f:
             host_content = f.read()
         self.assertIn("root.close();", host_content)
@@ -2204,18 +2214,18 @@ class TestShellManagement(unittest.TestCase):
 
         # 3.5 Idle suspend goes through the secure lock pipeline, not a direct
         # loginctl call that would suspend without locking.
-        idle_path = os.path.join(shell_dir, "services", "IdleService.qml")
+        idle_path = os.path.join(shell_dir, "plugins", "power", "IdleBackend.qml")
         with open(idle_path, "r", encoding="utf-8") as f:
             idle_content = f.read()
         self.assertNotIn("loginctl", idle_content)
         self.assertNotIn("suspendProcess", idle_content)
-        self.assertIn("signal suspendRequested", idle_content)
-        self.assertIn("function reportSuspendResult", idle_content)
-        app_shell_path = os.path.join(shell_dir, "shell.qml")
-        with open(app_shell_path, "r", encoding="utf-8") as f:
-            app_shell_content = f.read()
-        self.assertIn("onSuspendRequested", app_shell_content)
-        self.assertIn('ActionGateway.powerAction("suspend", "idle")', app_shell_content)
+        self.assertNotIn("sh -c", idle_content)
+        self.assertIn('ActionGateway.powerAction("suspend", "idle")', idle_content)
+        self.assertIn("ActionGateway.sessionLocker", idle_content)
+        fade_path = os.path.join(shell_dir, "plugins", "power", "IdleFadeOverlay.qml")
+        with open(fade_path, "r", encoding="utf-8") as f:
+            fade_content = f.read()
+        self.assertIn("fadePending", fade_content)
 
         # 4. Lock.qml has heartbeat timer, screensChanged listener, and uses PersonalizationConfig.lockScreenStyle
         lock_path = os.path.join(shell_dir, "plugins", "lock", "Lock.qml")
@@ -2257,5 +2267,4 @@ class TestShellManagement(unittest.TestCase):
 
         # 8. Hard shell restart is bound to Mod+Alt+R (Mod+Shift+R is niri config reload)
         self.assertIn('Mod+Alt+R repeat=false { spawn "~/.config/nyxuri/scripts/shell-action.sh" "restart"; }', binds_content)
-
 

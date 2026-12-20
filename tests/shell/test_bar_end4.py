@@ -42,7 +42,7 @@ class BarEnd4ContractTest(unittest.TestCase):
         promoted = [
             "RoundCorner.qml",
             "Divisor.qml",
-            "BarGroup.qml",
+            "BarCapsule.qml",
             "StyledPopupHeaderRow.qml",
             "StyledPopupValueRow.qml",
         ]
@@ -51,13 +51,13 @@ class BarEnd4ContractTest(unittest.TestCase):
             self.assertTrue(os.path.isfile(path), f"Missing promoted file {name} in {BAR_DIR}")
 
     def test_fork_and_trim_headers(self):
-        for name in ["RoundCorner.qml", "Divisor.qml", "BarGroup.qml", "StyledPopupHeaderRow.qml", "StyledPopupValueRow.qml"]:
+        for name in ["RoundCorner.qml", "StyledPopupHeaderRow.qml", "StyledPopupValueRow.qml"]:
             content = read_bar_file(name)
             self.assertIn("Fork & Trim: end4-pC", content, f"{name} missing Fork & Trim header")
             self.assertIn("GPL-3", content, f"{name} missing GPL-3 notice")
 
     def test_no_bare_import_qs(self):
-        for name in ["RoundCorner.qml", "Divisor.qml", "BarGroup.qml", "StyledPopupHeaderRow.qml", "StyledPopupValueRow.qml", "BarContent.qml"]:
+        for name in ["RoundCorner.qml", "Divisor.qml", "BarCapsule.qml", "StyledPopupHeaderRow.qml", "StyledPopupValueRow.qml", "BarContent.qml"]:
             content = read_bar_file(name)
             for line in content.splitlines():
                 stripped = line.strip()
@@ -66,21 +66,17 @@ class BarEnd4ContractTest(unittest.TestCase):
                     f"{name} contains invalid bare 'import qs': {line}"
                 )
 
-    def test_bar_group_trims_and_bindings(self):
-        content = read_bar_file("BarGroup.qml")
-        # B8.1: the group is a full end4 fork again — the per-widget style
-        # editor is wired, and persistence goes through PersonalizationConfig
-        # instead of the read-only Config bridge.
-        self.assertIn("BarGroupStylePopup", content, "BarGroup must wire the right-click style editor")
-        self.assertIn("PersonalizationConfig.setBarEntryStyle", content, "widget styles must persist via the entry (D4c uid protocol)")
-        # D4f: style resolution flows through BarStyle.js from the injected per-bar axes.
+    def test_bar_capsule_contracts(self):
+        content = read_bar_file("BarCapsule.qml")
+        self.assertIn("signal editRequested(", content, "BarCapsule must emit right-click edit signal")
+        self.assertIn("PersonalizationConfig.setBarEntryOverride", read_bar_file("BarWidgetPage.qml"), "widget styles must persist via the entry (D4c uid protocol)")
         self.assertIn("readonly property var styleContext: BarStyle.resolve(root.barAxes)", content)
-        self.assertIn("resolvedGroupColor", content, "BarGroup must consume bar.groupColor")
-        self.assertIn("paintBackground", content, "BarGroup must honour paintBackground")
-        self.assertIn("isSegmented", content, "BarGroup must implement segmented borders")
-        self.assertIn("isMaterial", content)
+        self.assertIn("resolvedDefaultFill", content, "BarCapsule must consume resolved groupColor")
+        self.assertIn("showsBackground", content, "BarCapsule must honour background visibility")
+        self.assertIn("separateCorners", content, "BarCapsule must handle capsule vs fused corners")
         self.assertIn("startRadius", content)
         self.assertIn("endRadius", content)
+        self.assertIn("BarLiveEditorWindow", read_bar_file("BarContent.qml"))
 
     def test_bar_content_centered_lanes(self):
         content = read_bar_file("BarContent.qml")
@@ -96,48 +92,32 @@ class BarEnd4ContractTest(unittest.TestCase):
         # B9.3: the island is a layout member, not a second config gate.
         self.assertNotIn("PersonalizationConfig.islandEnabled", content)
         self.assertNotIn('filtered.filter(name => name !== "island")', content)
-        # Only the active style branch instantiates widgets.
-        self.assertIn("active: root.isMaterial", content)
-        self.assertIn("active: !root.isMaterial", content)
+        # Single-tree lane host (D4i): BarCapsule delegates, no twin-branch duplication.
+        self.assertIn("BarCapsule {", content)
+        self.assertNotIn("rightMaterialGroups", content)
 
     def test_material_helper_is_the_single_source(self):
-        # D4f: BarStyle.js is the single pure style resolver for plugins/bar/;
-        # per-bar widgets consume BarStyle.isTinted(root.barAxes), never global enums.
+        # D4f/v8: BarStyle.js is the single pure style resolver for plugins/bar/;
+        # BarCapsule & DynamicIsland consume BarStyle; widgets no longer fork on tint.
         style_js = read_bar_file("BarStyle.js")
         self.assertIn("function isTinted(axes)", style_js)
-        for name in ("Media.qml", "SysTray.qml", "UtilButtons.qml",
-                     "Divisor.qml", "Visualizer.qml", "BatteryIndicator.qml"):
+        for name in ("BarCapsule.qml", "DynamicIsland.qml"):
             content = read_bar_file(name)
-            self.assertIn("BarStyle.isTinted(root.barAxes)", content, name)
+            self.assertIn("BarStyle.", content, name)
             self.assertNotIn("Config.options.bar.cornerStyle", content, f"{name} reads global cornerStyle")
 
-    def test_system_icons_are_the_inir_fork(self):
-        content = read_bar_file("SystemIcons.qml")
-        self.assertIn("Fork & Trim: iNiR", content)
-        self.assertIn("KeyboardIndicators", content)
-        self.assertIn("HyprlandXkbIndicator", content)
-        self.assertIn("contentColorOverridden", content)
-        # B9.2: every status is its own fixed 26px slot, so a conditional icon
-        # never changes its neighbours' width.
-        self.assertGreaterEqual(content.count("SystemIconSlot {"), 5)
-        self.assertIn("PeripheralBattery.lowDevices", content)
-        self.assertIn("PeripheralBattery.isCritical", content)
-        self.assertIn("root.openQuickSettings(\"audio\")", content)
-        self.assertIn("root.openQuickSettings(\"network\")", content)
-        self.assertIn("root.openQuickSettings(\"bluetooth\")", content)
-        self.assertIn("VolumeService.toggleSourceMute", content)
-        self.assertIn("Appearance.sizes.barUtilIconSize", read_bar_file("SystemIconSlot.qml"))
-        self.assertIn("Appearance.sizes.barPowerButtonSize", read_bar_file("PowerButton.qml"))
-        # UtilButton keeps the end4 hover expansion for the quick-settings row;
-        # the status slot deliberately does not.
-        self.assertIn("hovered ? 54 : 26", read_bar_file("UtilButton.qml"))
-        slot = read_bar_file("SystemIconSlot.qml")
-        self.assertNotIn("hovered ? 54 : 26", slot)
-        self.assertIn("readonly property int slotSize: 26", slot)
-        self.assertIn("M3ToolTip {", slot)
-        self.assertIn("signal wheeled(real delta)", slot)
+    def test_atomic_status_widgets_replace_system_icons_bundle(self):
+        for name in ("VolumeWidget.qml", "MicrophoneWidget.qml", "KeyboardLayoutWidget.qml",
+                     "NetworkWidget.qml", "BluetoothWidget.qml", "NotificationHistoryWidget.qml"):
+            content = read_bar_file(name)
+            self.assertIn("AtomicBarPillWidget", content, name)
+        notif = read_bar_file("NotificationHistoryWidget.qml")
+        self.assertIn("NotificationService", notif)
+        pill = read_bar_file("AtomicBarPillWidget.qml")
+        self.assertIn("contentColorOverridden", pill)
+        self.assertIn("signal wheeled(int delta)", pill)
         self.assertFalse(os.path.exists(os.path.join(BAR_DIR, "NotificationUnreadCount.qml")),
-                         "the embedded notification widget must fold into the status slot")
+                         "the embedded notification widget must fold into NotificationHistoryWidget")
 
     def test_peripheral_battery_service_is_the_end4_fork(self):
         content = read_services_file("PeripheralBattery.qml")
@@ -174,10 +154,8 @@ class BarEnd4ContractTest(unittest.TestCase):
         self.assertNotIn("console.log(", content)
 
     def test_self_hiding_widgets_collapse_their_group(self):
-        group = read_bar_file("BarGroup.qml")
-        # `Item.visible` reports effective visibility, so reading it here would
-        # deadlock a group that hid once (the hidden group masks the child).
-        self.assertIn('"barWidgetVisible" in root.loadedWidget', group)
+        group = read_bar_file("BarCapsule.qml")
+        self.assertIn("root.singleItem.barWidgetVisible", group)
         self.assertIn("visible: root.hasContent", group)
         media = read_bar_file("Media.qml")
         self.assertIn("readonly property bool barWidgetVisible: root.shouldShow", media)
@@ -204,48 +182,35 @@ class BarEnd4ContractTest(unittest.TestCase):
         # D4b: the divider axes are separator entry overrides.
         self.assertIn('BarWidgetDefaults.option("separator", root.widgetEntry, "style")', content)
         self.assertIn('BarWidgetDefaults.option("separator", root.widgetEntry, "spacing")', content)
-        self.assertIn("isMaterial", content)
         self.assertIn("vertical", content)
 
     def test_b9_6_content_color_covers_every_styleable_widget(self):
-        """The right-click style editor drives contentColor through BarGroup's
-        Bindings; every widget that lost the properties in the Clavis purge
-        has them back per end4."""
-        for name in ("ClockWidget.qml", "Resources.qml", "Resource.qml",
-                     "BatteryIndicator.qml", "Divisor.qml", "UtilButtons.qml",
+        for name in ("ClockWidget.qml",
+                     "BatteryIndicator.qml", "Divisor.qml",
                      "Media.qml", "Workspaces.qml"):
             content = read_bar_file(name)
             self.assertIn("property color contentColor", content, name)
             self.assertIn("contentColorOverridden", content, name)
-        # BarGroup's probe-then-bind contract still finds the properties.
-        group = read_bar_file("BarGroup.qml")
-        self.assertIn('"contentColor" in root.loadedWidget', group)
-        self.assertIn('"contentColorOverridden" in root.loadedWidget', group)
-        # The end4 override semantics at the use sites.
-        self.assertIn("root.contentColorOverridden ? root.contentColor : Appearance.colors.colOnLayer1",
-                      read_bar_file("Media.qml"), "media non-material text honours the override")
-        self.assertIn('text: "• "', read_bar_file("Divisor.qml"), "end4 dot glyph")
+        capsule = read_bar_file("BarCapsule.qml")
+        self.assertIn("item.contentColor !== undefined", capsule)
+        self.assertIn("item.contentColorOverridden !== undefined", capsule)
+        self.assertIn("readonly property color mediaInk: root.contentColor",
+                      read_bar_file("Media.qml"))
+        self.assertIn('text: "•"', read_bar_file("Divisor.qml"), "end4 dot glyph")
 
     def test_b9_6_workspaces_is_the_end4_fork_with_fixed_slots(self):
         content = read_bar_file("Workspaces.qml")
         self.assertIn("Fork & Trim: end4-pC", content)
-        # Slot count follows the iNiR original's dynamicCount semantics —
-        # exactly the workspaces niri reports on the output (empty ones
-        # persist), budget-capped with group paging. Not end4's fixed grid.
-        # D4b: the budget is the entry's `shown` axis.
         self.assertIn('BarWidgetDefaults.option("workspaces", root.widgetEntry, "shown")', content)
         self.assertIn("root.group * root.shownBudget + index + 1", content)
         self.assertIn("existingMaxIdx", content)
         self.assertIn("Math.max(1, Math.min(root.shownBudget, root.existingMaxIdx - root.group * root.shownBudget))", content)
         self.assertIn("(root.activeNumber - 1) % root.shownBudget", content)
         self.assertIn("fakeWorkspace", content)
-        # end4 metrics: tinted material slots are wider (30), default 26.
-        self.assertIn("BarStyle.isTinted(root.barAxes) ? 30 : 26", content)
-        # Four styles through the verbatim WorkspacesAlt fork.
+        self.assertIn("pillSize", content)
         self.assertIn("WorkspacesAlt", content)
         alt = read_bar_file("WorkspacesAlt.qml")
-        self.assertIn("Fork & Trim: end4-pC", alt)
-        for style in ("gnome", "dots", "ticks"):
+        for style in ("pills", "gnome", "dots", "ticks"):
             self.assertIn(f'"{style}"', alt)
         # Active-indicator tinting goes through the end4 Colorizer.
         self.assertIn("Colorizer", content)
@@ -253,7 +218,7 @@ class BarEnd4ContractTest(unittest.TestCase):
         # slot index on this output (niri creates on demand).
         self.assertIn("CompositorDriver.toggleOverview", content)
         self.assertIn("focusWorkspaceOnOutput", content)
-        driver = read_services_file("NiriDriver.qml")
+        driver = read_bar_file("../niri/Driver.qml")
         self.assertIn("focusWorkspaceOnOutput", driver)
         self.assertIn('"FocusMonitor"', driver)
         self.assertIn('"Index"', driver)
@@ -263,11 +228,19 @@ class BarEnd4ContractTest(unittest.TestCase):
         # entry instead of the store.
         defaults = read_services_file("BarWidgetDefaults.js")
         self.assertIn('shown: 10', defaults)
-        self.assertIn('style: "default"', defaults)
+        self.assertIn('style: "end4"', defaults)
         self.assertIn('root.host.style', read_bar_file("WorkspacesAlt.qml"))
         options = read_bar_file("options/WorkspacesOptions.qml")
         self.assertIn('root.page.set("shown"', options)
         self.assertIn('root.page.set("style"', options)
+        self.assertIn('readonly property bool supportsLabels: root.isEnd4Style || root.isPillsStyle', options)
+        self.assertIn('visible: root.supportsLabels && root.resolvedLabelMode !== "none"', options)
+        self.assertIn('visible: root.isEnd4Style && root.resolvedLabelMode !== "none"', options)
+        self.assertIn('if (root.labelMode === "none")\n                return false;', content)
+        self.assertIn("font.pixelSize: Math.max(8, basePixelSize - shrinkSteps * 2)", content)
+        num_item = content.split("component NumberWorkspaceItem", 1)[1].split("component TrailingIndicator", 1)[0]
+        self.assertNotIn("wsId:", num_item)
+        self.assertIn('if (root.labelMode === "none" && !root.superPressAndHeld)', num_item)
 
     def test_b9_6_geometry_matches_end4(self):
         # PowerButton: end4 material size 32 (was 28).
@@ -305,18 +278,20 @@ class BarEnd4ContractTest(unittest.TestCase):
             self.assertNotIn("angelEverywhere", menu, name)
             self.assertNotIn("inirEverywhere", menu, name)
         self.assertIn("Appearance.rounding.windowRounding", read_bar_file("SysTrayMenu.qml"))
-        # Tooltips keep end4's outer margins.
-        with open(os.path.join(REPO_ROOT, "shell", "ui", "M3ToolTip.qml"), "r", encoding="utf-8") as f:
+        # Tooltips keep end4's outer margins (D5 unified into PopupToolTip).
+        with open(os.path.join(REPO_ROOT, "shell", "ui", "PopupToolTip.qml"), "r", encoding="utf-8") as f:
             tooltip = f.read()
         self.assertNotIn("horizontalMargin: 0", tooltip)
         self.assertNotIn("verticalMargin: 0", tooltip)
-        # The style editor speaks end4's slider language and closes on outside click.
-        style_popup = read_bar_file("BarGroupStylePopup.qml")
-        self.assertIn("ConfigSlider {", style_popup)
-        self.assertNotIn("PreferenceSlider {", style_popup)
-        self.assertIn("bar-style-editor-catcher", style_popup)
+        self.assertFalse(os.path.exists(os.path.join(REPO_ROOT, "shell", "ui", "M3ToolTip.qml")))
+        self.assertFalse(os.path.exists(os.path.join(REPO_ROOT, "shell", "ui", "StyledToolTip.qml")))
+        # The live editor embeds the same BarWidgetPage / BarCapsuleGroupEditor.
+        live_editor = read_bar_file("BarLiveEditorWindow.qml")
+        self.assertIn("BarWidgetPage", live_editor)
+        self.assertIn("BarCapsuleGroupEditor", live_editor)
+        self.assertTrue(os.path.exists(os.path.join(BAR_DIR, "BarCapsule.qml")))
         for name in ("ConfigSlider.qml", "StyledSlider.qml", "OptionalMaterialSymbol.qml",
-                     "WorkspacesAlt.qml", "Colorizer.qml",
+                     "Colorizer.qml",
                      "FadeLoader.qml", "StyledRectangle.qml", "ButtonMouseArea.qml",
                      "Box.qml", "Pill.qml", "Circle.qml",
                      "MaskMultiEffect.qml"):
@@ -326,12 +301,11 @@ class BarEnd4ContractTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(BAR_DIR, "StateLayer.qml")), "end4 enum StateLayer must stay retired")
         self.assertFalse(os.path.exists(os.path.join(BAR_DIR, "StateOverlay.qml")), "StateOverlay must stay retired")
 
-    def test_divisor_contracts(self):
+    def test_divisor_contracts_v8(self):
         content = read_bar_file("Divisor.qml")
         # D4b: the divider axes are separator entry overrides.
         self.assertIn('BarWidgetDefaults.option("separator", root.widgetEntry, "style")', content)
         self.assertIn('BarWidgetDefaults.option("separator", root.widgetEntry, "spacing")', content)
-        self.assertIn("isMaterial", content)
         self.assertIn("vertical", content)
 
     def test_component_loader_registrations(self):
@@ -363,7 +337,7 @@ class BarEnd4ContractTest(unittest.TestCase):
         self.assertIn("BarWidgetDefaults.IDS", content)
         self.assertIn("setBarWidgetStyle", content)
         self.assertIn("setBarCapsuleRadius", content)
-        self.assertIn("applyBarStylePreset", content)
+        self.assertNotIn("applyBarStylePreset", content)
         self.assertNotIn("barDividerStyles", content)
         self.assertNotIn("setBarDividerStyle", content)
         self.assertNotIn("setBarWorkspaceStyle", content)
@@ -377,7 +351,7 @@ class BarEnd4ContractTest(unittest.TestCase):
         self.assertIn("leftMaterialPill", content)
         self.assertIn("centerMaterialPill", content)
         self.assertIn("rightMaterialPill", content)
-        self.assertIn("BarGroup", content)
+        self.assertIn("BarCapsule", content)
 
     def test_bar_windows_screen_corners_and_exclusive_zone(self):
         content = read_bar_file("Bar.qml")
@@ -422,8 +396,8 @@ class VerticalAndMarginContractTest(unittest.TestCase):
         self.assertIn("root.barAxes.position", popup)
         self.assertIn("root.barEdge === \"right\"", popup)
         self.assertNotIn('Config.options?.bar?.bottom ?? false) ? "right"', popup)
-        style_popup = read_bar_file("BarGroupStylePopup.qml")
-        self.assertIn('root.barAxes.position === "right"', style_popup)
+        live_editor = read_bar_file("BarLiveEditorWindow.qml")
+        self.assertIn('root.barPos === "right"', live_editor)
 
     def test_vertical_content_is_the_end4_fork(self):
         # D4g: the rail is the same host file — the end4 fork marker and the
@@ -440,9 +414,9 @@ class VerticalAndMarginContractTest(unittest.TestCase):
         # old rail-only island drop is retired (end4 behaviour gone).
         self.assertNotIn('entry.widgetId !== "island"', content)
         self.assertNotIn("if (root.vertical)", content)
-        # Only the active capsule branch instantiates widgets.
-        self.assertIn("active: root.isMaterial", content)
-        self.assertIn("active: !root.isMaterial", content)
+        # Single-tree lane host (D4i): BarCapsule delegates, no twin-branch duplication.
+        self.assertIn("BarCapsule {", content)
+        self.assertNotIn("rightMaterialGroups", content)
 
     def test_vertical_thickness_and_outer_margins_are_real_settings(self):
         config = read_services_file("PersonalizationConfig.qml")
@@ -519,8 +493,16 @@ class TrayContractTest(unittest.TestCase):
     def test_overflow_closes_on_outside_click(self):
         content = read_bar_file("SysTray.qml")
         self.assertIn("closeOnOutsideClick: true", content)
+        self.assertIn("pinnedOpen: root.trayOverflowOpen && root.popupItems.length > 0", content)
+        self.assertNotIn("active: root.trayOverflowOpen", content)
         self.assertIn("onRequestClose: root.closeOverflowMenu()", content)
         self.assertIn("root.trayOverflowOpen = false", content)
+        popup = read_bar_file("StyledPopup.qml")
+        self.assertGreater(
+            popup.index("StyledRectangularShadow {"),
+            popup.index("M3RevealContainer {"),
+            "StyledRectangularShadow must stay a sibling of popupBackground inside M3RevealContainer",
+        )
 
     def test_store_round_trips_the_tray_block(self):
         content = read_services_file("PersonalizationConfig.qml")
@@ -546,6 +528,17 @@ class TrayContractTest(unittest.TestCase):
         systray = read_bar_file("SysTray.qml")
         self.assertIn('BarWidgetDefaults.option("tray", root.widgetEntry, "tintIcons")', systray)
         self.assertIn("tintIcon: root.tintIcons", systray)
+
+    def test_tray_optical_alignment_uses_layout_scale(self):
+        systray = read_bar_file("SysTray.qml")
+        item = read_bar_file("SysTrayItem.qml")
+        self.assertNotIn("scale: root.iconSizeScale", systray)
+        self.assertIn("iconScale: root.iconSizeScale", systray)
+        self.assertIn("widgetEntry: root.widgetEntry", systray)
+        self.assertIn("BarScale.iconFor(root.widgetBar, root.widgetEntry)", item)
+        self.assertIn("Math.round(18 * root.effectiveScale)", item)
+        self.assertIn("Math.round(20 * root.effectiveScale)", item)
+        self.assertIn("Math.round(20 * BarScale.iconFor(root.widgetBar, root.widgetEntry))", systray)
 
     def test_settings_page_exposes_the_tray_controls(self):
         # D4b: the tray rows moved to the per-instance options page.
@@ -573,33 +566,27 @@ class BarB9_7SettingsSweepTest(unittest.TestCase):
         page = read_bar_file("GeneralBarPage.qml")
         self.assertNotIn("barOverlay", page)
         self.assertNotIn('"Floating"', page)
-        catalog_path = os.path.join(REPO_ROOT, "shell", "plugins", "settings", "dashwindow", "SettingsControlCatalog.qml")
-        with open(catalog_path, "r", encoding="utf-8") as f:
-            catalog = f.read()
-        self.assertNotIn("bar:Overlay", catalog)
 
     def test_recorder_domain_is_executed(self):
         # B-4 补完：Record 按钮、恒 false 孤儿桩与指向不存在脚本的 action。
         self.assertFalse(os.path.isfile(os.path.join(SERVICES_DIR, "RecorderStatus.qml")),
                          "RecorderStatus stub must not come back")
-        self.assertNotIn("RecorderStatus", read_bar_file("UtilButtons.qml"))
-        self.assertNotIn("showScreenRecord", read_bar_file("UtilButtons.qml"))
-        self.assertNotIn("showScreenRecord", read_services_file("Config.qml"))
+        self.assertFalse(os.path.isfile(os.path.join(BAR_DIR, "UtilButtons.qml")))
         actions = read_services_file("GlobalActions.qml")
         self.assertNotIn("screen-record", actions)
         self.assertNotIn("recordScriptPath", actions)
 
-    def test_utilbuttons_is_addable_again(self):
+    def test_util_widgets_are_atomic_and_addable(self):
         config = read_services_file("PersonalizationConfig.qml")
-        # D4a: the whitelist is BarWidgetDefaults.IDS; utilButtons stays in
-        # it and the catalog carries its option entry.
         self.assertIn("BarWidgetDefaults.IDS", config,
                       "the widget whitelist must derive from the defaults registry")
         defaults = read_services_file("BarWidgetDefaults.js")
-        self.assertIn('"utilButtons"', defaults)
+        for atomic_id in ("screenSnip", "colorPicker", "darkMode", "powerProfile"):
+            self.assertIn(f'"{atomic_id}"', defaults)
         with open(os.path.join(REPO_ROOT, "shell", "ui", "BarWidgetCatalog.qml"), "r", encoding="utf-8") as f:
             catalog = f.read()
-        self.assertIn('id: "utilButtons"', catalog)
+        for atomic_id in ("screenSnip", "colorPicker"):
+            self.assertIn(f'id: "{atomic_id}"', catalog)
 
     def test_settled_keys_live_in_the_store(self):
         # D4b: the per-widget settled axes moved to the entry defaults
@@ -618,15 +605,10 @@ class BarB9_7SettingsSweepTest(unittest.TestCase):
         self.assertIn("Object.keys(BarDefaults.DEFAULTS)", config)
         defaults = read_services_file("BarWidgetDefaults.js")
         for axis in (
-            "screenSnip: true",
-            "keyboardToggle: false",
-            "cpu: true",
-            "cpuTemp: false",
-            "ram: true",
-            "disk: false",
-            "swap: false",
-            "iconStyle: \"outline\"",
-            "showValue: false",
+            'visualization: "value"',
+            'displayFormat: "percent"',
+            'badgeStyle: "dot"',
+            'timeFormat: ""',
             "numberStyle: \"normal\"",
         ):
             self.assertIn(axis, defaults, f"settled axis missing from the defaults table: {axis}")
@@ -658,23 +640,17 @@ class BarB9_7SettingsSweepTest(unittest.TestCase):
 
     def test_settings_page_rows_and_gates(self):
         appearance = read_bar_file("BarAppearanceSection.qml")
+        behavior = read_bar_file("BarBehaviorSection.qml")
         modules = read_bar_file("BarModulesSection.qml")
-        # D4f: atomic backplate toggle. D4h: the autohide toggle became the
-        # three-state segmented control (setBarAutoHideMode).
-        self.assertIn('I18n.tr("Bar backplate")', appearance)
-        self.assertIn("setBarAutoHideMode", appearance)
-        # D4b: the divider rows and the Numbers style gate moved to the
-        # per-instance options pages; the appearance tab keeps frame axes.
+        self.assertIn("setBarBackplate", appearance)
+        self.assertIn('I18n.tr("Show bar background")', appearance)
+        self.assertIn("setBarAutoHideMode", behavior)
         self.assertNotIn("barDividerStyle", appearance)
-        # Screens: end4 monitor filter with the all-collapse rule.
-        self.assertIn("function toggleBarScreen", appearance)
-        self.assertIn("list.length === allNames.length ? [] : list", appearance)
-        self.assertIn('I18n.tr("All screens")', appearance)
-        self.assertNotIn("barScreenList = []", appearance.replace('setValue("barScreenList", [])', ""),
+        self.assertIn("function toggleBarScreen", behavior)
+        self.assertIn("PersonalizationConfig.setBarScreenList(allCovered ? [] : resolved);", behavior)
+        self.assertIn('I18n.tr("Displays")', behavior)
+        self.assertNotIn("barScreenList = []", behavior.replace('setValue("barScreenList", [])', ""),
                          "writes go through setValue persistence, not raw assignment")
-        # D4b: the widget-scoped groups retired from the modules tab — the
-        # isUsed gate retired with them (an entry's options exist exactly
-        # while the entry exists).
         self.assertNotIn("function layoutUses", modules)
         self.assertNotIn("PersonalizationConfig.barShowAppIcons", modules)
         self.assertIn("signal widgetEditorRequested(string entryUid)", modules,
@@ -682,7 +658,7 @@ class BarB9_7SettingsSweepTest(unittest.TestCase):
 
     def test_power_button_toggles_session_via_action_gateway(self):
         content = read_bar_file("PowerButton.qml")
-        self.assertIn("ActionGateway.requestSessionToggle(root.QsWindow.window?.screen)", content)
+        self.assertIn("ActionGateway.requestSessionToggle()", content)
         self.assertNotIn("GlobalStates.sessionOpen", content)
 
 

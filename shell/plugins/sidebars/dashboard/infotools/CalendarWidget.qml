@@ -168,7 +168,7 @@ Item {
             implicitWidth: headerText.implicitWidth
             implicitHeight: Math.max(headerText.implicitHeight, headerIcon.implicitHeight)
 
-            Text {
+            StyledText {
                 id: headerText
 
                 anchors.centerIn: parent
@@ -190,7 +190,7 @@ Item {
             }
         }
 
-        StyledToolTip {
+        PopupToolTip {
             text: headerButton.tooltipText
             alternativeVisibleCondition: headerButton.activeFocus
             visible: headerButton.tooltipText.length > 0
@@ -209,29 +209,22 @@ Item {
         toggled: todayState === 1
         buttonRadius: Appearance.rounding.small
         containerColor: dayButton.todayState === 1 ? Appearance.colors.colPrimary : "transparent"
-        stateLayerColor: dayButton.todayState === 1 ? Appearance.colors.colPrimaryHover :
-                                                      Appearance.colors.colLayer1Hover
-        pressedStateLayerColor: dayButton.todayState === 1 ? Appearance.colors.colPrimaryActive :
-                                                             Appearance.colors.colLayer1Active
-        rippleColor: dayButton.todayState === 1 ? Appearance.colors.colOnPrimary :
-                                                  Appearance.colors.colOnLayer1
+        stateLayerColor: dayButton.todayState === 1 ? Appearance.colors.colPrimaryHover : Appearance.colors.colLayer1Hover
+        pressedStateLayerColor: dayButton.todayState === 1 ? Appearance.colors.colPrimaryActive : Appearance.colors.colLayer1Active
+        rippleColor: dayButton.todayState === 1 ? Appearance.colors.colOnPrimary : Appearance.colors.colOnLayer1
 
-        contentItem: Text {
+        contentItem: StyledText {
             text: dayButton.day
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            color: dayButton.todayState === 1 ? Appearance.colors.colOnPrimary : dayButton.todayState === 0
-                                                ? Appearance.colors.colOnLayer1 :
-                                                  Appearance.colors.colOutlineVariant
+            color: dayButton.todayState === 1 ? Appearance.colors.colOnPrimary : dayButton.todayState === 0 ? Appearance.colors.colOnLayer1 : Appearance.colors.colOutlineVariant
             font.family: Fonts.ui
             font.pixelSize: NexusStyle.font.bodyMedium
             font.weight: dayButton.bold ? Font.DemiBold : Font.Normal
 
             Behavior on color {
-                ColorAnimation {
-                    duration: Appearance.animation.expressiveDefaultEffects.duration
-                    easing.type: Appearance.animation.expressiveDefaultEffects.type
-                    easing.bezierCurve: Appearance.animation.expressiveDefaultEffects.bezierCurve
+                M3ColorAnim {
+                    speed: M3Motion.normal
                 }
             }
         }

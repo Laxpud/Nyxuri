@@ -35,7 +35,7 @@ Rectangle {
         increase: false
     }
 
-    Text {
+    StyledText {
         anchors.centerIn: parent
         text: root.value
         color: Appearance.colors.colOnLayer2
@@ -55,16 +55,13 @@ Rectangle {
         required property bool increase
         readonly property bool canChange: increase ? root.value < root.to : root.value > root.from
 
-        width: 54
+        width: Math.min(54, Math.max(32, Math.floor(root.width * 0.3)))
         height: root.height
         topLeftRadius: !button.increase ? root.radius : 0
         bottomLeftRadius: !button.increase ? root.radius : 0
         topRightRadius: button.increase ? root.radius : 0
         bottomRightRadius: button.increase ? root.radius : 0
-        color: !canChange ? "transparent" : pointer.pressed ? Appearance.colors.colLayer2Active :
-                                                              pointer.containsMouse
-                                                              ? Appearance.colors.colLayer2Hover :
-                                                                "transparent"
+        color: !canChange ? "transparent" : pointer.pressed ? Appearance.colors.colLayer2Active : pointer.containsMouse ? Appearance.colors.colLayer2Hover : "transparent"
         opacity: canChange ? 1 : 0.38
         Accessible.role: Accessible.Button
         Accessible.name: increase ? I18n.tr("Increase") : I18n.tr("Decrease")
@@ -105,10 +102,8 @@ Rectangle {
         }
 
         Behavior on color {
-            ColorAnimation {
-                duration: Appearance.animation.expressiveFastEffects.duration
-                easing.type: Appearance.animation.expressiveFastEffects.type
-                easing.bezierCurve: Appearance.animation.expressiveFastEffects.bezierCurve
+            M3ColorAnim {
+                speed: M3Motion.fast
             }
         }
     }

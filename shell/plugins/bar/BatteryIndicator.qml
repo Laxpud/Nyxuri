@@ -4,39 +4,64 @@ import QtQuick.Layouts
 import qs.commons
 import qs.ui
 import "../../services/BarWidgetDefaults.js" as BarWidgetDefaults
-import "BarStyle.js" as BarStyle
 
 MouseArea {
     id: root
     property var widgetEntry: null
     property var widgetBar: null
     readonly property var barAxes: root.widgetBar ? root.widgetBar.axes : PersonalizationConfig.barAxes
-    property color contentColor: Appearance.colors.colOnSecondaryContainer
+    property color contentColor: Appearance.colors.colOnLayer1
     property bool contentColorOverridden: false
+    property color iconColor: Appearance.colors.colOnLayer1
+    property bool iconColorOverridden: false
     property bool vertical: false
-    property bool isMaterial: BarStyle.isTinted(root.barAxes)
     readonly property bool showPercent: BarWidgetDefaults.option("battery", root.widgetEntry, "showPercent")
     readonly property bool showPower: BarWidgetDefaults.option("battery", root.widgetEntry, "showPower")
+    readonly property string displayMode: BarWidgetDefaults.option("battery", root.widgetEntry, "displayMode")
+    readonly property int warningThreshold: BarWidgetDefaults.option("battery", root.widgetEntry, "warningThreshold")
+    readonly property bool hideIfNotDetected: BarWidgetDefaults.option("battery", root.widgetEntry, "hideIfNotDetected")
+    readonly property bool hideIfIdle: BarWidgetDefaults.option("battery", root.widgetEntry, "hideIfIdle")
     readonly property var chargeState: Battery.chargeState
     readonly property bool isCharging: Battery.isCharging
     readonly property bool isPluggedIn: Battery.isPluggedIn
     readonly property real percentage: Battery.percentage
-    readonly property bool isLow: percentage <= Config.options.battery.low / 100
+    readonly property bool isLow: (percentage * 100) <= Math.max(Config.options.battery.low, root.warningThreshold)
+    readonly property bool useHoverPill: root.displayMode === "hoverPill" || root.displayMode === "iconOnly"
+    readonly property string pillIconName: {
+        if (root.isCharging)
+            return "battery_android_frame_bolt";
+        if (root.percentage >= 0.95)
+            return "battery_android_full";
+        if (root.percentage >= 0.8)
+            return "battery_android_frame_5";
+        if (root.percentage >= 0.6)
+            return "battery_android_frame_4";
+        if (root.percentage >= 0.4)
+            return "battery_android_frame_3";
+        if (root.percentage >= 0.2)
+            return "battery_android_frame_2";
+        if (root.percentage > 0.1)
+            return "battery_android_frame_1";
+        return "battery_android_frame_alert";
+    }
     // Wattage line: UPower energyRate (W) while a cable is attached.
     readonly property string powerText: root.isPluggedIn ? Math.round(Battery.energyRate) + " W" : ""
     readonly property string displayText: (root.vertical && root.percentage > 99) || !root.showPercent ? "" : batteryProgress.text
+    readonly property bool idleHidden: root.hideIfIdle && root.percentage >= 0.99 && !root.isCharging
+    readonly property bool barWidgetVisible: (!root.hideIfNotDetected || Battery.available) && !root.idleHidden
+    readonly property bool circularWhenCompact: root.useHoverPill && !hoverPill.revealed
+    readonly property bool hasRightAction: String(BarWidgetDefaults.option("battery", root.widgetEntry, "rightClickAction") || "none") !== "none"
+    readonly property bool consumesRightClick: root.hasRightAction
 
-    visible: Battery.available
+    visible: root.barWidgetVisible
 
-    implicitWidth: !Battery.available ? 0 : vertical ? PersonalizationConfig.resolvedVerticalBarWidth(root.barAxes) : batteryProgress.valueBarWidth + 8 + (powerLabel.visible ? powerLabel.implicitWidth + 4 : 0)
-    implicitHeight: !Battery.available ? 0 : vertical ? batteryProgress.valueBarWidth + 8 : PersonalizationConfig.resolvedBarHeight(root.barAxes)
+    implicitWidth: !root.barWidgetVisible ? 0 : (root.useHoverPill ? hoverPill.implicitWidth : (vertical ? PersonalizationConfig.resolvedVerticalBarWidth(root.barAxes) : batteryProgress.valueBarWidth + 8 + (powerLabel.visible ? powerLabel.implicitWidth + 4 : 0)))
+    implicitHeight: !root.barWidgetVisible ? 0 : (root.useHoverPill ? hoverPill.implicitHeight : (vertical ? batteryProgress.valueBarWidth + 8 : 26))
 
     readonly property bool clickForDetails: !root.barAxes.hoverPopouts
     hoverEnabled: !root.clickForDetails
 
-    // D4b click axes: a consumed dispatch ends here; "default"/"none" fall
-    // through to the built-in popup behavior.
-    acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+    acceptedButtons: root.hasRightAction ? (Qt.LeftButton | Qt.MiddleButton | Qt.RightButton) : (Qt.LeftButton | Qt.MiddleButton)
     onClicked: mouse => {
         if (BarWidgetActions.dispatchMouse("battery", root.widgetEntry, mouse.button))
             mouse.accepted = true;
@@ -46,6 +71,7 @@ MouseArea {
 
     ClippedProgressBar {
         id: batteryProgress
+        visible: !root.useHoverPill
         anchors.centerIn: parent
         // With the wattage line attached, the pill+label group stays
         // optically centered (offset half the extra width).
@@ -72,7 +98,7 @@ MouseArea {
                         Layout.rightMargin: -2
                         fill: 1
                         text: "bolt"
-                        iconSize: NexusStyle.font.bodySmall * BarScale.iconFor(root.widgetBar)
+                        iconSize: NexusStyle.font.bodySmall * BarScale.iconFor(root.widgetBar, root.widgetEntry)
                         visible: root.isCharging && root.percentage < 1
                     }
                     StyledText {
@@ -97,7 +123,7 @@ MouseArea {
                         fill: 1
                         text: "bolt"
                         Layout.topMargin: 4
-                        iconSize: NexusStyle.font.bodySmall * BarScale.iconFor(root.widgetBar)
+                        iconSize: NexusStyle.font.bodySmall * BarScale.iconFor(root.widgetBar, root.widgetEntry)
                         visible: root.isCharging && root.percentage < 1
                     }
                     StyledText {
@@ -110,6 +136,22 @@ MouseArea {
                 }
             }
         }
+    }
+
+    BarHoverPill {
+        id: hoverPill
+        visible: root.useHoverPill
+        anchors.centerIn: parent
+        widgetEntry: root.widgetEntry
+        widgetBar: root.widgetBar
+        vertical: root.vertical
+        displayMode: root.displayMode === "iconOnly" ? "alwaysHide" : "onhover"
+        icon: root.pillIconName
+        text: root.showPercent ? `${Math.round(root.percentage * 100)}%` : ""
+        suffix: root.showPower && root.powerText !== "" ? ` · ${root.powerText}` : ""
+        tooltipText: `${Math.round(root.percentage * 100)}%${root.powerText !== "" ? " • " + root.powerText : ""}`
+        iconColor: (root.isLow && !root.isCharging) ? M3Palette.error : (root.iconColorOverridden ? root.iconColor : root.contentColor)
+        textColor: root.contentColor
     }
 
     BatteryPopup {
@@ -132,9 +174,9 @@ MouseArea {
         anchors.verticalCenter: parent.verticalCenter
         text: root.powerText
         color: root.contentColorOverridden ? root.contentColor : Appearance.colors.colOnLayer1
-        font.pixelSize: NexusStyle.font.bodySmall * BarScale.fontFor(root.widgetBar)
+        font.pixelSize: NexusStyle.font.bodySmall * BarScale.fontFor(root.widgetBar, root.widgetEntry)
         font.features: ({
-            "tnum": 1
-        })
+                "tnum": 1
+            })
     }
 }

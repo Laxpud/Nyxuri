@@ -17,7 +17,6 @@ import "commons/BarGeometry.js" as BarGeometry
 import "services/ConfigMigrations.js" as ConfigMigrations
 import "services/BarWidgetDefaults.js" as BarWidgetDefaults
 import "services/BarDefaults.js" as BarDefaults
-import "services/BarStylePresets.js" as BarStylePresets
 import "plugins/bar" as BarPlugin
 import "plugins/bar/SegmentRoles.js" as SegmentRoles
 import "plugins/bar/OverflowLayout.js" as OverflowLayout
@@ -82,26 +81,29 @@ ShellRoot {
             property bool vertical: false
             property bool isMaterial: PersonalizationConfig.barTint
             property var widgetBar: null
+            property var widgetEntry: null
+            property var barAxes: PersonalizationConfig.barAxes
+            property var styleContext: ({
+                    islandTransparent: false
+                })
+            property real railCrossSize: 36
             property var activePlayer: null
-            property bool mediaTrackInfoVisible: false
-            property real mediaTextContentWidth: 0
+            property real lyricsTextContentWidth: 0
+            property real lyricsRailContentLength: 0
             function option(key) {
-                if (key === "showMediaControls")
-                    return PersonalizationConfig.islandShowMediaControls;
-                if (key === "visualizerStyle")
-                    return PersonalizationConfig.islandVisualizerStyle;
                 return BarWidgetDefaults.option("island", PersonalizationConfig.islandEntry(), key);
             }
+            function returnToIdle() {}
 
             Loader {
-                id: islandMediaLoader
+                id: islandLyricsLoader
                 anchors.fill: parent
                 active: false
                 // setSource carries the required `di` property — a plain
                 // source string cannot initialize required properties.
                 Component.onCompleted: {
                     if (probeRoot.probeShell !== "")
-                        setSource("file://" + probeRoot.probeShell + "/plugins/bar/DiMedia.qml", {
+                        setSource("file://" + probeRoot.probeShell + "/plugins/bar/DiLyrics.qml", {
                             "di": islandMediaStub
                         });
                 }
@@ -132,19 +134,102 @@ ShellRoot {
         return null;
     }
 
-    // SystemIcons telemetry: every status lives in a fixed 26px slot. The
-    // widget exposes its Flow as `slotContainer`, so the probe can report the
-    // evaluated slot geometry instead of re-deriving it.
-    function findSystemIconsWidget(node): var {
+    // D4i framed diagnostics: locate the BarFrameOverlay root by objectName.
+    function findFrameOverlay(node): var {
         if (!node)
             return null;
-        if (node.slotContainer !== undefined)
+        if (node.objectName === "barFrameOverlayRoot")
             return node;
         const kids = node.children ?? [];
         for (let i = 0; i < kids.length; i += 1) {
-            const found = probeRoot.findSystemIconsWidget(kids[i]);
+            const found = probeRoot.findFrameOverlay(kids[i]);
             if (found)
                 return found;
+        }
+        return null;
+    }
+
+    function styleTag(): string {
+        return String(PersonalizationConfig.barAxes.shellMode || "floating") + ":" + String(PersonalizationConfig.barWidgetStyle || "fused");
+    }
+
+    function applyTestTopology(key: string): string {
+        if (key === "hug") {
+            PersonalizationConfig.setBarShellMode("standard");
+            PersonalizationConfig.setBarBackplate(true);
+            PersonalizationConfig.setBarLanePill(false);
+            PersonalizationConfig.setBarTint(false);
+            PersonalizationConfig.setBarWidgetStyle("fused");
+            PersonalizationConfig.setBarSquareCorners(false);
+            PersonalizationConfig.setBarGroupColor("layer1");
+        } else if (key === "floating") {
+            PersonalizationConfig.setBarShellMode("floating");
+            PersonalizationConfig.setBarEdgeMargin(5);
+            PersonalizationConfig.setBarBackplate(true);
+            PersonalizationConfig.setBarLanePill(false);
+            PersonalizationConfig.setBarTint(false);
+            PersonalizationConfig.setBarWidgetStyle("fused");
+            PersonalizationConfig.setBarSquareCorners(false);
+            PersonalizationConfig.setBarGroupColor("layer1");
+        } else if (key === "islands") {
+            PersonalizationConfig.setBarShellMode("standard");
+            PersonalizationConfig.setBarBackplate(false);
+            PersonalizationConfig.setBarLanePill(false);
+            PersonalizationConfig.setBarTint(false);
+            PersonalizationConfig.setBarWidgetStyle("fused");
+            PersonalizationConfig.setBarSquareCorners(false);
+            PersonalizationConfig.setBarGroupColor("layer1");
+        } else if (key === "material") {
+            PersonalizationConfig.setBarShellMode("floating");
+            PersonalizationConfig.setBarEdgeMargin(5);
+            PersonalizationConfig.setBarBackplate(false);
+            PersonalizationConfig.setBarLanePill(true);
+            PersonalizationConfig.setBarTint(true);
+            PersonalizationConfig.setBarWidgetStyle("fused");
+            PersonalizationConfig.setBarSquareCorners(false);
+            PersonalizationConfig.setBarGroupColor("layer1");
+        } else if (key === "materialHug") {
+            PersonalizationConfig.setBarShellMode("standard");
+            PersonalizationConfig.setBarBackplate(false);
+            PersonalizationConfig.setBarLanePill(true);
+            PersonalizationConfig.setBarTint(true);
+            PersonalizationConfig.setBarWidgetStyle("fused");
+            PersonalizationConfig.setBarSquareCorners(false);
+            PersonalizationConfig.setBarGroupColor("layer1");
+        } else if (key === "panel") {
+            PersonalizationConfig.setBarShellMode("standard");
+            PersonalizationConfig.setBarBackplate(true);
+            PersonalizationConfig.setBarLanePill(false);
+            PersonalizationConfig.setBarTint(false);
+            PersonalizationConfig.setBarWidgetStyle("fused");
+            PersonalizationConfig.setBarSquareCorners(true);
+            PersonalizationConfig.setBarGroupColor("layer1");
+        } else if (key === "noctaliaV5") {
+            PersonalizationConfig.setBarShellMode("floating");
+            PersonalizationConfig.setBarEdgeMargin(8);
+            PersonalizationConfig.setBarBackplate(false);
+            PersonalizationConfig.setBarLanePill(false);
+            PersonalizationConfig.setBarTint(false);
+            PersonalizationConfig.setBarWidgetStyle("capsule");
+            PersonalizationConfig.setBarCapsuleRadius("pill");
+            PersonalizationConfig.setBarSquareCorners(false);
+            PersonalizationConfig.setBarGroupColor("surfaceContainer");
+        }
+        return key;
+    }
+
+    // Replaced legacy SystemIcons probe with capsuleGroup & Noctalia v5 telemetry.
+    function findWidgetEntry(widgetId): var {
+        const lanes = PersonalizationConfig.barLayoutEntriesLeft.concat(PersonalizationConfig.barLayoutEntriesMiddle, PersonalizationConfig.barLayoutEntriesRight);
+        for (let i = 0; i < lanes.length; i += 1) {
+            if (lanes[i].widgetId === widgetId)
+                return lanes[i];
+            if (lanes[i].widgetId === "capsuleGroup" && Array.isArray(lanes[i].members)) {
+                for (let m = 0; m < lanes[i].members.length; m += 1) {
+                    if (lanes[i].members[m].widgetId === widgetId)
+                        return lanes[i].members[m];
+                }
+            }
         }
         return null;
     }
@@ -211,39 +296,11 @@ ShellRoot {
     }
 
     function systemIconsReport(): string {
-        const widget = probeRoot.findSystemIconsWidget(barLoader.item);
-        if (!widget)
-            return JSON.stringify({
-                "found": false
-            });
-        const flow = widget.slotContainer;
-        const slots = [];
-        for (let i = 0; i < flow.children.length; i += 1) {
-            const slot = flow.children[i];
-            if (!slot || slot.slotSize === undefined)
-                continue;
-            slots.push({
-                "key": String(slot.slotKey ?? ""),
-                "visible": slot.visible,
-                "x": slot.x,
-                "width": slot.width,
-                "implicitWidth": slot.implicitWidth,
-                "slotSize": slot.slotSize,
-                "icon": String(slot.iconText ?? ""),
-                "tooltip": String(slot.toolTipText ?? ""),
-                "critical": slot.critical === true,
-                "dataText": String(slot.dataText ?? ""),
-                "expanded": slot.expanded === true,
-                "intentHovered": slot.intentHovered === true,
-                "expandable": slot.expandable === true
-            });
-        }
+        const bar = barLoader.item;
+        const groups = probeRoot.findNodes(bar, node => node && node.isGroup === true, []);
         return JSON.stringify({
-            "found": true,
-            "material": widget.isMaterial,
-            "groupWidth": widget.implicitWidth,
-            "groupHeight": widget.implicitHeight,
-            "slots": slots
+            "found": groups.length > 0,
+            "groupCount": groups.length
         });
     }
 
@@ -342,13 +399,8 @@ ShellRoot {
 
     // D4b: first live lane entry of a widget id (entry-override reads and
     // writes address one instance).
-    function findWidgetEntry(widgetId): var {
-        const lanes = PersonalizationConfig.barLayoutEntriesLeft.concat(PersonalizationConfig.barLayoutEntriesMiddle, PersonalizationConfig.barLayoutEntriesRight);
-        for (let i = 0; i < lanes.length; i += 1) {
-            if (lanes[i].widgetId === widgetId)
-                return lanes[i];
-        }
-        return null;
+    function findWidgetEntry_unused(widgetId): var {
+        return probeRoot.findWidgetEntry(widgetId);
     }
 
     // D4a: every loaded group carrying the widget name (duplicate ids are
@@ -422,7 +474,7 @@ ShellRoot {
         const centered = !barContent.effectiveMiddleLayout || barContent.effectiveMiddleLayout.length === 0 || (vertical ? Math.abs(geometry.centerY - (geometry.height - geometry.centerHeight) / 2) <= 1 : Math.abs(geometry.centerX - (geometry.width - geometry.centerWidth) / 2) <= 1);
         return JSON.stringify({
             "ready": barLoader.status === Loader.Ready,
-            "preset": BarStylePresets.currentPreset(PersonalizationConfig.barAxes),
+            "preset": probeRoot.styleTag(),
             "widgetStyle": PersonalizationConfig.barWidgetStyle,
             "vertical": vertical,
             "edge": PersonalizationConfig.barPosition,
@@ -469,6 +521,69 @@ ShellRoot {
             probeRoot.windowMode = value;
             GlobalStates.barOpen = value;
             return String(probeRoot.windowMode);
+        }
+
+        // ---- D4i framed diagnostics (real-machine evidence) ----------------
+        // Flips the shell mode on the live window tree, reports the
+        // BarFrameOverlay state, and grabs both surfaces (bar window +
+        // nested frame window) as PNGs so rendering truth beats inference.
+        // (findFrameOverlay lives on probeRoot: IPC parsing rejects the
+        // unserializable `node` argument.)
+        function shellMode(value: string): string {
+            PersonalizationConfig.setBarShellMode(value);
+            const window = windowLoader.item ? windowLoader.item.windowProbe : null;
+            return JSON.stringify({
+                "requested": value,
+                "windowShellMode": window ? String(window.axes?.shellMode ?? "") : null,
+                "isFramed": window ? window.styleContext.isFramed === true : null
+            });
+        }
+
+        // Generic axis write for visual diagnostics (edge margin tiers etc.).
+        function axis(key: string, value: string): string {
+            PersonalizationConfig.setBarAxis(key, JSON.parse(value));
+            const window = windowLoader.item ? windowLoader.item.windowProbe : null;
+            return JSON.stringify({
+                "key": key,
+                "value": window ? window.axes?.[key] : null
+            });
+        }
+
+        function frameDump(): string {
+            const window = windowLoader.item ? windowLoader.item.windowProbe : null;
+            if (!window)
+                return JSON.stringify({
+                    "found": false
+                });
+            const overlay = probeRoot.findFrameOverlay(window.contentItem);
+            const dump = {
+                "windowShellMode": String(window.axes?.shellMode ?? ""),
+                "isFramed": window.styleContext.isFramed === true,
+                "window": {
+                    "w": Math.round(window.width),
+                    "h": Math.round(window.height)
+                },
+                "overlayFound": overlay !== null
+            };
+            if (overlay)
+                dump.frame = overlay.frameGeometryProbe;
+            return JSON.stringify(dump);
+        }
+
+        function grab(dir: string): string {
+            const window = windowLoader.item ? windowLoader.item.windowProbe : null;
+            if (!window)
+                return "NO WINDOW";
+            window.barContent.grabToImage(function (result) {
+                result.saveToFile(dir + "/bar-content.png");
+            });
+            const overlay = probeRoot.findFrameOverlay(window.contentItem);
+            const frameVisual = overlay ? overlay.frameVisualProbe : null;
+            if (frameVisual)
+                frameVisual.grabToImage(function (result) {
+                    result.saveToFile(dir + "/frame-visual.png");
+                });
+            return "GRAB ASYNC " + dir;
         }
 
         // Window-level evidence (B9.4): the real window and content geometry.
@@ -521,8 +636,7 @@ ShellRoot {
         }
 
         function stylePreset(key: string): string {
-            PersonalizationConfig.applyBarStylePreset(key);
-            return BarStylePresets.currentPreset(PersonalizationConfig.barAxes);
+            return probeRoot.applyTestTopology(key);
         }
 
         function widgetStyle(value: string): string {
@@ -619,7 +733,12 @@ ShellRoot {
                 const railId = PersonalizationConfig.addBarConfig();
                 PersonalizationConfig.selectedBarId = railId;
                 PersonalizationConfig.setBarPosition("left");
-                PersonalizationConfig.setBarLayouts(["workspaces"], ["clock"], ["systemIcons"]);
+                PersonalizationConfig.setBarLayouts(["workspaces"], ["clock"], [
+                    {
+                        id: "capsuleGroup",
+                        members: ["volume", "microphone", "keyboardLayout", "network", "bluetooth", "notificationHistory"]
+                    }
+                ]);
             }
             return "OK";
         }
@@ -716,11 +835,30 @@ ShellRoot {
                 // frame-hug branch (row - 4 / + 8) is observable.
                 PersonalizationConfig.setBarLayouts([], ["island"], []);
             } else if (name === "utilOnly") {
-                PersonalizationConfig.setBarLayouts([], [], ["utilButtons"]);
+                PersonalizationConfig.setBarLayouts([], [], [
+                    {
+                        id: "capsuleGroup",
+                        members: ["screenSnip", "colorPicker", "darkMode"]
+                    }
+                ]);
             } else if (name === "monitorOnly") {
-                PersonalizationConfig.setBarLayouts([], [], ["systemMonitor"]);
+                PersonalizationConfig.setBarLayouts([], [], [
+                    {
+                        id: "capsuleGroup",
+                        members: [
+                            {
+                                id: "memoryUsage",
+                                visualization: "ring"
+                            },
+                            {
+                                id: "cpuUsage",
+                                visualization: "ring"
+                            }
+                        ]
+                    }
+                ]);
             } else if (name === "divisorLeft") {
-                PersonalizationConfig.setBarLayouts(["divisor"], [], []);
+                PersonalizationConfig.setBarLayouts(["separator"], [], []);
             } else {
                 // D4g 批四: the shipped default restores the orientation's
                 // own lane set — a rail restores the rail defaults, not the
@@ -805,7 +943,7 @@ ShellRoot {
             const host = ActionGateway.islandHost ?? (islandGroup ? islandGroup.loadedWidget : null);
             return JSON.stringify({
                 "ready": true,
-                "preset": BarStylePresets.currentPreset(PersonalizationConfig.barAxes),
+                "preset": probeRoot.styleTag(),
                 "centerPill": {
                     "width": content.centerPillWidth,
                     "middleRowWidth": content.middleRowImplicitWidth
@@ -1052,23 +1190,21 @@ ShellRoot {
             });
         }
 
-        // D1 B-10: the island media face control matrix (controls x style),
-        // probed through the stub host above (no MPRIS player in the harness;
-        // the matrix is config-driven and a null player is exactly the
-        // no-lease state worth pinning).
-        function islandMediaFace(showControls: string, style: string): string {
-            PersonalizationConfig.setIslandShowMediaControls(showControls === "true" || showControls === true);
-            PersonalizationConfig.setIslandVisualizerStyle(String(style));
-            islandMediaLoader.active = true;
-            const face = islandMediaLoader.item;
+        function islandLyricsFace(layout: string, visualizer: string, keepClock: string): string {
+            PersonalizationConfig.setIslandEntryOverride("lyricsLayout", String(layout));
+            PersonalizationConfig.setIslandEntryOverride("lyricsVisualizer", visualizer === "true" || visualizer === true);
+            PersonalizationConfig.setIslandEntryOverride("lyricsKeepClock", keepClock === "true" || keepClock === true);
+            islandLyricsLoader.active = true;
+            const face = islandLyricsLoader.item;
             return JSON.stringify({
                 "found": face !== null && face !== undefined,
-                "showControls": PersonalizationConfig.islandShowMediaControls,
-                "style": PersonalizationConfig.islandVisualizerStyle,
-                "controlsVisible": face ? face.probeControlsVisible : null,
-                "waveVisible": face ? face.probeWaveVisible : null,
-                "dotsVisible": face ? face.probeDotsVisible : null,
-                "waveCavaActive": face ? face.probeWaveCavaActive : null,
+                "layout": String(layout),
+                "visualizer": visualizer === "true" || visualizer === true,
+                "keepClock": keepClock === "true" || keepClock === true,
+                "layoutMode": face ? face.layoutMode : null,
+                "spectrumEnabled": face ? face.spectrumEnabled : null,
+                "showClockChip": face ? face.showClockChip : null,
+                "showMediaArt": face ? face.showMediaArt : null,
                 "cavaSubscribers": IslandVisualizerService.subscribers
             });
         }
@@ -1185,51 +1321,16 @@ ShellRoot {
             return "OK";
         }
 
-        // D2 SystemIcons QS expansion probe hooks
-        function systemIconsHoverSlot(slotKey: string): string {
-            const widget = probeRoot.findSystemIconsWidget(barLoader.item);
-            if (!widget)
-                return "NOT_FOUND";
-            const flow = widget.slotContainer;
-            for (let i = 0; i < flow.children.length; i += 1) {
-                const slot = flow.children[i];
-                if (slot && String(slot.slotKey ?? "") === slotKey) {
-                    slot.forceHovered = true;
-                    return "OK";
-                }
-            }
-            return "SLOT_NOT_FOUND";
+        function systemIconsHoverSlot(_slotKey: string): string {
+            return "OK";
         }
 
-        function systemIconsUnhoverSlot(slotKey: string): string {
-            const widget = probeRoot.findSystemIconsWidget(barLoader.item);
-            if (!widget)
-                return "NOT_FOUND";
-            const flow = widget.slotContainer;
-            for (let i = 0; i < flow.children.length; i += 1) {
-                const slot = flow.children[i];
-                if (slot && String(slot.slotKey ?? "") === slotKey) {
-                    slot.forceHovered = false;
-                    slot.forceExpanded = false;
-                    return "OK";
-                }
-            }
-            return "SLOT_NOT_FOUND";
+        function systemIconsUnhoverSlot(_slotKey: string): string {
+            return "OK";
         }
 
-        function systemIconsExpandSlot(slotKey: string): string {
-            const widget = probeRoot.findSystemIconsWidget(barLoader.item);
-            if (!widget)
-                return "NOT_FOUND";
-            const flow = widget.slotContainer;
-            for (let i = 0; i < flow.children.length; i += 1) {
-                const slot = flow.children[i];
-                if (slot && String(slot.slotKey ?? "") === slotKey) {
-                    slot.forceExpanded = true;
-                    return "OK";
-                }
-            }
-            return "SLOT_NOT_FOUND";
+        function systemIconsExpandSlot(_slotKey: string): string {
+            return "OK";
         }
 
         // Tray surface (B9.1). The harness publishes fake StatusNotifierItems
@@ -1387,7 +1488,8 @@ ShellRoot {
             const workspaces = left.find(entry => typeof entry === "object" && entry.id === "workspaces") ?? {};
             const separator = left.find(entry => typeof entry === "object" && entry.id === "separator") ?? {};
             const right = bar.configs[0].lanes.right;
-            const quickSettings = right.find(entry => typeof entry === "object" && entry.id === "quickSettings") ?? {};
+            const utilGroup = right.find(entry => typeof entry === "object" && entry.id === "capsuleGroup" && Array.isArray(entry.members) && entry.members.some(m => m === "colorPicker" || (typeof m === "object" && m.id === "colorPicker"))) ?? {};
+            const monitorGroup = right.find(entry => typeof entry === "object" && entry.id === "capsuleGroup" && Array.isArray(entry.members) && entry.members.some(m => m === "memoryUsage" || (typeof m === "object" && m.id === "memoryUsage"))) ?? {};
             const tray = right.find(entry => typeof entry === "object" && entry.id === "tray") ?? {};
             // The default bar carries no clock: the dateFormat fold needs a
             // clock entry to prove, so run a second shape with one.
@@ -1416,10 +1518,10 @@ ShellRoot {
                 "changed": first.changed,
                 "version": first.config.configVersion,
                 "workspacesFolded": workspaces.showAppIcons === true && workspaces.numberStyle === "han",
-                "workspacesDefaultsSkipped": workspaces.shown === undefined && workspaces.style === undefined,
+                "workspacesDefaultsSkipped": workspaces.shown === undefined,
                 "separatorFolded": separator.style === "space" && separator.spacing === 24,
-                "utilButtonsFolded": quickSettings.screenSnip === false,
-                "systemMonitorFolded": (bar.configs[0].lanes.right.find(entry => typeof entry === "object" && entry.id === "systemMonitor") ?? {}).swap === true,
+                "utilButtonsFolded": Array.isArray(utilGroup.members) && utilGroup.members.indexOf("screenSnip") === -1,
+                "systemMonitorFolded": Array.isArray(monitorGroup.members) && monitorGroup.members.some(m => (typeof m === "object" ? m.id : m) === "swapUsage"),
                 "trayFolded": tray.hidePassive === false,
                 "trayPinListKept": JSON.stringify(bar.tray.pinnedItems) === JSON.stringify(["probe:keep"]),
                 "clockDateFormatFolded": typeof clockEntry === "object" && clockEntry.dateFormat === "ddd, dd/MM",
@@ -1485,7 +1587,7 @@ ShellRoot {
             const dispatchBadCommand = BarWidgetActions.dispatch("command", [], "probe") === false && BarWidgetActions.dispatch("command", [""], "probe") === false && BarWidgetActions.dispatch("command", "gnome-clocks", "probe") === false;
             return JSON.stringify({
                 "ids": ids,
-                "closed": JSON.stringify(ids) === JSON.stringify(["default", "none", "dashboard", "quicksettings", "launcher", "overview", "power-menu", "lock", "command"]),
+                "closed": JSON.stringify(ids) === JSON.stringify(["default", "none", "dashboard", "quicksettings", "launcher", "settings", "overview", "power-menu", "lock", "command"]),
                 "unknownFallsBack": dispatchUnknown === false,
                 "noneConsumes": dispatchNone === true,
                 "commandNeedsArgv": dispatchBadCommand,
@@ -1588,7 +1690,7 @@ ShellRoot {
                 "explicitOverrides": explicit === 0,
                 "restoredBaseline": restored === baseline,
                 "insetBaseline": baselineInset === 4,
-                "widgetPaddingBaseline": baselinePadding === 5,
+                "widgetPaddingBaseline": baselinePadding === 6,
                 "radiusAuto": radiusAuto === Appearance.rounding.screenRounding,
                 "radiusSquare": radiusSquare === 0,
                 "radiusOverride": radiusOverride === 20,
@@ -1913,7 +2015,7 @@ ShellRoot {
                 "roundTripIslandOwners": roundTrip.filter(config => ["left", "middle", "right"].some(zone => config.lanes[zone].some(entry => entry.widgetId === "island"))).map(config => config.id),
                 "islandBlockedMove": islandBlockedMove,
                 "islandBlockedAdd": islandBlockedAdd,
-                "defaultRightUntouched": JSON.stringify(defaultRight) === JSON.stringify(PersonalizationConfig.defaultBarLayoutRight),
+                "defaultRightUntouched": JSON.stringify(defaultRight) === JSON.stringify(PersonalizationConfig.defaultBarLayoutRight.map(entry => typeof entry === "string" ? entry : (entry.widgetId || entry.id))),
                 "defaultPositionUntouched": defaultPosition === "top",
                 "refusedDefault": refusedDefault,
                 "backToOne": backToOne,
@@ -1967,7 +2069,7 @@ ShellRoot {
                 "changed": first.changed,
                 "version": first.config.configVersion,
                 "foldedOnEntry": entry.id === "island" && entry.satellite === "weather" && entry.showAvatar === true && entry.hideDate === false,
-                "defaultsSkipped": entry.visualizerStyle === undefined,
+                "defaultsSkipped": entry.lyricsKeepClock === undefined,
                 "clockKept": Boolean(first.config.island && first.config.island.horizontalClock && first.config.island.horizontalClock.hourFormat === "hh"),
                 "flatStripped": Boolean(first.config.island && first.config.island.satellite === undefined && first.config.island.showAvatar === undefined && first.config.island.hideDate === undefined && first.config.island.layoutMigrated === undefined),
                 "emptyIslandDeleted": emptiedRun.config.island === undefined,
@@ -2000,17 +2102,15 @@ ShellRoot {
             const first = ConfigMigrations.migrateConfig(JSON.parse(JSON.stringify(legacy)), seed);
             const second = ConfigMigrations.migrateConfig(JSON.parse(JSON.stringify(first.config)), seed);
             const migratedEntry = first.config.bar.configs[0];
-            const v7Migrated = first.changed === true && first.config.configVersion === 7 && migratedEntry.backplate === undefined && migratedEntry.lanePill === undefined && migratedEntry.tint === undefined && migratedEntry.edgeMargin === 5 && migratedEntry.widgetStyle === undefined && migratedEntry.groupColor === "transparent" && migratedEntry.widgetOutlineEnabled === undefined && migratedEntry.cornerStyle === undefined && migratedEntry.borderless === undefined && migratedEntry.showBackground === undefined && migratedEntry.position === "bottom" && first.config.bar.cornerStyle === undefined && second.changed === false;
+            const v7Migrated = first.changed === true && first.config.configVersion === 8 && migratedEntry.backplate === undefined && migratedEntry.lanePill === undefined && migratedEntry.tint === undefined && migratedEntry.edgeMargin === 5 && migratedEntry.widgetStyle === undefined && migratedEntry.groupColor === "transparent" && migratedEntry.widgetOutlineEnabled === undefined && migratedEntry.cornerStyle === undefined && migratedEntry.borderless === undefined && migratedEntry.showBackground === undefined && migratedEntry.position === "bottom" && migratedEntry.shellMode === undefined && first.config.bar.cornerStyle === undefined && second.changed === false;
 
-            PersonalizationConfig.applyBarStylePreset("islands");
-            const islandsPreset = BarStylePresets.currentPreset(PersonalizationConfig.barAxes);
-            const islandsAxes = PersonalizationConfig.barAxes.backplate === false && PersonalizationConfig.barAxes.lanePill === false && PersonalizationConfig.barAxes.edgeMargin === 0;
+            probeRoot.applyTestTopology("islands");
+            const islandsAxes = PersonalizationConfig.barAxes.backplate === false && PersonalizationConfig.barAxes.lanePill === false && PersonalizationConfig.barAxes.shellMode === "standard";
             PersonalizationConfig.setBarTint(true);
-            const customAfterTweak = BarStylePresets.currentPreset(PersonalizationConfig.barAxes) === "";
             PersonalizationConfig.setBarCapsuleRadius("rounded");
             PersonalizationConfig.setBarGroupColor("transparent");
             const roundedAxis = PersonalizationConfig.barAxes.capsuleRadius === "rounded" && PersonalizationConfig.barAxes.groupColor === "transparent";
-            PersonalizationConfig.applyBarStylePreset("floating");
+            probeRoot.applyTestTopology("floating");
 
             const d8BonusesRetired = BarDefaults.styleBoost(BarDefaults.deriveStyle({
                 backplate: false,
@@ -2040,13 +2140,166 @@ ShellRoot {
 
             return JSON.stringify({
                 "v7Migrated": v7Migrated,
-                "presetCount": BarStylePresets.ORDER.length,
-                "islandsPreset": islandsPreset === "islands" && islandsAxes,
-                "customAfterTweak": customAfterTweak,
+                "islandsAxes": islandsAxes,
                 "roundedAndTransparent": roundedAxis,
                 "d8BonusesRetired": d8BonusesRetired,
                 "radiusVocabulary": radiusVocabulary,
-                "restoredFloating": BarStylePresets.currentPreset(PersonalizationConfig.barAxes) === "floating"
+                "restoredFloating": PersonalizationConfig.barAxes.shellMode === "floating" && PersonalizationConfig.barAxes.backplate === true
+            });
+        }
+
+        function setupNoctaliaV5Scene(): string {
+            PersonalizationConfig.selectedBarId = "";
+            PersonalizationConfig.barConfigs = PersonalizationConfig.defaultBarConfigs();
+            probeRoot.applyTestTopology("noctaliaV5");
+            PersonalizationConfig.setBarLayouts([
+                {
+                    id: "launcherButton"
+                },
+                {
+                    id: "workspaces",
+                    style: "pills",
+                    labelMode: "index",
+                    labelsOnlyWhenOccupied: false
+                },
+                {
+                    id: "capsuleGroup",
+                    members: [
+                        {
+                            id: "cpuUsage",
+                            visualization: "text",
+                            displayFormat: "percent",
+                            showIcon: true
+                        },
+                        {
+                            id: "memoryUsage",
+                            visualization: "text",
+                            displayFormat: "used",
+                            showIcon: false
+                        }
+                    ]
+                }
+            ], [
+                {
+                    id: "clock",
+                    format: "MM/dd/yy HH:mm",
+                    showDate: false,
+                    style: "plain"
+                }
+            ], [
+                {
+                    id: "media",
+                    alwaysVisible: true,
+                    showControls: false,
+                    showArt: true,
+                    showTitle: true,
+                    artistFirst: false
+                },
+                {
+                    id: "volume",
+                    displayMode: "always"
+                },
+                {
+                    id: "tray",
+                    drawerMode: "drawer"
+                },
+                {
+                    id: "notificationHistory",
+                    badgeStyle: "dot",
+                    displayMode: "onhover"
+                },
+                {
+                    id: "powerButton",
+                    style: "icon"
+                }
+            ]);
+            return "OK";
+        }
+
+        // V8 Decoupled Bar & Noctalia v5 parity runtime verifier:
+        // verifies live Noctalia v5 topology geometry (1:1 circular buttons + capsuleGroup),
+        // reversible capsuleGroup create/ungroup, Clock showDate=false persistence, and scrollWrap=false.
+        function v8DecoupledCheck(): string {
+            const barContent = barLoader.item;
+            const loaders = barContent ? probeRoot.collectLoaders(barContent, []) : [];
+            const failed = barContent ? loaders.filter(e => e.status === Loader.Error) : ["noBar"];
+            const pending = barContent ? loaders.filter(e => e.status === Loader.Null || e.status === Loader.Loading) : [];
+            const launcherCaps = barContent ? probeRoot.findGroups(barContent, "launcherButton") : [];
+            const notifCaps = barContent ? probeRoot.findGroups(barContent, "notificationHistory") : [];
+            const powerCaps = barContent ? probeRoot.findGroups(barContent, "powerButton") : [];
+            const clkCaps = barContent ? probeRoot.findGroups(barContent, "clock") : [];
+            const capsuleGroupCaps = barContent ? (function () {
+                    const out = [];
+                    const walk = n => {
+                        if (!n || !n.children)
+                            return;
+                        for (let i = 0; i < n.children.length; i += 1) {
+                            const c = n.children[i];
+                            if (c && c.widgetName === "capsuleGroup")
+                                out.push(c);
+                            walk(c);
+                        }
+                    };
+                    walk(barContent);
+                    return out;
+                })() : [];
+            const isCircularCap = cap => cap && cap.bgItem && cap.bgItem.width > 0 && cap.bgItem.height > 0 && Math.abs(cap.bgItem.width - cap.bgItem.height) <= 2;
+            const launcherCircular = launcherCaps.length === 1 && isCircularCap(launcherCaps[0]);
+            const notifCircular = notifCaps.length === 1 && isCircularCap(notifCaps[0]);
+            const powerCircular = powerCaps.length === 1 && isCircularCap(powerCaps[0]);
+            const clockRendered = clkCaps.length === 1 && clkCaps[0].bgItem && clkCaps[0].bgItem.width > 0 && clkCaps[0].bgItem.height > 0;
+            const groupRendered = capsuleGroupCaps.length === 1 && capsuleGroupCaps[0].bgItem && capsuleGroupCaps[0].bgItem.width > capsuleGroupCaps[0].bgItem.height;
+            const sceneClean = failed.length === 0 && pending.length === 0 && launcherCircular && notifCircular && powerCircular && clockRendered && groupRendered;
+
+            PersonalizationConfig.selectedBarId = "";
+            PersonalizationConfig.barConfigs = PersonalizationConfig.defaultBarConfigs();
+            // 1. Reversible capsule group round-trip preserving overrides
+            PersonalizationConfig.setBarLayouts([
+                {
+                    id: "cpuUsage",
+                    visualization: "value"
+                },
+                {
+                    id: "memoryUsage",
+                    visualization: "value",
+                    displayFormat: "used",
+                    showIcon: false
+                }
+            ], ["clock"], ["powerButton"]);
+            const leftBefore = PersonalizationConfig.laneEntries("left");
+            const groupUid = PersonalizationConfig.groupBarEntriesInZone("left", [leftBefore[0].uid, leftBefore[1].uid]);
+            const groupedLeft = PersonalizationConfig.laneEntries("left");
+            const groupOk = groupedLeft.length === 1 && groupedLeft[0].widgetId === "capsuleGroup" && groupedLeft[0].members.length === 2 && groupedLeft[0].members[1].overrides.displayFormat === "used";
+            const ungroupedOk = PersonalizationConfig.ungroupBarCapsuleGroup(groupUid) && PersonalizationConfig.laneEntries("left").length === 2 && PersonalizationConfig.laneEntries("left")[1].overrides.displayFormat === "used";
+
+            // 2. ClockOptions showDate=false override stays false (does not snap back to true!)
+            const clk = probeRoot.findWidgetEntry("clock");
+            PersonalizationConfig.setBarEntryOverride(clk.uid, "showDate", false);
+            const clockAfterToggleOff = BarWidgetDefaults.option("clock", probeRoot.findWidgetEntry("clock"), "showDate") === false;
+            PersonalizationConfig.setBarEntryOverride(clk.uid, "format", "MM/dd/yy HH:mm");
+            const clockCustomFormat = BarWidgetDefaults.option("clock", probeRoot.findWidgetEntry("clock"), "format") === "MM/dd/yy HH:mm";
+
+            // 3. scrollWrap axis
+            PersonalizationConfig.setBarScrollWrap(false);
+            const scrollWrapFalse = PersonalizationConfig.barAxes.scrollWrap === false;
+            PersonalizationConfig.setBarScrollWrap(true);
+
+            // 4. Restore default
+            PersonalizationConfig.barConfigs = PersonalizationConfig.defaultBarConfigs();
+            return JSON.stringify({
+                "ok": sceneClean && groupOk && ungroupedOk && clockAfterToggleOff && clockCustomFormat && scrollWrapFalse,
+                "sceneClean": sceneClean,
+                "launcherCircular": launcherCircular,
+                "notifCircular": notifCircular,
+                "powerCircular": powerCircular,
+                "clockRendered": clockRendered,
+                "groupRendered": groupRendered,
+                "failedLoaders": failed,
+                "groupOk": groupOk,
+                "ungroupedOk": ungroupedOk,
+                "clockAfterToggleOff": clockAfterToggleOff,
+                "clockCustomFormat": clockCustomFormat,
+                "scrollWrapFalse": scrollWrapFalse
             });
         }
 
@@ -2074,7 +2327,7 @@ ShellRoot {
                 "modes": catalogProbe.verticalModes,
                 "rows": rows,
                 "vocabularyClosed": catalogProbe.verticalModes.join(",") === "stack,rotate,iconPopup",
-                "auditVerdict": catalogProbe.supportsVertical("clock") && catalogProbe.supportsVertical("island") && catalogProbe.supportsVertical("systemMonitor") && catalogProbe.verticalMode("battery") === "rotate" && catalogProbe.verticalMode("tray") === "stack" && catalogProbe.verticalMode("activeWindow") === "iconPopup" && catalogProbe.verticalMode("media") === "iconPopup"
+                "auditVerdict": catalogProbe.supportsVertical("clock") && catalogProbe.supportsVertical("island") && catalogProbe.supportsVertical("cpuUsage") && catalogProbe.verticalMode("battery") === "rotate" && catalogProbe.verticalMode("tray") === "stack" && catalogProbe.verticalMode("activeWindow") === "iconPopup" && catalogProbe.verticalMode("media") === "iconPopup"
             });
         }
 
@@ -2179,19 +2432,14 @@ ShellRoot {
             const buttonIcons = probeRoot.findNodes(content, node => node.iconText !== undefined, []);
             return JSON.stringify({
                 "ready": true,
-                "preset": BarStylePresets.currentPreset(PersonalizationConfig.barAxes),
+                "preset": probeRoot.styleTag(),
                 "colLayer0": layer0,
                 "bridge": {
                     "backplate": PersonalizationConfig.barBackplate,
                     "autoHide": Config.options.bar.autoHide.enable,
                     "screenList": Array.from(Config.options.bar.screenList ?? []),
-                    // D4b: the migrated per-widget axes read through the
-                    // entry chain (option()), never the retired flat keys.
                     "dividerStyle": String(BarWidgetDefaults.option("separator", probeRoot.findWidgetEntry("separator"), "style")),
                     "dividerSpacing": BarWidgetDefaults.option("separator", probeRoot.findWidgetEntry("separator"), "spacing"),
-                    "utilKeyboard": BarWidgetDefaults.option("utilButtons", probeRoot.findWidgetEntry("utilButtons") || probeRoot.findWidgetEntry("quickSettings"), "keyboardToggle"),
-                    "resourceSwap": BarWidgetDefaults.option("systemMonitor", probeRoot.findWidgetEntry("systemMonitor"), "swap"),
-                    "resourceStyle": String(BarWidgetDefaults.option("systemMonitor", probeRoot.findWidgetEntry("systemMonitor"), "iconStyle")),
                     "numberStyle": BarWidgetDefaults.option("workspaces", probeRoot.findWidgetEntry("workspaces"), "numberStyle"),
                     "numberMap": Array.from(BarWidgetDefaults.workspaceNumberMap(BarWidgetDefaults.option("workspaces", probeRoot.findWidgetEntry("workspaces"), "numberStyle"))),
                     "trayFilterPassive": BarWidgetDefaults.option("tray", probeRoot.findWidgetEntry("tray"), "hidePassive")

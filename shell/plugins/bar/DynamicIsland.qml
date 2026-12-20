@@ -10,6 +10,7 @@ import Qt5Compat.GraphicalEffects
 import QtQuick.Controls
 import qs.services
 import qs.commons
+import qs.commons.i18n
 import qs.ui
 import M3Shapes
 
@@ -26,22 +27,30 @@ Item {
         return BarWidgetDefaults.option("island", root.widgetEntry, key);
     }
 
-    readonly property real pillHeight: 32
+    readonly property real pillHeight: {
+        if (!root.barAxes)
+            return 28;
+        const barH = PersonalizationConfig.resolvedBarHeight(root.barAxes);
+        const inset = Number(root.barAxes.capsuleVerticalInset ?? 4);
+        return Math.max(24, Math.min(44, barH - inset * 2));
+    }
     readonly property real idleCollapsedWidth: 144
     readonly property real sessionWidth: 164
     property real idleTextContentWidth: 0
     readonly property real idleWidth: Math.max(root.idleCollapsedWidth, root.idleTextContentWidth)
-    readonly property real mediaCollapsedWidth: 140
-    readonly property real mediaExpandedWidthCap: 220
-    property real mediaTextContentWidth: 0
-    property bool mediaTrackInfoVisible: mediaHoverHandler.hovered || mediaTrackChangeTimer.running
-    readonly property real mediaExpandedWidth: Math.min(root.mediaExpandedWidthCap, root.mediaTextContentWidth)
-    readonly property real mediaWidth: root.mediaTrackInfoVisible ? root.mediaExpandedWidth : root.mediaCollapsedWidth
+    readonly property real lyricsMinWidth: 180
+    readonly property real lyricsMaxWidth: Math.max(220, Math.min(600, Number(root.option("lyricsMaxWidth")) || 380))
+    readonly property string lyricsWidthMode: String(root.option("lyricsWidthMode") || "adaptive")
+    property real lyricsTextContentWidth: 0
+    property real lyricsRailContentLength: 0
+    readonly property real lyricsWidth: root.lyricsWidthMode === "fixed" ? Math.round(root.lyricsMaxWidth) : Math.round(Math.max(root.lyricsMinWidth, Math.min(root.lyricsMaxWidth, root.lyricsTextContentWidth)))
+    readonly property string badgeMode: String(root.option("badgeMode") || "inline")
     // end4 runs every island channel at 132; the keyboard face follows suit
     // (B9.6). Gamma OSD is an intentional gap: Niri has no gamma service.
     readonly property real osdWidth: 132
     readonly property real notificationWidth: 220
     readonly property real batteryWidth: 170
+    readonly property real timerWidth: 132
     readonly property real badgeSize: 32
     readonly property real badgeSpacing: 6
     readonly property var barAxes: root.widgetBar ? root.widgetBar.axes : PersonalizationConfig.barAxes
@@ -71,13 +80,8 @@ Item {
 
     readonly property string osdKind: GlobalStates.osdKind
 
-    readonly property var displayedProvider: root.forceIdle ? null : root.activeProvider
-
-    onActiveProviderChanged: {
-        if (root.activeProvider && root.alwaysWinIds.includes(root.activeProvider.id)) {
-            root.forceIdle = false;
-        }
-    }
+    readonly property bool isAlwaysWinActive: !!(root.activeProvider && root.alwaysWinIds.includes(root.activeProvider.id))
+    readonly property var displayedProvider: (root.forceIdle && !root.isAlwaysWinActive) ? null : root.activeProvider
 
     readonly property bool isPrimaryScreen: {
         const winScreen = root.QsWindow.window?.screen;
@@ -123,12 +127,131 @@ Item {
             return true;
         } else if (method === "state") {
             return root.activeContentId;
+        } else if (method === "timer") {
+            return JSON.stringify({
+                active: root.hasActiveTimer,
+                running: root.timerRunning(),
+                value: root.timerValueText(),
+                kind: TimerState.activeKind,
+                content: root.activeContentId
+            });
+        } else if (method === "lyrics") {
+            return root.lyricsState();
+        } else if (method === "recording") {
+            return JSON.stringify({
+                active: root.hasRecording,
+                value: root.recordingElapsedText(),
+                icon: root.recordingControlIcon(),
+                video: {
+                    state: RecordingService.state,
+                    backend: RecordingService.backendState,
+                    type: RecordingService.recordingType,
+                    path: RecordingService.outputPath,
+                    error: RecordingService.errorMessage
+                },
+                audio: {
+                    state: AudioRecordingService.state,
+                    backend: AudioRecordingService.backendState,
+                    target: AudioRecordingService.targetKind,
+                    path: AudioRecordingService.outputPath,
+                    error: AudioRecordingService.errorMessage
+                },
+                content: root.activeContentId
+            });
         }
         return "UNKNOWN_METHOD";
     }
 
-    readonly property var activePlayer: MediaService.active ?? null
-    readonly property bool hasMedia: root.activePlayer !== null && ((root.activePlayer.trackTitle ?? "") !== "" || root.activePlayer.isPlaying)
+    readonly property bool hasActiveTimer: TimerState.hasActiveTimer
+    readonly property bool hasRecording: RecordingService.isActive || AudioRecordingService.isActive || CompositorDriver.screencastActive
+
+    function lyricsState(): string {
+        return JSON.stringify({
+            ready: LyricsService.ready,
+            loading: LyricsService.loading,
+            source: LyricsService.source,
+            text: LyricsService.activeText,
+            translation: LyricsService.activeTranslation,
+            index: LyricsService.activeIndex,
+            count: LyricsService.lines.length,
+            enabled: PersonalizationConfig.islandShowLyrics,
+            content: root.activeContentId
+        });
+    }
+
+    function screencastText(): string {
+        if (!CompositorDriver.screencastActive)
+            return "";
+        if (CompositorDriver.screencastTarget.length > 0)
+            return CompositorDriver.screencastTarget;
+        if (CompositorDriver.screencastKind === "follow_window")
+            return I18n.tr("Focused window");
+        if (CompositorDriver.screencastKind === "follow_output")
+            return I18n.tr("Focused output");
+        return I18n.tr("Screen sharing");
+    }
+
+    function recordingElapsedText(): string {
+        if (RecordingService.isActive)
+            return RecordingService.elapsedText();
+        if (AudioRecordingService.isActive)
+            return AudioRecordingService.elapsedText();
+        const screencast = root.screencastText();
+        if (screencast.length > 0)
+            return screencast;
+        return "00:00";
+    }
+
+    function recordingControlIcon(): string {
+        if (RecordingService.isActive)
+            return RecordingService.recordingType === "gif" ? "gif_box" : "videocam";
+        if (AudioRecordingService.isActive)
+            return AudioRecordingService.targetKind === "system" ? "speaker" : "mic";
+        if (CompositorDriver.screencastActive)
+            return "screen_share";
+        return "fiber_manual_record";
+    }
+
+    function recordingAccentColor(): color {
+        return RecordingService.isError || AudioRecordingService.isError ? Appearance.colors.colError : Appearance.colors.colPrimary;
+    }
+
+    function recordingStop(): void {
+        if (RecordingService.isActive || AudioRecordingService.isActive) {
+            if (RecordingService.isActive)
+                RecordingService.stop();
+            if (AudioRecordingService.isActive)
+                AudioRecordingService.stop();
+            return;
+        }
+        if (CompositorDriver.screencastActive)
+            CompositorDriver.stopScreencast();
+    }
+
+    function timerRunning(): bool {
+        return TimerState.activeTimerRunning;
+    }
+
+    function timerValueText(): string {
+        return TimerState.activeTimerText;
+    }
+
+    function timerIcon(): string {
+        return TimerState.activeTimerIcon;
+    }
+
+    function toggleActiveTimer(): void {
+        TimerState.toggleActiveTimer();
+    }
+
+    function resetActiveTimer(): void {
+        TimerState.resetActiveTimer();
+    }
+
+    readonly property var activePlayer: MediaService.barActive ?? null
+    readonly property bool lyricsAutoSwitch: root.option("lyricsAutoSwitch") === true
+    readonly property bool hasLyricsFace: root.activePlayer !== null && LyricsService.ready && PersonalizationConfig.islandShowLyrics
+    readonly property bool lyricsLoadingHold: root.activePlayer !== null && PersonalizationConfig.islandShowLyrics && LyricsService.loading && (root.lyricsAutoSwitch || root.manualFocusId === "lyrics")
     // popupList is sorted newest-first (rebuildDerivedIndexes); end4's island
     // assumed an ascending mother list, so [length - 1] surfaced the oldest
     // popup and froze the notification face on it.
@@ -143,22 +266,6 @@ Item {
         interval: root.batteryAlertDuration
         repeat: false
         onTriggered: root.batteryAlertActive = false
-    }
-
-    Timer {
-        id: mediaTrackChangeTimer
-        interval: 3000
-        repeat: false
-    }
-
-    Connections {
-        target: root.activePlayer
-        function onTrackTitleChanged() {
-            mediaTrackChangeTimer.restart();
-        }
-        function onTrackArtistChanged() {
-            mediaTrackChangeTimer.restart();
-        }
     }
 
     function triggerBatteryAlert(kind) {
@@ -302,10 +409,20 @@ Item {
         }
     }
 
+    readonly property var lyricsProviderEntry: ({
+            id: "lyrics",
+            active: root.hasLyricsFace || root.lyricsLoadingHold,
+            autoSwitch: root.lyricsAutoSwitch,
+            component: lyricsComponent,
+            width: root.lyricsWidth,
+            railLength: 88
+        })
+
     readonly property var contentProviders: [
         {
             id: "notification",
             active: root.latestNotification !== null,
+            autoSwitch: true,
             component: notificationComponent,
             width: root.notificationWidth,
             // Text face on the row; the rail gets the icon compact face
@@ -315,6 +432,7 @@ Item {
         {
             id: "battery",
             active: root.batteryAlertActive,
+            autoSwitch: true,
             component: batteryComponent,
             width: root.batteryWidth,
             railLength: 76
@@ -322,27 +440,35 @@ Item {
         {
             id: "osd",
             active: GlobalStates.osdKind !== "",
+            autoSwitch: true,
             component: osdComponent,
             width: root.osdWidth,
             railLength: 76
         },
         {
-            id: "media",
-            // showMediaFace (2026-11-29): user gate on the face itself —
-            // end4 parity default true; false keeps the island idle even
-            // with an MPRIS player registered. showMediaControls only
-            // drives the buttons inside the face, never the face.
-            active: root.hasMedia && root.option("showMediaFace"),
-            component: mediaComponent,
-            width: root.mediaWidth,
-            railLength: 76
-        },
-        {
             id: "session",
             active: GlobalStates.diSessionOpen,
+            autoSwitch: true,
             component: sessionComponent,
             width: root.sessionWidth,
             railLength: 168
+        },
+        root.lyricsProviderEntry,
+        {
+            id: "timer",
+            active: root.hasActiveTimer,
+            autoSwitch: true,
+            component: timerComponent,
+            width: root.timerWidth,
+            railLength: 92
+        },
+        {
+            id: "recording",
+            active: root.hasRecording,
+            autoSwitch: true,
+            component: recordingComponent,
+            width: 176,
+            railLength: 92
         }
     ]
 
@@ -351,11 +477,18 @@ Item {
     // same pattern as idleTextContentWidth; 2× cross is the pre-report
     // floor).
     property real idleRailContentLength: 0
-    readonly property real railPillLength: root.displayedProvider ? (root.displayedProvider.railLength ?? root.railCrossSize * 2) : Math.max(root.railCrossSize * 2, root.idleRailContentLength)
+    readonly property real railPillLength: {
+        if (!root.displayedProvider)
+            return Math.max(root.railCrossSize * 2, root.idleRailContentLength);
+        if (root.displayedProvider.id === "lyrics")
+            return Math.max(root.displayedProvider.railLength, root.lyricsRailContentLength);
+        return root.displayedProvider.railLength ?? root.railCrossSize * 2;
+    }
 
     readonly property var alwaysWinIds: ["session", "notification", "battery", "osd"]
 
     readonly property var activeOthers: root.contentProviders.filter(p => !root.alwaysWinIds.includes(p.id) && p.active)
+    readonly property var autoOthers: root.activeOthers.filter(p => p.autoSwitch !== false)
 
     readonly property var activeProvider: {
         const forcedTop = root.contentProviders.find(p => root.alwaysWinIds.includes(p.id) && p.active);
@@ -366,23 +499,42 @@ Item {
             if (forced)
                 return forced;
         }
-        return root.activeOthers[0] ?? null;
+        return root.autoOthers[0] ?? null;
     }
 
-    readonly property var badgeProviders: {
-        if (root.alwaysWinIds.some(id => root.contentProviders.find(p => p.id === id)?.active))
-            return [];
-        return root.activeOthers.filter(p => p.id !== root.activeProvider?.id);
+    function focusProvider(id): void {
+        root.forceIdle = false;
+        root.manualFocusId = String(id || "");
     }
+
+    function returnToIdle(): void {
+        root.manualFocusId = "";
+        root.forceIdle = true;
+    }
+
+    readonly property var _rawBadgeProviders: {
+        if (root.isAlwaysWinActive)
+            return [];
+        const currentId = root.displayedProvider?.id ?? "";
+        return root.activeOthers.filter(p => p.id !== currentId);
+    }
+
+    readonly property var inlineBadgeProviders: root.badgeMode === "inline" ? root._rawBadgeProviders : []
+    readonly property var badgeProviders: root.badgeMode === "detached" ? root._rawBadgeProviders : []
+    readonly property real detachedBadgeExtent: (!root.vertical && root.badgeProviders.length > 0) ? root.badgeProviders.length * (root.badgeSpacing + root.badgeSize) : 0
 
     function iconForProviderId(id) {
         switch (id) {
-        case "media":
-            return "music_note";
+        case "lyrics":
+            return "lyrics";
         case "battery":
             return root.batteryIcon();
         case "osd":
             return root.osdIcon();
+        case "timer":
+            return root.timerIcon();
+        case "recording":
+            return root.recordingControlIcon();
         default:
             return "circle";
         }
@@ -391,23 +543,19 @@ Item {
     readonly property string activeContentId: root.displayedProvider?.id ?? "idle"
 
     implicitHeight: root.vertical ? root.railPillLength : root.pillHeight
-    implicitWidth: root.vertical ? root.railCrossSize : (root.displayedProvider?.width ?? root.idleWidth) + (root.badgeProviders.length > 0 ? root.badgeProviders.length * (root.badgeSpacing + root.badgeSize) : 0)
+    implicitWidth: root.vertical ? root.railCrossSize : (root.displayedProvider?.width ?? root.idleWidth) + root.detachedBadgeExtent * 2
 
     Behavior on implicitWidth {
         enabled: !root.vertical
-        NumberAnimation {
-            duration: 350
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Appearance.animationCurves.expressiveDefaultSpatial
+        M3SpatialAnim {
+            speed: M3Motion.normal
         }
     }
 
     Behavior on implicitHeight {
         enabled: root.vertical
-        NumberAnimation {
-            duration: 350
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: Appearance.animationCurves.expressiveDefaultSpatial
+        M3SpatialAnim {
+            speed: M3Motion.normal
         }
     }
 
@@ -416,7 +564,7 @@ Item {
 
     Rectangle {
         id: pill
-        x: 0
+        x: root.vertical ? 0 : (root.width - width) / 2
         y: 0
         width: root.vertical ? root.railCrossSize : (root.displayedProvider?.width ?? root.idleWidth)
         height: root.vertical ? root.railPillLength : root.pillHeight
@@ -430,25 +578,35 @@ Item {
 
         Behavior on width {
             enabled: !root.vertical
-            NumberAnimation {
-                duration: 350
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Appearance.animationCurves.expressiveDefaultSpatial
+            M3SpatialAnim {
+                speed: M3Motion.normal
             }
         }
 
         Behavior on height {
             enabled: root.vertical
-            NumberAnimation {
-                duration: 350
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Appearance.animationCurves.expressiveDefaultSpatial
+            M3SpatialAnim {
+                speed: M3Motion.normal
             }
         }
 
-        HoverHandler {
-            id: mediaHoverHandler
-            enabled: root.activeContentId === "media"
+        function cycleFace(step) {
+            if (root.isAlwaysWinActive || root.activeOthers.length === 0) {
+                root.forceIdle = !root.forceIdle;
+                return;
+            }
+            const slots = [""].concat(root.activeOthers.map(p => p.id));
+            const currentId = root.displayedProvider ? root.displayedProvider.id : "";
+            const idx = Math.max(0, slots.indexOf(currentId));
+            const nextIdx = (idx + (step >= 0 ? 1 : -1) + slots.length) % slots.length;
+            const nextId = slots[nextIdx];
+            if (nextId === "") {
+                root.manualFocusId = "";
+                root.forceIdle = true;
+            } else {
+                root.forceIdle = false;
+                root.manualFocusId = nextId;
+            }
         }
 
         WheelHandler {
@@ -461,7 +619,17 @@ Item {
                     return;
                 coolingDown = true;
                 idleToggleDebounceTimer.restart();
-                root.forceIdle = !root.forceIdle;
+                pill.cycleFace(event.angleDelta.y >= 0 ? 1 : -1);
+            }
+        }
+
+        TapHandler {
+            acceptedButtons: Qt.MiddleButton
+            onTapped: {
+                if (!root.isAlwaysWinActive) {
+                    root.manualFocusId = "";
+                    root.forceIdle = true;
+                }
             }
         }
 
@@ -490,8 +658,8 @@ Item {
         }
 
         Component {
-            id: mediaComponent
-            DiMedia {
+            id: lyricsComponent
+            DiLyrics {
                 di: root
             }
         }
@@ -518,6 +686,22 @@ Item {
         }
 
         Component {
+            id: timerComponent
+
+            DiTimers {
+                di: root
+            }
+        }
+
+        Component {
+            id: recordingComponent
+
+            DiRecording {
+                di: root
+            }
+        }
+
+        Component {
             id: batteryComponent
             Item {
                 anchors.fill: parent
@@ -526,7 +710,7 @@ Item {
                 ColumnLayout {
                     anchors.centerIn: parent
                     spacing: 2
-                    visible: di.vertical
+                    visible: root.vertical
 
                     MaterialSymbol {
                         Layout.alignment: Qt.AlignHCenter
@@ -554,7 +738,7 @@ Item {
                         rightMargin: 10
                     }
                     spacing: 6
-                    visible: !di.vertical
+                    visible: !root.vertical
 
                     StyledText {
                         Layout.alignment: Qt.AlignVCenter
@@ -622,7 +806,7 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.manualFocusId = badgeItem.modelData.id
+                    onClicked: root.focusProvider(badgeItem.modelData.id)
                 }
             }
         }

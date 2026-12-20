@@ -3,11 +3,8 @@ import QtQuick.Layouts
 import qs.commons
 import qs.ui
 
-// Action/navigation row (Caelestia Nexus RowButton + NavRow): leading icon,
-// double-line text, trailing chevron by default. Used both for entering
-// subpages and for firing one-shot actions; the sublabel animates its text
-// changes so live values (e.g. the current device name) roll instead of
-// hard-cutting.
+// Action/navigation row (Caelestia Nexus proportions on M3Tokens): leading icon,
+// bodyMedium title + labelSmall supporting text, trailing chevron.
 ConnectedRect {
     id: root
 
@@ -19,25 +16,20 @@ ConnectedRect {
     signal clicked
 
     Layout.fillWidth: true
-    implicitHeight: column.implicitHeight + NexusStyle.padding.medium * 2
-    opacity: enabled ? 1 : 0.5
+    implicitHeight: column.implicitHeight + M3Tokens.padding.medium * 2
+    opacity: enabled ? 1 : M3Tokens.stateOpacity.disabledContent
 
     Behavior on opacity {
-        NumberAnimation {
-            duration: Appearance.animation.expressiveFastEffects.duration
-            easing.type: Appearance.animation.expressiveFastEffects.type
-            easing.bezierCurve: Appearance.animation.expressiveFastEffects.bezierCurve
+        M3EffectsAnim {
+            speed: M3Motion.fast
         }
     }
 
-    StateLayer {
+    M3StateLayer {
         id: stateLayer
 
         anchors.fill: parent
-        layerRadius: (root.first || root.last) ? NexusStyle.rounding.extraLarge :
-                                                 NexusStyle.rounding.extraSmall
-
-        color: Appearance.m3colors.m3onSurface
+        color: M3Tokens.color.m3onSurface
         hovered: rowPress.containsMouse
         pressed: rowPress.pressed
     }
@@ -49,6 +41,9 @@ ConnectedRect {
         enabled: root.enabled
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
+        onPressed: mouse => stateLayer.startRipple(mouse.x, mouse.y)
+        onReleased: stateLayer.finishRipple()
+        onCanceled: stateLayer.clearRipple()
         onClicked: root.clicked()
     }
 
@@ -56,18 +51,18 @@ ConnectedRect {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        anchors.leftMargin: NexusStyle.padding.largeIncreased
-        anchors.rightMargin: NexusStyle.padding.largeIncreased
-        spacing: NexusStyle.padding.small
+        anchors.leftMargin: M3Tokens.padding.largeIncreased
+        anchors.rightMargin: M3Tokens.padding.largeIncreased
+        spacing: M3Tokens.spacing.small
 
         MaterialSymbol {
             id: iconLabel
 
             visible: text.length > 0
             Layout.preferredWidth: text.length > 0 ? implicitWidth : 0
-            iconSize: NexusStyle.icon.medium
+            iconSize: M3Tokens.size.iconM
             fill: 1
-            color: Appearance.m3colors.m3onSurfaceVariant
+            color: M3Tokens.color.m3onSurfaceVariant
         }
 
         ColumnLayout {
@@ -80,8 +75,9 @@ ConnectedRect {
                 id: titleLabel
 
                 Layout.fillWidth: true
-                color: Appearance.m3colors.m3onSurface
-                font.pixelSize: NexusStyle.font.bodyMedium
+                color: M3Tokens.color.m3onSurface
+                font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.bodyMedium.size)
+                font.weight: M3Tokens.type.baseline.bodyMedium.weight
                 elide: Text.ElideRight
             }
 
@@ -90,8 +86,9 @@ ConnectedRect {
 
                 Layout.fillWidth: true
                 visible: text.length > 0
-                color: Appearance.m3colors.m3outline
-                font.pixelSize: NexusStyle.font.labelSmall
+                color: M3Tokens.color.m3onSurfaceVariant
+                font.pixelSize: M3Tokens.scaledSize(M3Tokens.type.baseline.labelSmall.size)
+                font.weight: M3Tokens.type.baseline.labelSmall.weight
                 elide: Text.ElideRight
                 animateChange: true
             }
@@ -101,8 +98,8 @@ ConnectedRect {
             visible: root.trailingIcon.length > 0
             Layout.preferredWidth: root.trailingIcon.length > 0 ? implicitWidth : 0
             text: root.trailingIcon
-            iconSize: NexusStyle.icon.medium
-            color: Appearance.m3colors.m3onSurfaceVariant
+            iconSize: M3Tokens.size.iconM
+            color: M3Tokens.color.m3onSurfaceVariant
         }
     }
 }

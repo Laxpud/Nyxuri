@@ -7,7 +7,6 @@ import qs.ui
 import QtQuick
 import QtQuick.Controls
 
-
 /**
  * Material 3 progress bar. See https://m3.material.io/components/progress-indicators/overview
  */
@@ -25,13 +24,17 @@ ProgressBar {
     property real waveFps: 60
 
     Behavior on waveAmplitudeMultiplier {
-        animation: Appearance?.animation.elementMoveFast.numberAnimation.createObject(this)
+        M3SpatialAnim {
+            speed: M3Motion.fast
+        }
     }
 
     Behavior on value {
-        animation: Appearance?.animation.elementMoveEnter.numberAnimation.createObject(this)
+        M3SpatialAnim {
+            speed: M3Motion.fast
+        }
     }
-    
+
     background: Item {
         implicitHeight: valueBarHeight
         implicitWidth: valueBarWidth
@@ -58,13 +61,17 @@ ProgressBar {
                 fullLength: root.width
                 Connections {
                     target: root
-                    function onValueChanged() { wavyFill.requestPaint(); }
-                    function onHighlightColorChanged() { wavyFill.requestPaint(); }
+                    function onValueChanged() {
+                        wavyFill.requestPaint();
+                    }
+                    function onHighlightColorChanged() {
+                        wavyFill.requestPaint();
+                    }
                 }
                 FrameAnimation {
                     running: root.animateWave
                     onTriggered: {
-                        wavyFill.requestPaint()
+                        wavyFill.requestPaint();
                     }
                 }
             }
@@ -80,7 +87,7 @@ ProgressBar {
                 color: root.highlightColor
             }
         }
-        
+
         Rectangle { // Right remaining part fill
             anchors.right: parent.right
             width: (1 - root.visualPosition) * parent.width - valueBarGap
@@ -88,7 +95,7 @@ ProgressBar {
             radius: height / 2
             color: root.trackColor
         }
-        
+
         Rectangle { // Stop point
             anchors.right: parent.right
             width: valueBarGap

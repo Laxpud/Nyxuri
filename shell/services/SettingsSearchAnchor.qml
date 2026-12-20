@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.commons
+import qs.ui
 import qs.services
 
 // The runtime half of a manifest-declared search anchor: the section it is
@@ -39,8 +40,7 @@ Item {
             if (item instanceof Flickable) {
                 item.cancelFlick();
                 const point = target.mapToItem(item.contentItem, 0, 0);
-                item.contentY = Math.max(item.originY, Math.min(point.y - Metrics.spacingM, item.originY + Math.max(
-                                                                    0, item.contentHeight - item.height)));
+                item.contentY = Math.max(item.originY, Math.min(point.y - Metrics.spacingM, item.originY + Math.max(0, item.contentHeight - item.height)));
             }
         }
         highlightOpacity = 1;
@@ -100,8 +100,8 @@ Item {
             opacity: root.highlightOpacity
             visible: opacity > 0
             Behavior on opacity {
-                NumberAnimation {
-                    duration: Appearance.animation.expressiveDefaultEffects.duration
+                M3EffectsAnim {
+                    speed: M3Motion.normal
                 }
             }
         }

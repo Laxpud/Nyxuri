@@ -52,14 +52,23 @@ Singleton {
     property bool _writeInFlight: false
     property string _lastWrittenText: ""
     property var _userParsed: ({})
+    property var _userFileLayers: []
     property var _dropInParsedByUrl: ({})
+    property var _dropInErrors: ({})
     property var _overridesParsed: ({})
+    property int _overridesSchemaVersion: 0
     property var _legacyAbsorbed: null
     property var _legacyPluginValues: null
     property bool _legacySessionChecked: false
+    property bool legacyCleanupPending: false
+    property bool promotePending: false
+    property bool writeFailed: false
+    property string writeError: ""
 
     signal configLoaded
     signal sectionChanged(string path, var data)
+    signal saved
+    signal saveFailed(string message)
 
     function _standardDir(location, fallbackName) {
         let p = String(StandardPaths.writableLocation(location) || "").trim();
@@ -143,18 +152,94 @@ Singleton {
         return files;
     }
 
-    function _runMemoryMigrations(obj) {
+    function _legacyLayoutLanes(obj) {
+        const bar = obj && obj.bar && typeof obj.bar === "object" && !Array.isArray(obj.bar) ? obj.bar : null;
+        if (!bar)
+            return null;
+        let hasLegacy = false;
+        for (let i = 0; i < ConfigMigrations.LEGACY_LAYOUT_KEYS.length; ++i) {
+            if (bar[ConfigMigrations.LEGACY_LAYOUT_KEYS[i]] !== undefined) {
+                hasLegacy = true;
+                break;
+            }
+        }
+        if (!hasLegacy)
+            return null;
+        const normalized = raw => {
+            if (!Array.isArray(raw))
+                return [];
+            const seen = {};
+            const out = [];
+            raw.forEach(id => {
+                const candidate = BarWidgetDefaults.canonicalId(id);
+                if (!BarWidgetDefaults.isKnownId(candidate) || seen[candidate])
+                    return;
+                seen[candidate] = true;
+                out.push(candidate);
+            });
+            return out;
+        };
+        const equal = (first, second) => {
+            if (first.length !== second.length)
+                return false;
+            for (let i = 0; i < first.length; ++i) {
+                if (first[i] !== second[i])
+                    return false;
+            }
+            return true;
+        };
+        const hasLayouts = "barLayoutLeft" in bar || "barLayoutMiddle" in bar || "barLayoutRight" in bar;
+        const hasComponents = Array.isArray(bar.barLeadingComponents) || Array.isArray(bar.barTrailingComponents);
+        const island = obj.island && typeof obj.island === "object" && !Array.isArray(obj.island) ? obj.island : {};
+        let left;
+        let middle;
+        let right;
+        if (hasLayouts) {
+            left = normalized(bar.barLayoutLeft);
+            middle = normalized(bar.barLayoutMiddle);
+            right = normalized(bar.barLayoutRight);
+            if (island.layoutMigrated !== true && middle.length === 0)
+                middle = ["island"];
+            const leading = normalized(bar.barLeadingComponents);
+            const trailing = normalized(bar.barTrailingComponents);
+            if (!equal(leading, left) && hasComponents) {
+                left = leading;
+                right = trailing;
+            }
+        } else {
+            left = normalized(bar.barLeadingComponents);
+            middle = ["island"];
+            right = normalized(bar.barTrailingComponents);
+        }
+        if (island.enabled === false) {
+            const withoutIsland = list => list.filter(id => id !== "island");
+            left = withoutIsland(left);
+            middle = withoutIsland(middle);
+            right = withoutIsland(right);
+        }
+        return {
+            left: left,
+            middle: middle,
+            right: right
+        };
+    }
+
+    function _runMemoryMigrations(obj, isOverlay) {
         const copy = LayerEngine.cloneValue(obj || {});
+        let injectedVersion = false;
+        if (isOverlay && copy.configVersion === undefined && root._overridesSchemaVersion >= 2) {
+            copy.configVersion = root._overridesSchemaVersion;
+            injectedVersion = true;
+        }
         const seed = {
-            lanes: {
-                left: ["workspaces", "media"],
-                middle: ["island"],
-                right: ["tray", "systemIcons", "powerButton"]
-            },
+            lanes: root._legacyLayoutLanes(copy),
             defaults: BarWidgetDefaults.DEFAULTS,
             barDefaults: BarDefaults.DEFAULTS
         };
-        return ConfigMigrations.migrateConfig(copy, seed);
+        const result = ConfigMigrations.migrateConfig(copy, seed);
+        if (injectedVersion && result && result.config)
+            delete result.config.configVersion;
+        return result;
     }
 
     function _rebuildEffective() {
@@ -198,12 +283,23 @@ Singleton {
                 data: migDrop.config
             });
         }
+        const dropInErrors = root._dropInErrors || {};
+        for (const url in dropInErrors) {
+            const failure = dropInErrors[url];
+            if (failure)
+                diags.push({
+                    source: failure.label,
+                    path: "",
+                    message: failure.message
+                });
+        }
 
         let overridesClean = root._stripRuntimeKeys(root._overridesParsed);
         if (root._legacyAbsorbed && Object.keys(overridesClean).length === 0) {
             overridesClean = root._stripRuntimeKeys(root._legacyAbsorbed);
             root.savePending = true;
         }
+        root._legacyAbsorbed = null;
         if (root._legacyPluginValues && Object.keys(root._legacyPluginValues).length > 0) {
             if (!LayerEngine.isPlainObject(overridesClean.plugins))
                 overridesClean.plugins = {};
@@ -224,12 +320,13 @@ Singleton {
             root.savePending = true;
         }
 
-        const migOverrides = root._runMemoryMigrations(overridesClean);
+        const migOverrides = root._runMemoryMigrations(overridesClean, true);
         if (migOverrides.changed)
             root.savePending = true;
         overridesClean = migOverrides.config;
 
         const layered = LayerEngine.buildLayeredConfig(defaultsTree, userFiles, overridesClean);
+        root._userFileLayers = userFiles;
         const normalizedEffective = ConfigSchema.normalizeTree(layered.effective, SchemaDefs.SCHEMA, ctx, diags);
         const prunedOverrides = LayerEngine.diffAgainstBase(normalizedEffective, layered.userBase) || {};
 
@@ -282,7 +379,7 @@ Singleton {
         return root.originOf(path).layer === "override";
     }
 
-    function _commitEffectiveCandidate(candidate, emitSections) {
+    function _commitEffectiveCandidate(candidate, emitSections, prebuiltDefaults) {
         const diff = LayerEngine.diffAgainstBase(candidate, root.userBase) || {};
         const nextEffective = LayerEngine.deepMerge(root.userBase, diff);
         const prevEffective = root.rawConfig;
@@ -292,14 +389,12 @@ Singleton {
         root.overrideCount = root._countLeafOverrides(diff);
 
         // Refresh origins quickly from userBase + diff
-        const ctx = root.schemaContext();
-        const defaultsTree = ConfigSchema.buildDefaults(SchemaDefs.SCHEMA, ctx);
-        const reLayered = LayerEngine.buildLayeredConfig(defaultsTree, [
-            {
-                label: "config.toml",
-                data: root.userLayer
-            }
-        ], diff);
+        const defaultsTree = prebuiltDefaults || ConfigSchema.buildDefaults(SchemaDefs.SCHEMA, root.schemaContext());
+        const layers = Array.isArray(root._userFileLayers) && root._userFileLayers.length > 0 ? root._userFileLayers : [{
+            label: "config.toml",
+            data: root.userLayer
+        }];
+        const reLayered = LayerEngine.buildLayeredConfig(defaultsTree, layers, diff);
         root.origins = reLayered.origins;
 
         const changed = emitSections || LayerEngine.changedTopSections(prevEffective, nextEffective);
@@ -339,16 +434,19 @@ Singleton {
                 candidate[k] = LayerEngine.cloneValue(val);
             }
         }
-        root._commitEffectiveCandidate(candidate, null);
+        root._commitEffectiveCandidate(candidate, null, defaultsTree);
     }
 
     function promoteOverridesToUserConfig() {
+        if (root.degraded || root.promotePending)
+            return false;
         try {
             const merged = root.exportMergedToml();
+            root.promotePending = true;
             userConfigFile.setText(merged);
-            root.resetAllOverrides();
             return true;
         } catch (e) {
+            root.promotePending = false;
             root.lastError = String(e);
             console.warn("[ConfigService] promoteOverridesToUserConfig failed:", e);
             return false;
@@ -392,11 +490,11 @@ Singleton {
     function saveNow() {
         if (root.degraded) {
             root.savePending = false;
-            return;
+            return false;
         }
         if (!root.storeReady || root.loading) {
             root.savePending = true;
-            return;
+            return false;
         }
         root.savePending = false;
         try {
@@ -408,7 +506,7 @@ Singleton {
                 if (!emptied)
                     payload[k] = value;
             }
-            let tomlText = "# ====================================================================\n" + "# Nyxuri Shell GUI Overrides (diff-only)\n" + "# nyxuri-config-schema: 7\n" + "# User declarative config lives in ~/.config/nyxuri/config.toml.\n" + "# ====================================================================\n\n";
+            let tomlText = "# ====================================================================\n" + "# Nyxuri Shell GUI Overrides (diff-only)\n" + "# nyxuri-config-schema: 8\n" + "# User declarative config lives in ~/.config/nyxuri/config.toml.\n" + "# ====================================================================\n\n";
             if (Object.keys(payload).length > 0)
                 tomlText += Toml.stringify(payload);
             root._lastWrittenText = tomlText;
@@ -417,10 +515,13 @@ Singleton {
                 writeGuard.restart();
             configFile.setText(tomlText);
             root.overridesExists = true;
+            return true;
         } catch (e) {
             root._writeInFlight = false;
             root.lastError = String(e);
             console.warn("[ConfigService] save failed:", e);
+            root.saveFailed(root.lastError);
+            return false;
         }
     }
 
@@ -457,7 +558,7 @@ Singleton {
 
     Process {
         id: initProcess
-        command: ["python3", Paths.systemScriptsDir + "/migrate_config.py", "--config-dir", Paths.configHome, "--state-file", Paths.stateHome + "/state.json", "--cleanup"]
+        command: ["python3", Paths.systemScriptsDir + "/migrate_config.py", "--config-dir", Paths.configHome, "--state-file", Paths.stateHome + "/state.json"]
         running: false
         stdout: StdioCollector {
             id: migrationStdout
@@ -471,6 +572,7 @@ Singleton {
                     const parsed = JSON.parse(raw);
                     if (LayerEngine.isPlainObject(parsed) && Object.keys(parsed).length > 0) {
                         root._legacyAbsorbed = parsed;
+                        root.legacyCleanupPending = true;
                         root.savePending = true;
                     }
                 }
@@ -478,6 +580,16 @@ Singleton {
                 console.warn("[ConfigService] legacy absorption parse failed:", e);
             }
             root.storeReady = true;
+        }
+    }
+
+    Process {
+        id: cleanupProcess
+        command: ["python3", Paths.systemScriptsDir + "/migrate_config.py", "--config-dir", Paths.configHome, "--state-file", Paths.stateHome + "/state.json", "--cleanup"]
+        running: false
+        onExited: exitCode => {
+            if (exitCode !== 0)
+                console.warn("[ConfigService] legacy file cleanup failed (exit " + exitCode + ")");
         }
     }
 
@@ -493,7 +605,7 @@ Singleton {
             // key (schema 7 = atomic bar style axes). 2..7 all
             // take the fast path — older files migrate in QML at load
             // (ConfigMigrations), not through the legacy-JSON python helper.
-            const stamped = ["# nyxuri-config-schema: 2", "# nyxuri-config-schema: 3", "# nyxuri-config-schema: 4", "# nyxuri-config-schema: 5", "# nyxuri-config-schema: 6", "# nyxuri-config-schema: 7"].some(stamp => text.indexOf(stamp) !== -1);
+            const stamped = ["# nyxuri-config-schema: 2", "# nyxuri-config-schema: 3", "# nyxuri-config-schema: 4", "# nyxuri-config-schema: 5", "# nyxuri-config-schema: 6", "# nyxuri-config-schema: 7", "# nyxuri-config-schema: 8"].some(stamp => text.indexOf(stamp) !== -1);
             if (stamped && text.indexOf("[keystone") === -1)
                 root.storeReady = true;
             else
@@ -593,17 +705,70 @@ Singleton {
                     const next = Object.assign({}, root._dropInParsedByUrl);
                     next[fileUrl] = parsed;
                     root._dropInParsedByUrl = next;
+                    if (root._dropInErrors && root._dropInErrors[fileUrl] !== undefined) {
+                        const nextErrors = Object.assign({}, root._dropInErrors);
+                        delete nextErrors[fileUrl];
+                        root._dropInErrors = nextErrors;
+                    }
                     root._rebuildEffective();
                 } catch (e) {
                     console.warn("[ConfigService] parse error in conf.d/" + fileName + ":", e);
+                    const nextErrors = Object.assign({}, root._dropInErrors);
+                    nextErrors[fileUrl] = {
+                        label: "conf.d/" + fileName,
+                        message: String(e)
+                    };
+                    root._dropInErrors = nextErrors;
+                    if (root._dropInParsedByUrl && root._dropInParsedByUrl[fileUrl] !== undefined) {
+                        const next = Object.assign({}, root._dropInParsedByUrl);
+                        delete next[fileUrl];
+                        root._dropInParsedByUrl = next;
+                    }
+                    root._rebuildEffective();
                 }
             }
-            Component.onDestruction: {
+            onLoadFailed: error => {
+                let changed = false;
                 if (root._dropInParsedByUrl && root._dropInParsedByUrl[fileUrl] !== undefined) {
                     const next = Object.assign({}, root._dropInParsedByUrl);
                     delete next[fileUrl];
                     root._dropInParsedByUrl = next;
+                    changed = true;
                 }
+                if (error !== FileViewError.FileNotFound) {
+                    console.warn("[ConfigService] could not read conf.d/" + fileName + ":", error);
+                    const nextErrors = Object.assign({}, root._dropInErrors);
+                    nextErrors[fileUrl] = {
+                        label: "conf.d/" + fileName,
+                        message: String(error)
+                    };
+                    root._dropInErrors = nextErrors;
+                    changed = true;
+                } else if (root._dropInErrors && root._dropInErrors[fileUrl] !== undefined) {
+                    const nextErrors = Object.assign({}, root._dropInErrors);
+                    delete nextErrors[fileUrl];
+                    root._dropInErrors = nextErrors;
+                    changed = true;
+                }
+                if (changed)
+                    root._rebuildEffective();
+            }
+            Component.onDestruction: {
+                let changed = false;
+                if (root._dropInParsedByUrl && root._dropInParsedByUrl[fileUrl] !== undefined) {
+                    const next = Object.assign({}, root._dropInParsedByUrl);
+                    delete next[fileUrl];
+                    root._dropInParsedByUrl = next;
+                    changed = true;
+                }
+                if (root._dropInErrors && root._dropInErrors[fileUrl] !== undefined) {
+                    const nextErrors = Object.assign({}, root._dropInErrors);
+                    delete nextErrors[fileUrl];
+                    root._dropInErrors = nextErrors;
+                    changed = true;
+                }
+                if (changed)
+                    root._rebuildEffective();
             }
         }
     }
@@ -624,19 +789,36 @@ Singleton {
             const rawText = configFile.text();
             if (root._writeInFlight && rawText === root._lastWrittenText) {
                 root._writeInFlight = false;
+                try {
+                    const stampMatch = rawText.match(/^#\s*nyxuri-config-schema:\s*(\d+)/m);
+                    root._overridesSchemaVersion = stampMatch ? Number(stampMatch[1]) : 0;
+                    const text = rawText.trim();
+                    root._overridesParsed = text === "" ? {} : Toml.parse(text);
+                    root._overridesParseError = "";
+                    root.overridesExists = true;
+                } catch (error) {
+                    root._overridesParseError = String(error);
+                    console.warn("[ConfigService] own-write parse error:", error);
+                }
                 return;
             }
             root._writeInFlight = false;
             root.overridesExists = true;
             try {
+                const stampMatch = rawText.match(/^#\s*nyxuri-config-schema:\s*(\d+)/m);
+                root._overridesSchemaVersion = stampMatch ? Number(stampMatch[1]) : 0;
                 const text = rawText.trim();
                 root._overridesParsed = text === "" ? {} : Toml.parse(text);
                 root._overridesParseError = "";
             } catch (error) {
                 root._overridesParseError = String(error);
+                root._overridesParsed = {};
+                root._overridesSchemaVersion = 0;
+                root._overridesLoaded = true;
                 root.loading = false;
                 root.savePending = false;
                 console.warn("[ConfigService] parse error; leaving existing config untouched:", error);
+                root._rebuildEffective();
                 return;
             }
             root._overridesLoaded = true;
@@ -659,9 +841,38 @@ Singleton {
                 root._rebuildEffective();
             }
         }
+        onSaved: {
+            root.writeFailed = false;
+            root.writeError = "";
+            if (root.legacyCleanupPending) {
+                root.legacyCleanupPending = false;
+                cleanupProcess.running = true;
+            }
+            root.saved();
+        }
         onSaveFailed: error => {
             root._writeInFlight = false;
+            root.writeFailed = true;
+            root.writeError = String(error);
             console.warn("[ConfigService] save failed to disk:", error);
+            root.saveFailed(root.writeError);
+        }
+    }
+
+    Connections {
+        target: userConfigFile
+        function onSaved() {
+            if (root.promotePending) {
+                root.promotePending = false;
+                root.resetAllOverrides();
+            }
+        }
+        function onSaveFailed(error) {
+            if (root.promotePending) {
+                root.promotePending = false;
+                root.lastError = String(error);
+                console.warn("[ConfigService] promote to config.toml failed:", error);
+            }
         }
     }
 
@@ -677,6 +888,8 @@ Singleton {
         writeGuard.stop();
         if (initProcess)
             initProcess.running = false;
+        if (cleanupProcess)
+            cleanupProcess.running = false;
         ShellStartupService.unregisterQmlResource("ConfigService", "fileview", configFile);
         ShellStartupService.unregisterQmlResource("ConfigServiceUser", "fileview", userConfigFile);
     }

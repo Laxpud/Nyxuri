@@ -9,7 +9,7 @@
 
 // v2: the schema-2 file without a configVersion key (pre-D4a).
 var LEGACY_VERSION = 2;
-var CURRENT_VERSION = 7;
+var CURRENT_VERSION = 8;
 
 // Explicit key map for the v3 step (dux MIGRATED_GLOBALS pattern): the
 // layout keys [[bar.configs]] supersedes. A key rename can never silently
@@ -113,6 +113,7 @@ var MIGRATED_STYLE_KEYS = ["cornerStyle", "borderless", "showBackground"];
 
 var STYLE_PRESET_MAP = {
     0: {
+        shellMode: "standard",
         backplate: true,
         lanePill: false,
         tint: false,
@@ -125,6 +126,7 @@ var STYLE_PRESET_MAP = {
         edgeMargin: 5
     },
     2: {
+        shellMode: "standard",
         backplate: false,
         lanePill: false,
         tint: false,
@@ -138,12 +140,14 @@ var STYLE_PRESET_MAP = {
         edgeMargin: 5
     },
     4: {
+        shellMode: "standard",
         backplate: false,
         lanePill: true,
         tint: true,
         edgeMargin: 0
     },
     5: {
+        shellMode: "standard",
         backplate: true,
         lanePill: false,
         tint: false,
@@ -208,6 +212,12 @@ function migrateConfig(parsed, seed) {
         version = 7;
         config.configVersion = version;
     }
+    if (version < 8) {
+        changed = migrateV8DecoupledBar(config, seed) || changed;
+        version = 8;
+        config.configVersion = version;
+    }
+    changed = migrateIdleBehaviors(config) || changed;
     return {
         config: config,
         changed: changed
@@ -229,8 +239,8 @@ function migrateBarConfigs(config, seed) {
         // Already v3-shaped (a stamped file that kept the key): only strip
         // any legacy layout keys that rode along.
         changed = stripLegacyLayoutKeys(bar);
-    } else {
-        const lanes = seed && seed.lanes ? seed.lanes : {};
+    } else if (seed && seed.lanes) {
+        const lanes = seed.lanes;
         bar.configs = [{
             id: "default",
             name: "Bar",
@@ -244,6 +254,8 @@ function migrateBarConfigs(config, seed) {
         // that rode along only adds to it.
         stripLegacyLayoutKeys(bar);
         changed = true;
+    } else {
+        changed = false;
     }
     return changed;
 }
@@ -549,4 +561,254 @@ function migrateBarStyleAxes(config, seed) {
         }
     }
     return touched;
+}
+
+var V8_ALIASES = {
+    clockWidget: "clock",
+    sysTray: "tray",
+    resources: "systemMonitor",
+    batteryIndicator: "battery",
+    divider: "separator",
+    divisor: "separator",
+    dynamicIsland: "island"
+};
+
+function expandV8Bundled(id, obj) {
+    const o = obj || {};
+    const members = [];
+    if (id === "systemIcons") {
+        if (o.showVolume !== false)
+            members.push({ id: "volume", displayMode: "onhover" });
+        if (o.showMic !== false)
+            members.push({ id: "microphone", displayMode: "onhover" });
+        if (o.showKeyboard !== false)
+            members.push({ id: "keyboardLayout" });
+        if (o.showWifi !== false)
+            members.push({ id: "network", displayMode: "onhover" });
+        if (o.showBluetooth !== false)
+            members.push({ id: "bluetooth", displayMode: "onhover" });
+        if (o.showNotifications !== false)
+            members.push({ id: "notificationHistory", displayMode: "onhover" });
+        return members;
+    }
+    if (id === "utilButtons" || id === "quickSettings") {
+        if (o.screenSnip !== false)
+            members.push("screenSnip");
+        if (o.colorPicker !== false)
+            members.push("colorPicker");
+        if (o.darkModeToggle !== false)
+            members.push("darkMode");
+        if (o.micToggle === true)
+            members.push("microphone");
+        if (o.performanceProfile === true)
+            members.push("powerProfile");
+        return members;
+    }
+    if (id === "systemMonitor") {
+        const vis = o.showValue === true ? "value" : "ring";
+        const mono = o.useMonospaceFont === false ? false : undefined;
+        const make = metricId => {
+            const item = { id: metricId, visualization: vis };
+            if (mono === false)
+                item.useMonospaceFont = false;
+            return item;
+        };
+        if (o.ram !== false)
+            members.push(make("memoryUsage"));
+        if (o.cpu !== false)
+            members.push(make("cpuUsage"));
+        if (o.cpuTemp === true)
+            members.push(make("cpuTemp"));
+        if (o.disk === true)
+            members.push(make("diskUsage"));
+        if (o.swap === true)
+            members.push(make("swapUsage"));
+        return members;
+    }
+    return members;
+}
+
+function collapseV8Entry(obj) {
+    if (!obj || typeof obj !== "object")
+        return obj;
+    const keys = Object.keys(obj);
+    if (keys.length === 1 && keys[0] === "id" && obj.id !== "capsuleGroup")
+        return obj.id;
+    return obj;
+}
+
+function migrateV8WidgetEntry(raw, isTint, m3) {
+    if (typeof raw === "string") {
+        const id = V8_ALIASES[raw] || raw;
+        return migrateV8WidgetEntry({ id: id }, isTint, m3);
+    }
+    if (!raw || typeof raw !== "object" || Array.isArray(raw))
+        return null;
+    const copy = Object.assign({}, raw);
+    const id = V8_ALIASES[String(copy.id || "")] || String(copy.id || "");
+    if (!id)
+        return null;
+    copy.id = id;
+
+    if (id === "systemIcons" || id === "utilButtons" || id === "quickSettings" || id === "systemMonitor") {
+        const members = expandV8Bundled(id, copy).map(m => migrateV8WidgetEntry(m, isTint, m3)).filter(m => m !== null);
+        const group = { id: "capsuleGroup", members: members };
+        if (copy.enabled === false)
+            group.enabled = false;
+        const styleCarry = ["color", "borderColor", "borderWidth", "textColor", "iconColor", "padding", "verticalInset", "radius", "opacity"];
+        for (let k = 0; k < styleCarry.length; k += 1) {
+            const sk = styleCarry[k];
+            if (copy[sk] !== undefined)
+                group[sk] = copy[sk];
+        }
+        return group;
+    }
+
+    if (id === "capsuleGroup") {
+        const rawMembers = Array.isArray(copy.members) ? copy.members : [];
+        copy.members = rawMembers.map(m => migrateV8WidgetEntry(m, isTint, m3)).filter(m => m !== null);
+        return copy;
+    }
+
+    if (id === "tray" && copy.chevronEnabled !== undefined) {
+        if (copy.chevronEnabled === true && copy.drawerMode === undefined)
+            copy.drawerMode = "drawer";
+        delete copy.chevronEnabled;
+    }
+    if (id === "workspaces") {
+        if (copy.style === "default")
+            copy.style = "end4";
+        if (copy.showBadge !== undefined)
+            delete copy.showBadge;
+        if (m3 && m3.workspaces && typeof m3.workspaces.monochromeIcons === "boolean" && copy.monochromeIcons === undefined && m3.workspaces.monochromeIcons === true)
+            copy.monochromeIcons = true;
+    }
+    if (id === "media") {
+        if (copy.showVisualizer !== undefined)
+            delete copy.showVisualizer;
+        if (isTint && copy.idleMode === undefined)
+            copy.idleMode = "avatar";
+    }
+    if (id === "clock") {
+        if (isTint && copy.style === undefined)
+            copy.style = "accentPill";
+    }
+    if (id === "powerButton") {
+        if (isTint && copy.style === undefined)
+            copy.style = "cookie";
+    }
+    return collapseV8Entry(copy);
+}
+
+// v8: normalize auto->floating/standard, separate->capsule, expand monolithic
+// bundled widgets into reversible capsuleGroup containers, and fold visual
+// defaults so legacy tint setups preserve identical appearance.
+function migrateV8DecoupledBar(config, seed) {
+    const bar = config && config.bar;
+    if (!bar || typeof bar !== "object" || Array.isArray(bar))
+        return false;
+    let touched = false;
+    const m3 = bar.m3 && typeof bar.m3 === "object" ? bar.m3 : null;
+    const entries = Array.isArray(bar.configs) ? bar.configs : [];
+    for (let i = 0; i < entries.length; i += 1) {
+        const entry = entries[i];
+        if (!entry || typeof entry !== "object")
+            continue;
+        const isTint = entry.tint !== false;
+        if (entry.shellMode === "auto") {
+            const margin = typeof entry.edgeMargin === "number" ? entry.edgeMargin : 12;
+            entry.shellMode = margin > 0 ? "floating" : "standard";
+            touched = true;
+        }
+        if (entry.widgetStyle === "separate") {
+            entry.widgetStyle = "capsule";
+            touched = true;
+        }
+        const lanes = entry.lanes;
+        if (lanes && typeof lanes === "object") {
+            const zoneNames = ["left", "middle", "right"];
+            for (let z = 0; z < zoneNames.length; z += 1) {
+                const zn = zoneNames[z];
+                if (!Array.isArray(lanes[zn]))
+                    continue;
+                const migrated = [];
+                for (let j = 0; j < lanes[zn].length; j += 1) {
+                    const next = migrateV8WidgetEntry(lanes[zn][j], isTint, m3);
+                    if (next !== null)
+                        migrated.push(next);
+                }
+                if (JSON.stringify(lanes[zn]) !== JSON.stringify(migrated)) {
+                    lanes[zn] = migrated;
+                    touched = true;
+                }
+            }
+        }
+    }
+    return touched;
+}
+
+// Legacy flat [idle] keys (policyEnabled, lock*, displayOff*, suspend*, dim*,
+// pluggedIn) fold into the unified { enabled, fadeDuration, behaviors } model.
+function migrateIdleBehaviors(config) {
+    const idle = config && config.idle;
+    if (!idle || typeof idle !== "object" || Array.isArray(idle))
+        return false;
+
+    const legacyKeys = [
+        "policyEnabled", "dimEnabled", "dimTimeout", "dimRespectInhibitors", "dimFraction",
+        "lockEnabled", "lockTimeout", "lockRespectInhibitors",
+        "displayOffEnabled", "displayOffTimeout", "displayOffRespectInhibitors",
+        "suspendEnabled", "suspendTimeout", "suspendRespectInhibitors",
+        "pluggedIn"
+    ];
+    let hasLegacy = false;
+    for (let i = 0; i < legacyKeys.length; i += 1) {
+        if (idle[legacyKeys[i]] !== undefined) {
+            hasLegacy = true;
+            break;
+        }
+    }
+    if (!hasLegacy)
+        return false;
+
+    if (idle.enabled === undefined && typeof idle.policyEnabled === "boolean")
+        idle.enabled = idle.policyEnabled;
+
+    if (!Array.isArray(idle.behaviors)) {
+        idle.behaviors = [
+            {
+                id: "lock",
+                name: "Lock",
+                preset: "lock",
+                timeout: Number.isFinite(Number(idle.lockTimeout)) ? Math.max(0, Math.round(Number(idle.lockTimeout))) : 300,
+                enabled: typeof idle.lockEnabled === "boolean" ? idle.lockEnabled : true,
+                command: [],
+                resumeCommand: []
+            },
+            {
+                id: "screenOff",
+                name: "Screen Off",
+                preset: "screenOff",
+                timeout: Number.isFinite(Number(idle.displayOffTimeout)) ? Math.max(0, Math.round(Number(idle.displayOffTimeout))) : 360,
+                enabled: typeof idle.displayOffEnabled === "boolean" ? idle.displayOffEnabled : true,
+                command: [],
+                resumeCommand: []
+            },
+            {
+                id: "lockAndSuspend",
+                name: "Lock & Suspend",
+                preset: "suspend",
+                timeout: Number.isFinite(Number(idle.suspendTimeout)) ? Math.max(0, Math.round(Number(idle.suspendTimeout))) : 900,
+                enabled: typeof idle.suspendEnabled === "boolean" ? idle.suspendEnabled : false,
+                command: [],
+                resumeCommand: []
+            }
+        ];
+    }
+
+    for (let i = 0; i < legacyKeys.length; i += 1) {
+        if (idle[legacyKeys[i]] !== undefined)
+            delete idle[legacyKeys[i]];
+    }
+    return true;
 }

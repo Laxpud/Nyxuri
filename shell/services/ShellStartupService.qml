@@ -43,9 +43,29 @@ Singleton {
     // reflects the current object tree rather than a startup estimate.
     property var _qmlLoaderRecords: ({})
     property var _qmlResourceRecords: []
+    property var trippedUnits: ({})
 
     function _loaderKey(unitId, kind) {
         return String(unitId || "") + "::" + String(kind || "");
+    }
+
+    function _loaderStatusName(loader) {
+        if (!loader)
+            return "unknown";
+        if (loader.statusName !== undefined)
+            return String(loader.statusName || "unknown");
+        switch (loader.status) {
+        case Loader.Null:
+            return "null";
+        case Loader.Ready:
+            return "ready";
+        case Loader.Loading:
+            return "loading";
+        case Loader.Error:
+            return "error";
+        default:
+            return "unknown";
+        }
     }
 
     function registerQmlLoader(unitId, kind, loader) {
@@ -57,7 +77,8 @@ Singleton {
             "kind": String(kind || ""),
             "active": !!loader.active,
             "loaded": !!loader.item,
-            "status": String(loader.statusName || "unknown")
+            "tripped": !!loader.tripped,
+            "status": root._loaderStatusName(loader)
         };
         root._qmlLoaderRecords = next;
     }
@@ -76,9 +97,43 @@ Singleton {
             "kind": String(kind || ""),
             "active": !!loader.active,
             "loaded": !!loader.item,
-            "status": String(loader.statusName || "unknown")
+            "tripped": !!loader.tripped,
+            "status": root._loaderStatusName(loader)
         };
         root._qmlLoaderRecords = next;
+    }
+
+    function recordUnitTripped(unitId, kind, reason) {
+        const key = String(unitId || "");
+        if (!key)
+            return;
+        const next = Object.assign({}, root.trippedUnits);
+        next[key] = {
+            "unit": key,
+            "kind": String(kind || ""),
+            "reason": String(reason || "compiled-empty"),
+            "timestampMs": Date.now()
+        };
+        root.trippedUnits = next;
+    }
+
+    function clearUnitTripped(unitId) {
+        const key = String(unitId || "");
+        if (!key || root.trippedUnits[key] === undefined)
+            return;
+        const next = Object.assign({}, root.trippedUnits);
+        delete next[key];
+        root.trippedUnits = next;
+    }
+
+    function clearAllTrippedUnits() {
+        if (Object.keys(root.trippedUnits).length === 0)
+            return;
+        root.trippedUnits = ({});
+    }
+
+    function trippedUnitList() {
+        return Object.keys(root.trippedUnits).sort().map(key => root.trippedUnits[key]);
     }
 
     function unregisterQmlLoader(unitId, kind) {
@@ -97,14 +152,17 @@ Singleton {
         if (!object)
             return;
         const next = root._qmlResourceRecords.filter(record => record.object !== object);
-        next.push({"owner": String(owner || "unknown"), "kind": String(kind || "unknown"), "object": object});
+        next.push({
+            "owner": String(owner || "unknown"),
+            "kind": String(kind || "unknown"),
+            "object": object
+        });
         root._qmlResourceRecords = next;
     }
 
     function unregisterQmlResource(owner, kind, object) {
         root._qmlResourceRecords = root._qmlResourceRecords.filter(record => {
-            return record.object !== object || record.owner !== String(owner || "unknown")
-                    || record.kind !== String(kind || "unknown");
+            return record.object !== object || record.owner !== String(owner || "unknown") || record.kind !== String(kind || "unknown");
         });
     }
 
@@ -117,7 +175,12 @@ Singleton {
     }
 
     function _emptyResourceState() {
-        return {"total": 0, "running": 0, "stopped": 0, "unknown": 0};
+        return {
+            "total": 0,
+            "running": 0,
+            "stopped": 0,
+            "unknown": 0
+        };
     }
 
     function _resourceRunningState(object) {
@@ -133,6 +196,7 @@ Singleton {
         const loaded = records.filter(record => record.loaded);
         const loading = records.filter(record => record.status === "loading");
         const errors = records.filter(record => record.status === "error");
+        const tripped = records.filter(record => record.tripped);
         const units = {};
         const loadedUnits = {};
         records.forEach(record => units[record.unit] = true);
@@ -141,7 +205,10 @@ Singleton {
         const loadedUnitIds = Object.keys(loadedUnits).sort();
         const resourceCounts = {};
         const resourceOwners = {};
-        const resourceStates = {"timer": root._emptyResourceState(), "process": root._emptyResourceState()};
+        const resourceStates = {
+            "timer": root._emptyResourceState(),
+            "process": root._emptyResourceState()
+        };
         const resourceStateOwners = {};
         root._qmlResourceRecords.forEach(record => {
             resourceCounts[record.kind] = (resourceCounts[record.kind] || 0) + 1;
@@ -181,12 +248,12 @@ Singleton {
                 "active": active.length,
                 "loaded": loaded.length,
                 "loading": loading.length,
-                "errors": errors.length
+                "errors": errors.length,
+                "tripped": tripped.length
             },
             "units": {
                 "declared": unitIds.length,
-                "active": active.map(record => record.unit)
-                    .filter((value, index, values) => values.indexOf(value) === index).sort().length,
+                "active": active.map(record => record.unit).filter((value, index, values) => values.indexOf(value) === index).sort().length,
                 "loaded": loadedUnitIds.length,
                 "ids": unitIds,
                 "loaded_ids": loadedUnitIds
@@ -224,13 +291,21 @@ Singleton {
         const metrics = root.backgroundMetrics.slice();
         const metricIndex = metrics.length;
         metrics.push({
-            "name": taskName, "status": "scheduled",
+            "name": taskName,
+            "status": "scheduled",
             "queued_ms": Date.now() - root.initTimestampMs,
-            "started_ms": null, "finished_ms": null,
-            "elapsed_ms": null, "error": "", "reason": ""
+            "started_ms": null,
+            "finished_ms": null,
+            "elapsed_ms": null,
+            "error": "",
+            "reason": ""
         });
         root.backgroundMetrics = metrics;
-        queue.push({"name": taskName, "callback": callback, "metricIndex": metricIndex});
+        queue.push({
+            "name": taskName,
+            "callback": callback,
+            "metricIndex": metricIndex
+        });
         root._backgroundQueue = queue;
         if (!root.backgroundRunning) {
             root.backgroundRunning = true;
@@ -247,7 +322,11 @@ Singleton {
             if (states[task.name] === "queued") {
                 states[task.name] = "cancelled: " + why;
                 const finished = Date.now() - root.initTimestampMs;
-                root._updateBackgroundMetric(task, {"status": "cancelled", "finished_ms": finished, "reason": why});
+                root._updateBackgroundMetric(task, {
+                    "status": "cancelled",
+                    "finished_ms": finished,
+                    "reason": why
+                });
                 root._logBackgroundTask("cancelled", task.name, finished, why);
             }
         });
@@ -276,9 +355,7 @@ Singleton {
 
     function _logBackgroundTask(status, name, elapsed, reason): void {
         // JSON quoting keeps task names and exception/cancellation reasons on one line.
-        console.log("[ShellStartup] background-task " + status
-                    + " name=" + JSON.stringify(name) + " elapsed_ms=" + elapsed
-                    + (reason ? " reason=" + JSON.stringify(reason) : ""));
+        console.log("[ShellStartup] background-task " + status + " name=" + JSON.stringify(name) + " elapsed_ms=" + elapsed + (reason ? " reason=" + JSON.stringify(reason) : ""));
     }
 
     function _runBackgroundTask(): void {
@@ -297,7 +374,10 @@ Singleton {
         states[task.name] = "running";
         root._backgroundTaskStates = states;
         const started = Date.now() - root.initTimestampMs;
-        root._updateBackgroundMetric(task, {"status": "running", "started_ms": started});
+        root._updateBackgroundMetric(task, {
+            "status": "running",
+            "started_ms": started
+        });
         root._logBackgroundTask("started", task.name, started, "");
         let error = "";
         let failed = false;
@@ -313,8 +393,10 @@ Singleton {
         completedStates[task.name] = status;
         root._backgroundTaskStates = completedStates;
         root._updateBackgroundMetric(task, {
-            "status": status, "finished_ms": finished,
-            "elapsed_ms": finished - started, "error": error
+            "status": status,
+            "finished_ms": finished,
+            "elapsed_ms": finished - started,
+            "error": error
         });
         root._logBackgroundTask(status, task.name, finished, error);
         root._backgroundTaskRunning = false;
@@ -334,8 +416,7 @@ Singleton {
         root._realFirstFrameRecorded = true;
         root.realFirstFrameTimestampMs = Date.now();
         root.realFirstFrameSource = String(source || "unknown");
-        console.log("[ShellStartup] REAL_FIRST_FRAME source:", root.realFirstFrameSource,
-                    "(elapsed:", (root.realFirstFrameTimestampMs - root.initTimestampMs) + "ms)");
+        console.log("[ShellStartup] REAL_FIRST_FRAME source:", root.realFirstFrameSource, "(elapsed:", (root.realFirstFrameTimestampMs - root.initTimestampMs) + "ms)");
         if (root.backgroundRunning)
             root._scheduleBackgroundPump();
     }
@@ -381,6 +462,7 @@ Singleton {
             "background_running": root.backgroundRunning,
             "background_queue": root._backgroundQueue.length,
             "background_tasks": root.backgroundMetrics,
+            "tripped_units": root.trippedUnitList(),
             "qml_census": census,
             "qml_resources": census.qml_resources
         };

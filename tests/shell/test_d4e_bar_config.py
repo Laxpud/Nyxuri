@@ -8,11 +8,11 @@ Pins the D4e e1 contract (shell/ROADMAP.md, D4e row; bar-config.md D4e):
   bar so per-entry mutation never crosses bars;
 - the entry gains a root-level enabled flag (machinery key, not a style
   axis; hidden-not-deleted follows the dux shape);
-- minimal write goes per-entry against the EFFECTIVE LOWER LAYER (factory
-  defaults ⊕ the bar's declaration in config.toml/conf.d): every entry
-  persists while multi (a pristine sibling persists as its id — dropping it
-  would delete that bar), a single bar indistinguishable from the
-  declarative layer writes nothing;
+- minimal write is array-level: the overrides layer replaces the declarative
+  [[bar.configs]] array wholesale (LayerEngine: arrays replace), so the
+  section drops only when the declarative layer alone re-derives the truth
+  (promote leaves overrides.toml empty), and any deviation emits every entry
+  factory-diffed — the lossless baseline under array replace;
 - mutation core is per-id (withBarConfig) and the settings face routes
   through the selected entry (selectedBarId session state, never persisted);
 - store APIs: addBarConfig / deleteBarConfig (factory entry and last-bar
@@ -80,49 +80,41 @@ class MultiBarStoreTest(unittest.TestCase):
         body = self.fn("normalizeBarConfigs")
         self.assertIn("enabled: bar.enabled !== false,", body)
         sparse = self.fn("sparseBarConfigEntry")
-        self.assertIn("truth.enabled !== false", sparse)
+        self.assertIn("truth.enabled === false", sparse)
         self.assertIn("out.enabled = false", sparse)
 
     def test_uid_embeds_bar_scope(self):
-        body = self.fn("normalizeLaneEntries")
-        self.assertIn('uid: canonical + "@" + scope + "." + zone + index,', body)
+        body = self.fn("normalizeSingleEntry")
+        self.assertIn('canonical + "@" + scope + "." + zone + uidString', body)
         for fn in ("addBarEntry", "moveBarComponent", "setBarLaneEntries"):
-            self.assertIn('"@" + config.id + "."', self.fn(fn), f"{fn} mints an unscoped uid")
+            src = self.fn(fn)
+            self.assertTrue('"@"' in src or "normalizeSingleEntry" in src, f"{fn} mints an unscoped uid")
 
-    def test_sparse_write_per_entry(self):
+    def test_sparse_write_is_array_level(self):
         body = self.fn("sparseBarConfigs")
-        self.assertIn("const keepPristine = configs.length > 1;", body)
-        # The diff baseline comes from the declarative layer per entry.
+        # Omission: the declarative layer must re-derive the exact truth
+        # (same ids, axes, lanes, names, enabled) for the section to drop.
         self.assertIn('ConfigService.declarativeSection("bar.configs", [])', body)
-        self.assertIn(
-            "sparseBarConfigEntry(truth, fallback, keepPristine, root.declaredBarConfig(declaredConfigs, truth.id))",
-            body)
-        entry = self.fn("sparseBarConfigEntry")
-        self.assertIn('truth.id === "default"', entry)
-        self.assertIn("if (pristine && !keepPristine)", entry)
-        self.assertIn("return null;", entry)
+        self.assertIn("root.normalizeBarConfigs(ConfigService.declarativeSection(", body)
+        self.assertIn("root.barConfigsEqual(rederived, configs)", body)
+        self.assertIn("return null;", body)
+        # Emission: any deviation emits EVERY entry through the factory-diffed
+        # serializer — a dropped sibling would delete that bar on reload.
+        self.assertIn("configs.map(truth => root.sparseBarConfigEntry(truth, fallback))", body)
+        self.assertIn("function sparseBarConfigEntry(truth, fallback)", self.pc)
 
-    def test_sparse_baseline_is_the_declarative_layer(self):
-        # A GUI value equal to the config.toml declaration is not a
-        # deviation: after a promote, re-serializing the section must not
-        # re-pollute overrides.toml (the load-time pruning in ConfigService
-        # and the write-time emitter must not fight).
+    def test_emission_baseline_is_factory_diffed(self):
+        # The override layer replaces the declarative array wholesale, so an
+        # emitted entry may only omit what re-loads as the same value: the
+        # factory defaults. The former declarative-baseline emission silently
+        # erased declarative-only lanes and axes after the first GUI write.
         entry = self.fn("sparseBarConfigEntry")
-        self.assertIn("const declaredAxes =", entry)
-        self.assertIn("const declaredLanes =", entry)
-        # Axes: declared value wins over the factory fallback per key.
-        self.assertIn(
-            "const dflt = declaredAxes && declaredAxes[key] !== undefined ? declaredAxes[key] : fallback.axes[key];",
-            entry)
-        # Lanes: a declared zone replaces the orientation-aware factory seed.
-        self.assertIn(
-            "const seed = declaredLanes && Array.isArray(declaredLanes[zone]) ? declaredLanes[zone] : laneDefaults[zone];",
-            entry)
-        # Name: declared name is the baseline too.
-        self.assertIn(
-            "const declaredName = declared && declared.name !== undefined ? declared.name : fallback.name;",
-            entry)
-        self.assertIn("function declaredBarConfig(declaredConfigs, id)", self.pc)
+        self.assertIn("const dflt = fallback.axes[key];", entry)
+        self.assertIn("const laneDefaults = root.defaultBarLayoutsFor(truth.axes.position);", entry)
+        self.assertIn("if (truth.name !== fallback.name)", entry)
+        # The retired lossy baselines stay dead.
+        for gone in ("declaredAxes", "declaredLanes", "declaredName", "keepPristine", "declaredBarConfig"):
+            self.assertNotIn(gone, self.pc, gone)
 
     def test_config_service_exposes_the_declarative_layer(self):
         service = read(os.path.join(SERVICES_DIR, "ConfigService.qml"))
@@ -227,7 +219,7 @@ class SettingsSurfaceE4Test(unittest.TestCase):
 
     def test_shared_atoms_added_and_header_supports_reset(self):
         for name in ("PreferenceGroup.qml", "PreferenceCollapsibleGroup.qml",
-                     "PreferenceControlledBy.qml", "PreferenceVisualPicker.qml"):
+                     "PreferenceVisualPicker.qml"):
             self.assertTrue(os.path.isfile(os.path.join(self.ui_dir, name)), f"missing {name}")
         with open(os.path.join(self.ui_dir, "PreferenceHeader.qml"), encoding="utf-8") as f:
             hdr = f.read()
@@ -241,9 +233,10 @@ class SettingsSurfaceE4Test(unittest.TestCase):
                              f"{retired} must remain retired")
 
     def test_e4_surfaces_wired_to_per_bar_store(self):
-        for name in ("BarManagerCard.qml", "BarLaneSection.qml",
-                     "BarWidgetPickerPopup.qml", "QuickSettingsListCard.qml"):
+        for name in ("BarManagerCard.qml", "BarSectionGrid.qml",
+                     "BarWidgetPickerPopup.qml"):
             self.assertTrue(os.path.isfile(os.path.join(self.bar_dir, name)), f"missing {name}")
+        self.assertFalse(os.path.exists(os.path.join(self.bar_dir, "QuickSettingsListCard.qml")))
         with open(os.path.join(self.bar_dir, "BarManagerCard.qml"), encoding="utf-8") as f:
             mgr = f.read()
         for token in ("PersonalizationConfig.selectBar", "PersonalizationConfig.addBarConfig",
@@ -252,13 +245,13 @@ class SettingsSurfaceE4Test(unittest.TestCase):
             self.assertIn(token, mgr)
         with open(os.path.join(self.bar_dir, "BarModulesSection.qml"), encoding="utf-8") as f:
             mods = f.read()
-        for token in ("BarLaneSection", "BarWidgetPickerPopup", "QuickSettingsListCard",
+        for token in ("BarSectionGrid", "BarWidgetPickerPopup",
                       "PersonalizationConfig.resetBarLanes", "PersonalizationConfig.moveBarEntry"):
             self.assertIn(token, mods)
         with open(os.path.join(self.bar_dir, "BarAppearanceSection.qml"), encoding="utf-8") as f:
             app = f.read()
         for token in ("PreferenceGroup", "PreferenceVisualPicker",
-                      "PersonalizationConfig.resetBarAxes",
+                      "PersonalizationConfig.setBarShellMode",
                       "PersonalizationConfig.setBarIconScale",
                       "PersonalizationConfig.applyBarDensityPreset"):
             self.assertIn(token, app)
@@ -279,16 +272,15 @@ class IslandFoldingE5Test(unittest.TestCase):
         cls.pc = read(os.path.join(SERVICES_DIR, "PersonalizationConfig.qml"))
 
     def test_defaults_and_v6_migration(self):
-        for key in ("satellite", "showAvatar", "showMediaControls", "visualizerStyle", "hideDate"):
+        for key in ("satellite", "showAvatar", "hideDate"):
             self.assertIn(f"{key}:", self.defaults)
             self.assertIn(f'{key}: "{key}"', self.migrations)
-        self.assertIn("var CURRENT_VERSION = 7", self.migrations)
+        self.assertIn("var CURRENT_VERSION = 8", self.migrations)
         self.assertIn("function migrateIslandGlobals(config, seed)", self.migrations)
         self.assertIn("if (version < 6)", self.migrations)
-        # showMediaFace (2026-11-29): user gate on the media face itself,
-        # end4 parity default. A brand-new axis with no flat-key history,
-        # so it stays out of MIGRATED_ISLAND_KEYS.
-        self.assertIn("showMediaFace: true", self.defaults)
+        self.assertIn("showMediaArt: true", self.defaults)
+        self.assertIn("lyricsAutoSwitch: false", self.defaults)
+        self.assertIn("lyricsKeepClock: false", self.defaults)
 
     def test_island_runtime_reads_entry_and_bar_lanes(self):
         self.assertIn("function islandEntry()", self.pc)
@@ -298,26 +290,52 @@ class IslandFoldingE5Test(unittest.TestCase):
         self.assertIn("property var widgetBar: null", di)
         self.assertIn("function option(key)", di)
         idle = read(os.path.join(self.bar_dir, "DiIdle.qml"))
-        media = read(os.path.join(self.bar_dir, "DiMedia.qml"))
+        lyrics = read(os.path.join(self.bar_dir, "DiLyrics.qml"))
         self.assertIn('di.option("satellite")', idle)
         self.assertIn('di.option("showAvatar")', idle)
         self.assertIn("di.widgetBar.lanes", idle)
-        self.assertIn('di.option("visualizerStyle")', media)
-        self.assertIn('di.option("showMediaControls")', media)
-        # The media provider itself is gated by the face switch, so the
-        # island stays idle even with a registered (paused) MPRIS player.
-        self.assertIn('active: root.hasMedia && root.option("showMediaFace")', di)
+        self.assertIn('di.option("showMediaArt")', lyrics)
+        self.assertIn('di.option("lyricsKeepClock")', lyrics)
+        self.assertIn("active: root.hasLyricsFace", di)
 
     def test_island_options_registered(self):
         opts = os.path.join(self.bar_dir, "options", "IslandOptions.qml")
+        core = os.path.join(self.bar_dir, "options", "IslandCoreSection.qml")
         self.assertTrue(os.path.isfile(opts))
+        self.assertTrue(os.path.isfile(core))
         cat = read(os.path.join(SHELL, "ui", "BarWidgetCatalog.qml"))
         self.assertIn('island: "IslandOptions.qml"', cat)
-        # The face switch is reachable from the entry editor, with the
-        # sparse write pattern of a default-true key.
         page = read(opts)
-        self.assertIn('root.page.value("showMediaFace")', page)
-        self.assertIn('root.page.set("showMediaFace", checked === true ? undefined : checked)', page)
+        self.assertIn("IslandCoreSection {", page)
+        core_src = read(core)
+        self.assertIn('root.optValue("lyricsAutoSwitch")', core_src)
+        self.assertIn('root.optValue("showMediaArt")', core_src)
+        self.assertIn('root.optValue("lyricsKeepClock")', core_src)
+
+    def test_island_face_arbitration_and_options_hygiene(self):
+        di = read(os.path.join(self.bar_dir, "DynamicIsland.qml"))
+        for token in (
+            "isAlwaysWinActive",
+            "autoOthers",
+            "badgeMode",
+            "inlineBadgeProviders",
+            "detachedBadgeExtent",
+            "lyricsAutoSwitch",
+            "const currentId = root.displayedProvider?.id ?? \"\"",
+            "cycleFace(",
+            "focusProvider(",
+            "returnToIdle(",
+        ):
+            self.assertIn(token, di, f"DynamicIsland missing {token}")
+
+        opts_dir = os.path.join(self.bar_dir, "options")
+        for fname in os.listdir(opts_dir):
+            if not fname.endswith(".qml"):
+                continue
+            src = read(os.path.join(opts_dir, fname))
+            self.assertNotIn("genericClickActions", src, f"{fname} still binds non-existent genericClickActions")
+            if fname != "BarMediaFilterSection.qml":
+                self.assertIn("PreferenceGroup", src, f"{fname} must wrap rows in PreferenceGroup")
 
 
 class DensityAndPerBarLeafE6Test(unittest.TestCase):
@@ -335,8 +353,8 @@ class DensityAndPerBarLeafE6Test(unittest.TestCase):
         for token in ("var LEVELS =", "var PRESETS =", "comfortable", "compact", "spacious"):
             self.assertIn(token, self.density)
         self.assertIn("iconScale: 1.0", self.bar_defaults)
-        self.assertIn("function fontFor(widgetBar)", self.scale)
-        self.assertIn("function iconFor(widgetBar)", self.scale)
+        self.assertIn("function fontFor(widgetBar, widgetEntry)", self.scale)
+        self.assertIn("function iconFor(widgetBar, widgetEntry)", self.scale)
         for token in ("function setBarIconScale(", "function applyBarDensityPreset(",
                       "function resolvedBarHeight(", "function resolvedVerticalBarWidth(",
                       "function barStyleBoostFor("):
@@ -354,7 +372,7 @@ class DensityAndPerBarLeafE6Test(unittest.TestCase):
                               "Config.options.bar.cornerStyle",
                               "Config.options?.bar?.m3?.cornerStyle"):
                 self.assertNotIn(forbidden, content, f"{name} still reads global {forbidden}")
-        group = read(os.path.join(self.bar_dir, "BarGroup.qml"))
+        group = read(os.path.join(self.bar_dir, "BarCapsule.qml"))
         self.assertIn("barAxes", group)
         self.assertNotIn("Config.options.bar.", group)
 

@@ -107,6 +107,33 @@ class StateLayerUnificationTest(unittest.TestCase):
                 content = read(os.path.join(root_dir, name))
                 self.assertIsNone(pattern.search(content), f"{name} re-adds stateLayerOpacity")
 
+    def test_d5_tooltip_unification_and_single_domain_relocation(self):
+        """D5 ledger cleanup: PopupToolTip is the single tooltip canonical,
+        and single-domain controls sit in their sole owning plugins."""
+        for retired_tip in ("M3ToolTip.qml", "StyledToolTip.qml"):
+            self.assertFalse(os.path.exists(os.path.join(UI_DIR, retired_tip)), retired_tip)
+        self.assertTrue(os.path.isfile(os.path.join(UI_DIR, "PopupToolTip.qml")))
+
+        for root_dir, dirs, files in os.walk(SHELL):
+            if any(part in root_dir for part in ("references", "vendor", "archive")):
+                continue
+            for name in files:
+                if not name.endswith(".qml"):
+                    continue
+                content = read(os.path.join(root_dir, name))
+                self.assertNotRegex(content, r"\b(?:M3ToolTip|StyledToolTip)\s*\{", name)
+
+        relocated = [
+            ("PlayPauseButton.qml", os.path.join(SHELL, "plugins", "lock", "cards", "PlayPauseButton.qml")),
+            ("QuickToggleButton.qml", os.path.join(SHELL, "plugins", "sidebars", "quicksettings", "QuickToggleButton.qml")),
+            ("QuickToggleGroup.qml", os.path.join(SHELL, "plugins", "sidebars", "quicksettings", "QuickToggleGroup.qml")),
+        ]
+        self.assertFalse(os.path.exists(os.path.join(SHELL, "plugins", "settings", "ThinReadOnlySlider.qml")))
+        self.assertFalse(os.path.exists(os.path.join(UI_DIR, "ThinReadOnlySlider.qml")))
+        for ui_name, dest_path in relocated:
+            self.assertFalse(os.path.exists(os.path.join(UI_DIR, ui_name)), ui_name)
+            self.assertTrue(os.path.isfile(dest_path), dest_path)
+
 
 class MediaFillContractTest(unittest.TestCase):
     """D1 quick fix: the material row fills the clamped widget and elides
@@ -114,23 +141,15 @@ class MediaFillContractTest(unittest.TestCase):
 
     def test_material_row_fills_and_elides(self):
         content = read(os.path.join(BAR_DIR, "Media.qml"))
-        self.assertIn("clip: true", content)
-        self.assertIn("id: materialRow", content)
-        material_section = content[content.index("id: materialRow"):]
-        self.assertIn("anchors.fill: parent", material_section)
-        # Both text pairs cap at 120 and absorb the leftover width.
-        self.assertEqual(material_section.count("Layout.maximumWidth: 120"), 4)
-        self.assertGreaterEqual(material_section.count("Layout.fillWidth: true"), 4)
+        self.assertIn("id: horizRow", content)
+        row_section = content[content.index("id: horizRow"):]
+        self.assertIn("anchors.left: parent.left", row_section)
+        self.assertIn("elide: Text.ElideRight", row_section)
+        self.assertIn("Layout.fillWidth: true", row_section)
 
     def test_iNir_clamp_formula_unchanged(self):
-        """The width authority stays the iNiR clamp; only the inner layout
-        adapted. Defaults keep the user's chosen 160/300 (D4b: the clamp
-        bounds are the media entry's min/maxWidth axes). D4d feeds the
-        resolver's allotment through the SAME clamp (allottedPrimarySize
-        replaces the natural width inside min(); the skeleton and the
-        bounds are untouched)."""
         content = read(os.path.join(BAR_DIR, "Media.qml"))
-        self.assertIn("Math.max(root.mediaMinWidth, Math.min((root.allottedPrimarySize > 0 ? root.allottedPrimarySize : (isMaterial ? materialRow.implicitWidth : rowLayout.implicitWidth + 8)), root.mediaMaxWidth))", content)
+        self.assertIn("Math.min(root.mediaMaxWidth, root.allottedPrimarySize > 0 ? Math.min(root.allottedPrimarySize, Math.max(root.minimumPrimarySize, horizRow.implicitWidth)) : Math.max(root.mediaMinWidth, horizRow.implicitWidth))", content)
         self.assertIn('BarWidgetDefaults.option("media", root.widgetEntry, "minWidth")', content)
         self.assertIn('BarWidgetDefaults.option("media", root.widgetEntry, "maxWidth")', content)
         defaults = read(os.path.join(SHELL, "services", "BarWidgetDefaults.js"))

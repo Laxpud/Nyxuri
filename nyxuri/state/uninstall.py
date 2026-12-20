@@ -98,7 +98,7 @@ def _uninstall_nyxuri(mode: str = "") -> bool:
     # A pipe uses standard defaults, not the destructive purge scope.
     if mode == "all":
         selected = set(all_keys)
-        if sys.stdin.isatty():
+        if ask.interactive():
             print(msg("purge_warning"))
             if not prompt_confirm("purge_prompt", "n", destructive=True):
                 print(msg("purge_cancelled"))

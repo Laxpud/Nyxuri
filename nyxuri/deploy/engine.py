@@ -32,8 +32,15 @@ from nyxuri.deploy.catalog import resolve_order
 from nyxuri.system.env import get_env, is_safe_leaf_name, log_msg
 from nyxuri.deploy.atomic import CarryPolicy, has_link_parent, _path_identity
 from nyxuri.deploy.deploy import _phase_atomic_deployment, merge_deploy_plugin
-from nyxuri.deploy.manifest import ModuleManifest, living_path
-from nyxuri.deploy.forms import _find_form_src
+from nyxuri.deploy.manifest import (
+    ModuleManifest,
+    REPO_META_NAMES,
+    is_single_file_target,
+    living_path,
+    payload_matches,
+)
+from nyxuri.deploy.forms import _find_form_src, write_active_form
+from nyxuri.deploy.templates import _phase_render_templates
 
 STATE_SYNCED = "Synced"
 STATE_DRIFTED = "Drifted"
@@ -118,9 +125,12 @@ def _blueprint_rels(manifest: ModuleManifest) -> List[str]:
         if path.is_dir():
             continue
         rel = path.relative_to(root)
-        if path.name == "manifest.toml" or "hooks" in rel.parts:
+        if any(part in REPO_META_NAMES for part in rel.parts):
             continue
-        out.append(rel.as_posix())
+        rel_posix = rel.as_posix()
+        if manifest.payload and not payload_matches(rel_posix, manifest.payload):
+            continue
+        out.append(rel_posix)
     return out
 
 
@@ -625,7 +635,30 @@ def plugin_on(
     if refresh and any(uid not in enabled for uid in plan):
         return [Step(plugin_id, False, "not-enabled: " + ", ".join(uid for uid in plan if uid not in enabled))]
     if plugin_id in enabled and form is None and not refresh and all(uid in enabled for uid in plan):
-        return [Step(plugin_id, True, "already-enabled")]
+        manifest = catalog.load_plugin(plugin_id)
+        results: List[Step] = [Step(plugin_id, True, "already-enabled")]
+        if not config_only:
+            missing = missing_packages(manifest)
+            if missing:
+                if supply_blocked(missing) or install_packages is None:
+                    return [Step(plugin_id, False, "missing-packages: " + ", ".join(missing))]
+                installed = False
+                try:
+                    installed = bool(install_packages(plugin_id, list(missing)))
+                except Exception as exc:
+                    log_msg("WARN", f"package installer failed for {plugin_id}: {exc}")
+                if not installed or missing_packages(manifest):
+                    return [Step(plugin_id, False, "missing-packages: " + ", ".join(missing))]
+            if manifest.post_install:
+                replayed = _run_plugin_hook(plugin_id, manifest, manifest.post_install)
+                results.append(
+                    Step(
+                        plugin_id,
+                        replayed,
+                        "hook-replayed" if replayed else f"hook-failed: {manifest.post_install}",
+                    )
+                )
+        return results
 
     prepared = []
     for uid in plan:
@@ -637,7 +670,7 @@ def plugin_on(
             return [Step(uid, False, "unsafe-target: " + str(dest))]
         rec = store.get_plugin(uid) or {}
         choice = form if uid == plugin_id and form is not None else rec.get("form", "default")
-        directory = manifest.is_atomic and not manifest.target
+        directory = manifest.is_atomic and not is_single_file_target(manifest, catalog.plugin_dir(uid))
         if (form is not None and uid == plugin_id and not directory) or (
                 directory and _find_form_src(uid, choice) is None):
             return [Step(uid, False, f"form-not-found: {choice}")]
@@ -658,7 +691,9 @@ def plugin_on(
 
     results: List[Step] = []
     for uid, manifest, dest, rec, choice, _ in prepared:
-        payload = not (manifest.is_hook_only or manifest.is_runtime)
+        runtime = _is_runtime(manifest)
+        declaration_only = _is_declaration_only(manifest)
+        payload = not (runtime or declaration_only or manifest.is_hook_only)
         if config_only and not payload:
             results.append(Step(uid, True, "no-config-files"))
             continue
@@ -671,7 +706,7 @@ def plugin_on(
             if files is None:
                 return [*results, Step(uid, False, "deploy-failed")]
         elif payload:
-            if not manifest.target:
+            if not is_single_file_target(manifest, catalog.plugin_dir(uid)):
                 _vault_restore(uid, dest)
             policy = CarryPolicy(baselines={uid: None if force else baseline},
                                  unknown=not force and baseline is not None, carried={uid: carried})

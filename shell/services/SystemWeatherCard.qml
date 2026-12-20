@@ -20,19 +20,12 @@ Item {
     }
 
     readonly property bool dataAvailable: WeatherService.hasValidData
-    readonly property string temperature: root.dataAvailable && isFinite(Number(
-                                                                             WeatherService.currentTemperatureC))
-                                          ? Math.round(UiPreferences.weatherTemperature(
-                                                           WeatherService.currentTemperatureC)) + "°" : "--°"
-    readonly property string weatherIcon: root.dataAvailable && String(WeatherService.currentIconName
-                                                                       || "").length > 0
-                                          ? WeatherService.currentIconName : "cloud"
+    readonly property string temperature: root.dataAvailable && isFinite(Number(WeatherService.currentTemperatureC)) ? Math.round(UiPreferences.weatherTemperature(WeatherService.currentTemperatureC)) + "°" : "--°"
+    readonly property string weatherIcon: root.dataAvailable && String(WeatherService.currentIconName || "").length > 0 ? WeatherService.currentIconName : "cloud"
 
     implicitWidth: backgroundShape.implicitWidth
     implicitHeight: backgroundShape.implicitHeight
-    Accessible.name: I18n.tr("Weather,") + root.temperature + "，" + (root.dataAvailable
-                                                                     ? WeatherService.currentWeatherText :
-                                                                       I18n.tr("Weather unavailable"))
+    Accessible.name: I18n.tr("Weather,") + root.temperature + "，" + (root.dataAvailable ? WeatherService.currentWeatherText : I18n.tr("Weather unavailable"))
 
     MaterialShape {
         id: backgroundShape
@@ -48,7 +41,8 @@ Item {
         Text {
             text: root.temperature
             color: Appearance.colors.colPrimary
-            renderType: Text.NativeRendering
+            renderType: Fonts.renderType
+            font.hintingPreference: Fonts.hintingPreference
 
             anchors {
                 top: parent.top

@@ -1,13 +1,13 @@
 # Nyxuri Shell 分层 TOML 配置契约
 
-> 本页规定 Nyxuri Shell 配置系统的存储分层、优先级、只读用户层边界、差量覆写与运行时状态隔离。实现以 `shell/services/ConfigService.qml`、`shell/services/SessionState.qml`、`shell/services/config/` 与 `nyxuri/system/shell_config.py` 为准。
+> 本页规定 Nyxuri Shell 配置系统的存储分层、优先级、只读用户层边界、差量覆写与运行时状态隔离。实现以 `shell/services/ConfigService.qml`、`shell/services/SessionState.qml`、`shell/services/config/` 与 `nyxuri/system/shell_config.py` 为准。对待外部应用/合成器配置的全局总原则见 [config-boundary](../config-boundary.md)。
 
 ## 1. 三层文件拓扑（按生命周期与所有权正交切分）
 
 | 层级 | 路径 | 所有者 | 写入方 | 用途 |
 | --- | --- | --- | --- | --- |
 | **用户声明层** | `~/.config/nyxuri/config.toml` + 可选 `~/.config/nyxuri/conf.d/*.toml` | 用户 / 部署引擎 | **Shell 永不自动改写** | 手写配置、dotfiles 版本控制、片段拆分（按文件名排序叠加）。保留注释与排版 |
-| **GUI 差量覆写层** | `~/.local/state/nyxuri/overrides.toml` | Shell 控制面 | `ConfigService.saveNow()` | 仅保存与「内置默认 + 用户层」不同的键（全段最小差量）；改回下层值即自动删键 |
+| **GUI 差量覆写层** | `~/.local/state/nyxuri/overrides.toml` | Shell 控制面 | `ConfigService.saveNow()` | 仅保存与「内置默认 + 用户层」不同的键（全段最小差量）；改回下层值即自动删键。数组段例外（`[[bar.configs]]`）：分层引擎对数组整值替换，条目内省略即丢声明键——故 `configs` 仅在声明层重推导与真值全等时整键省略，否则全条目按工厂基线发射（见 [bar-config](bar-config.md) 最小化写入节） |
 | **运行时状态层** | `~/.local/state/nyxuri/session.toml` | Shell 会话态 | `SessionState.saveNow()` | 高频/易变运行时态：`dnd.enabled`、`idle.inhibited`、`dashboard.drawerGridLayout`、`dashboard.systemCards`、`wallpaper.recentColors`、`debug.controlPlaneResourceSampling` |
 
 - **引擎账本不变**：`~/.local/state/nyxuri/state.json`（`StateProjection` 只读投影）继续由 Python `nyxuri` 引擎唯一持有，不与上述配置混账。
@@ -31,6 +31,17 @@
 - `shell/services/config/SchemaDefs.js` 与 `ConfigSchema.js` 定义各域字段类型、取值枚举、边界与动态默认值回调（`StandardPaths` / `$LANG`）。
 - 任一字段损坏仅局部回退默认值并在 `ConfigService.diagnostics` 记录诊断条目（设置页横幅提示），绝不抹除相邻有效键；整个文件语法错误进入 `degraded` 只读降级模式，**原文件一字节不动**。
 - `ConfigService` 与 `SessionState` 均采用 `_writeInFlight` + 最近写入文本比对，消除自写触发 `FileView` 监视器导致的全量重载风暴，并按节级差量仅对真实变更的域发 `sectionChanged`。
+- `[idle.pluggedIn]` 为接电策略，接电时覆盖普通 `[idle]` 的各阶段启用状态与等待时间；默认调暗、锁屏、关屏和挂起均关闭。手动「保持唤醒」仍沿用普通策略的 inhibitor 选项。
+
+例如接电后只在 600 秒后锁定会话：
+
+```toml
+[idle.pluggedIn]
+lockEnabled = true
+lockTimeout = 600
+displayOffEnabled = false
+suspendEnabled = false
+```
 
 ## 4. Python CLI 对齐与一次性迁移
 

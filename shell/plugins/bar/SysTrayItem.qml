@@ -12,12 +12,16 @@ MouseArea {
     id: root
     required property SystemTrayItem item
     property var widgetBar: null
+    property var widgetEntry: null
+    property real iconScale: 1.0
+    readonly property real effectiveScale: BarScale.iconFor(root.widgetBar, root.widgetEntry) * Math.max(0.6, Math.min(1.4, Number(root.iconScale) || 1.0))
     readonly property var barAxes: root.widgetBar ? root.widgetBar.axes : PersonalizationConfig.barAxes
     readonly property bool barVertical: root.barAxes.position === "left" || root.barAxes.position === "right"
     readonly property bool barAtEnd: root.barAxes.position === "bottom" || root.barAxes.position === "right"
     property bool targetMenuOpen: false
     // Injected by the SysTray delegates (D4b entry axes).
     property bool tintIcon: true
+    property color iconTintColor: M3Palette.pillInk("sysTray")
     property bool showItemId: false
 
     signal menuOpened(qsWindow: var)
@@ -25,8 +29,8 @@ MouseArea {
 
     hoverEnabled: true
     acceptedButtons: Qt.LeftButton | Qt.RightButton
-    implicitWidth: Math.round(20 * BarScale.iconFor(root.widgetBar))
-    implicitHeight: Math.round(20 * BarScale.iconFor(root.widgetBar))
+    implicitWidth: Math.round(20 * root.effectiveScale)
+    implicitHeight: Math.round(20 * root.effectiveScale)
     onPressed: event => {
         switch (event.button) {
         case Qt.LeftButton:
@@ -76,8 +80,8 @@ MouseArea {
         id: trayIcon
         source: TrayService.getSafeIcon(root.item)
         anchors.centerIn: parent
-        width: parent.width
-        height: parent.height
+        width: Math.round(18 * root.effectiveScale)
+        height: Math.round(18 * root.effectiveScale)
     }
 
     Loader {
@@ -94,12 +98,12 @@ MouseArea {
             ColorOverlay {
                 anchors.fill: desaturatedIcon
                 source: desaturatedIcon
-                color: ColorUtils.transparentize(M3Palette.pillInk("sysTray"), 0.9)
+                color: ColorUtils.transparentize(root.iconTintColor, 0.9)
             }
         }
     }
 
-    M3ToolTip {
+    PopupToolTip {
         id: tooltip
         extraVisibleCondition: root.containsMouse
         alternativeVisibleCondition: extraVisibleCondition

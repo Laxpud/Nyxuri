@@ -10,6 +10,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 
 // Shared layers, imported here on purpose (loader-form.md rule 3): the
 // startup scan closure synthesises a qmldir per imported directory, and this
@@ -18,6 +19,7 @@ import Quickshell.Io
 // qs.services) exist before the first plugin resolves one.
 import qs.commons
 import qs.commons.cards
+import qs.commons.cards.cookieclock
 import qs.commons.i18n
 import qs.services
 import qs.ui
@@ -29,6 +31,39 @@ import qs.ui
 // unit loads through data-driven Loaders keyed by StateProjection.
 ShellRoot {
     id: shellRoot
+
+    PanelWindow {
+        id: pluginScanFallback
+
+        visible: PluginRegistry.scanError !== "" && PluginRegistry.units.length === 0
+        screen: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+        color: "#121216"
+
+        anchors {
+            left: true
+            right: true
+            top: true
+            bottom: true
+        }
+
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+        StyledText {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 96, 680)
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            color: "#f4f4f8"
+            font.pixelSize: NexusStyle.font.bodyLarge
+            text: I18n.tr("Unable to scan plugins") + "\n" + PluginRegistry.scanError
+        }
+
+        onVisibleChanged: {
+            if (visible)
+                ShellStartupService.recordRealFirstFrame("plugin-scan-error");
+        }
+    }
 
     Item {
         id: root
@@ -92,6 +127,10 @@ ShellRoot {
             if (!StateProjection.isEnabledUnit(unit.unitId)) {
                 return unit.id === "lock" && ActionGateway.lockEngaged;
             }
+            // Compositor service plugins are mutually exclusive: only the plugin
+            // matching the active session compositor instantiates; others stay cold.
+            if (unit.category === "compositor" && unit.id !== CompositorDriver.sessionCompositor)
+                return false;
             // Slot contract: the island owns popup:notification while the bar
             // unit is on and the island is a bar layout member (B9.3: layout
             // membership is the only truth, not the retired islandEnabled
@@ -116,20 +155,24 @@ ShellRoot {
                 required property var modelData
                 // Self-heal gate (Quickshell 0.3.2): a unit can fail its cold
                 // compile and come up as a silent null item. The host retries
-                // such units at most twice, then gives up until the ledger flips
-                // the unit (unit-changed resets the counter and re-arms the heal
-                // timer).
+                // such units at most twice, then trips the circuit breaker
+                // (`tripped = true`) until the ledger flips the unit
+                // (unit-changed resets the counter and re-arms the heal timer).
                 property bool suppressed: false
+                property bool tripped: false
                 property int failedHeals: 0
 
-                active: StateProjection.primed && root.slotActive(modelData) && !suppressed
+                active: StateProjection.primed && root.slotActive(modelData) && !suppressed && !tripped
                 source: modelData.entryUrl
                 onActiveChanged: ShellStartupService.updateQmlLoader(modelData.unitId, modelData.id, delegate)
                 onStatusChanged: ShellStartupService.updateQmlLoader(modelData.unitId, modelData.id, delegate)
+                onTrippedChanged: ShellStartupService.updateQmlLoader(modelData.unitId, modelData.id, delegate)
                 Component.onCompleted: ShellStartupService.registerQmlLoader(modelData.unitId, modelData.id, delegate)
                 Component.onDestruction: ShellStartupService.unregisterQmlLoader(modelData.unitId, modelData.id)
                 onLoaded: {
                     failedHeals = 0;
+                    tripped = false;
+                    ShellStartupService.clearUnitTripped(modelData.unitId);
                     if (item) {
                         root.watchFirstFrame(item, modelData.id);
                         if (modelData.id === "settings")
@@ -153,10 +196,13 @@ ShellRoot {
 
         function noteUnitChanged() {
             _healPasses = 0;
+            ShellStartupService.clearAllTrippedUnits();
             for (let i = 0; i < PluginRegistry.units.length; i++) {
                 const loader = slotRepeater.itemAt(i);
-                if (loader)
+                if (loader) {
                     loader.failedHeals = 0;
+                    loader.tripped = false;
+                }
             }
             healTimer.restart();
         }
@@ -174,19 +220,23 @@ ShellRoot {
                 for (let i = 0; i < PluginRegistry.units.length; i++) {
                     const unit = PluginRegistry.units[i];
                     const loader = slotRepeater.itemAt(i);
-                    if (!loader || loader.suppressed)
+                    if (!loader || loader.suppressed || loader.tripped)
                         continue;
-                    if (!root.slotActive(unit) || loader.item !== null)
+                    if (!root.slotActive(unit) || loader.status === Loader.Loading || loader.item !== null)
                         continue;
                     if (loader.failedHeals >= root.healPassLimit)
-                        continue; // given up — stays dark until unit-changed
+                        continue; // given up — stays tripped until unit-changed
                     loader.failedHeals += 1;
-                    retried += 1;
-                    if (loader.failedHeals >= root.healPassLimit)
-                        LogService.error("host", "unit " + unit.unitId + " still compiled empty after " + root.healPassLimit + " heal passes — giving up; toggle the unit to retry");
-                    else
+                    if (loader.failedHeals >= root.healPassLimit) {
+                        const reason = loader.status === Loader.Error ? "load-error" : "compiled-empty";
+                        loader.tripped = true;
+                        ShellStartupService.recordUnitTripped(unit.unitId, unit.kind, reason);
+                        LogService.error("host", "unit " + unit.unitId + " tripped circuit breaker after " + root.healPassLimit + " heal passes (" + reason + "); toggle the unit to retry");
+                    } else {
+                        retried += 1;
                         LogService.error("host", "unit " + unit.unitId + " enabled but compiled empty — reloading (pass " + loader.failedHeals + "/" + root.healPassLimit + ")");
-                    loader.suppressed = true;
+                        loader.suppressed = true;
+                    }
                 }
                 if (retried > 0) {
                     releaseSuppressed.restart();
@@ -219,6 +269,11 @@ ShellRoot {
                     CompositorDriver.toggleOverview();
                     return;
                 }
+                if (action === "spread") {
+                    WidgetState.closeAllPopups();
+                    CompositorDriver.toggleSpreadOverview();
+                    return;
+                }
                 const target = action.split(":");
                 if (target.length === 2) {
                     if (CompositorDriver.inOverview)
@@ -233,19 +288,6 @@ ShellRoot {
             target: Quickshell
             property: "watchFiles"
             value: !ActionGateway.lockEngaged
-        }
-
-        // Idle daemon requests degrade honestly when their owning unit is off:
-        // no lock unit → the lock request reports failure (the idle banner
-        // surfaces it); suspend runs directly (no lock handshake is needed).
-        Connections {
-            target: IdleService
-            function onLockRequested() {
-                IdleService.reportLockResult(ActionGateway.sessionLocker ? ActionGateway.sessionLocker.open() : "shell.lock is off");
-            }
-            function onSuspendRequested() {
-                IdleService.reportSuspendResult(ActionGateway.powerAction("suspend", "idle"));
-            }
         }
 
         Loader {
@@ -336,10 +378,15 @@ ShellRoot {
             function diagnostics(): string {
                 const host = ActionGateway.settingsHost;
                 if (!host)
-                    return JSON.stringify({status: "unavailable", reason: "settings host is not loaded"});
+                    return JSON.stringify({
+                        status: "unavailable",
+                        reason: "settings host is not loaded"
+                    });
                 const payload = host.diagnosticsJson();
-                return typeof payload === "string" && payload.length > 0
-                    ? payload : JSON.stringify({status: "unavailable", reason: "diagnostics payload empty"});
+                return typeof payload === "string" && payload.length > 0 ? payload : JSON.stringify({
+                    status: "unavailable",
+                    reason: "diagnostics payload empty"
+                });
             }
 
             // Structured session log (LogService ring)

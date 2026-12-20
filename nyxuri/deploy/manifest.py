@@ -67,7 +67,8 @@ from typing import Dict, List, Optional, Tuple
 from nyxuri.system.env import get_env, log_msg
 
 _MANIFEST_NAME = "manifest.toml"
-_METADATA_NAMES = frozenset({"__pycache__"})
+_METADATA_NAMES = frozenset({"__pycache__", ".git", ".github"})
+REPO_META_NAMES = frozenset({"__pycache__", _MANIFEST_NAME, "hooks", ".git", ".github"})
 
 SCHEMA_VERSION = 1
 
@@ -101,11 +102,13 @@ UI_KINDS = tuple(kind for kind in KINDS if kind != KIND_CONFIG)
 # the word table only shrinks or moves through a deliberate schema change.
 _TOP_KEYS = frozenset({
     "schemaVersion", "id", "kinds", "label", "order", "morphology",
-    "target", "packages", "packages_aur", "packages_flatpak", "platforms",
+    "support", "description",
+    "target", "payload", "packages", "packages_aur", "packages_flatpak", "platforms",
     "preserve", "preserve_values", "chmod", "category", "optional",
     "post_install", "post_remove", "dependencies",
     "privilege", "forms", "entryPoints", "settings", "actions",
 })
+SUPPORT_TIERS = ("official", "community", "experimental")
 _RETIRED_KEYS = {
     "deploy": "retired and must be removed (executed with the optional-apps supply surface)",
     "detect": "retired and must be removed (executed with the optional-apps supply surface)",
@@ -157,7 +160,8 @@ class ModuleManifest:
     post_remove: str = ""      # off-side hook: same shape, run after the wipe
     requires_root: bool = False  # declared privilege escalation ([privilege])
     system_paths: List[str] = field(default_factory=list)  # declared /etc etc. touchpoints
-    target: str = ""           # Single-file plugin: deployed file name under ~/.config
+    target: str = ""           # Target path exception: single file or dir under ~/.config (~/ or xdg: supported)
+    payload: List[str] = field(default_factory=list)  # Optional deploy whitelist relative to plugin dir
     merge: bool = False        # Shared living area: no-clobber deploy, snapshot = laid files
     runtime: bool = False      # Runtime plugin (shell.*): no living area, the
                                # running host reacts to the plugin-changed event
@@ -171,6 +175,17 @@ class ModuleManifest:
     forms: Dict[str, dict] = field(default_factory=dict)
     platforms: dict[str, dict] = field(default_factory=dict)
     origin: str = "official"
+    support: str = "official"
+    descriptions: Dict[str, str] = field(default_factory=dict)
+
+    def summary(self, lang: Optional[str] = None) -> str:
+        """Return localized 1-line description if declared."""
+        if not self.descriptions:
+            return ""
+        if lang is None:
+            from nyxuri.system.i18n import get_lang
+            lang = get_lang()
+        return self.descriptions.get(lang) or self.descriptions.get("en") or next(iter(self.descriptions.values()), "")
 
     @property
     def is_runtime(self) -> bool:
@@ -189,15 +204,46 @@ class ModuleManifest:
         return self.morphology == MORPHOLOGY_ATOMIC
 
 
-def _is_deployable(app_src: Path) -> bool:
-    """A plugin is deployable iff it ships real config (more than just a manifest).
+def payload_matches(rel_posix: str, payload: List[str], *, is_dir: bool = False) -> bool:
+    """True iff ``rel_posix`` belongs to the declared ``payload`` whitelist.
 
-    ``hooks/`` is plugin-owned lifecycle behavior (KM3 contract) — it never
-    counts as deployable config and never ships to the living area.
+    An empty whitelist matches everything. When ``is_dir`` is True, ancestor
+    directories of a nested payload entry also match so traversal descends.
+    """
+    if not payload:
+        return True
+    for entry in payload:
+        if rel_posix == entry or rel_posix.startswith(entry + "/"):
+            return True
+        if is_dir and entry.startswith(rel_posix + "/"):
+            return True
+    return False
+
+
+def is_single_file_target(m: ModuleManifest, app_src: Optional[Path]) -> bool:
+    """True iff ``m.target`` names a single file payload inside ``app_src``.
+
+    Directory targets (e.g. third-party ``target = "nvim"`` with no top-level
+    file named ``nvim``) deploy the whole plugin tree atomically and keep
+    Vault, preserve, Dunder and forms semantics.
+    """
+    if not m.target or m.target.startswith((_XDG_PREFIX, "~/")):
+        return False
+    if app_src is None:
+        return False
+    leaf = m.target.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    return (app_src / leaf).is_file()
+
+
+def _is_deployable(app_src: Path) -> bool:
+    """A plugin is deployable iff it ships real config (more than just metadata).
+
+    ``hooks/``, ``.git/``, ``.github/`` and ``__pycache__/`` never count as
+    deployable config and never ship to the living area.
     """
     try:
         for entry in app_src.iterdir():
-            if entry.name in _METADATA_NAMES or entry.name in (_MANIFEST_NAME, "hooks"):
+            if entry.name in REPO_META_NAMES:
                 continue
             return True
     except OSError:
@@ -671,6 +717,24 @@ def load_manifest(
     if post_remove_str and not is_safe_leaf_name(post_remove_str):
         raise ValueError(f"unsafe post_remove hook in manifest: '{post_remove_str}'")
 
+    manifest_payload: List[str] = []
+    if "payload" in data:
+        raw_payload = data.get("payload")
+        if not isinstance(raw_payload, list) or not all(isinstance(item, str) for item in raw_payload):
+            raise ValueError("manifest key 'payload' must be an array of relative path strings")
+        if KIND_CONFIG not in kinds and raw_payload:
+            raise ValueError("manifest key 'payload' requires kinds to include 'config'")
+        forbidden_payload_segs = REPO_META_NAMES | {"__forms__"}
+        seen_payload: set = set()
+        for entry in raw_payload:
+            parts = _safe_rel_parts(entry, "payload")
+            if any(part in forbidden_payload_segs for part in parts):
+                raise ValueError(f"payload entry '{entry}' references forbidden metadata path")
+            norm = "/".join(parts)
+            if norm not in seen_payload:
+                seen_payload.add(norm)
+                manifest_payload.append(norm)
+
     deployable = ("config" in kinds) and _is_deployable(app_src)
     target_str = str(data.get("target", ""))
     if target_str.startswith(_XDG_PREFIX):
@@ -715,6 +779,31 @@ def load_manifest(
     if not isinstance(label, str) or not label.strip():
         raise ValueError("manifest key 'label' must be a non-empty string")
 
+    support = data.get("support", "official")
+    if not isinstance(support, str) or support not in SUPPORT_TIERS:
+        raise ValueError(
+            f"unsupported manifest support '{support}' (must be one of {SUPPORT_TIERS})"
+        )
+
+    raw_desc = data.get("description")
+    descriptions: Dict[str, str] = {}
+    if raw_desc is not None:
+        if isinstance(raw_desc, str):
+            text = raw_desc.strip()
+            if text:
+                descriptions = {"zh": text, "en": text}
+        elif isinstance(raw_desc, dict):
+            unknown_langs = sorted(set(raw_desc) - {"zh", "en"})
+            if unknown_langs:
+                raise ValueError(f"manifest description only supports 'zh'/'en', got '{unknown_langs[0]}'")
+            for k, v in raw_desc.items():
+                if not isinstance(v, str):
+                    raise ValueError(f"manifest description.{k} must be a string")
+                if v.strip():
+                    descriptions[k] = v.strip()
+        else:
+            raise ValueError("manifest key 'description' must be a string or {zh, en} table")
+
     return ModuleManifest(
         id=expected_id,
         kinds=kinds,
@@ -739,6 +828,7 @@ def load_manifest(
         requires_root=bool(privilege.get("requires_root", False)),
         system_paths=_as_str_list(privilege.get("system_paths")),
         target=target_str,
+        payload=manifest_payload,
         merge=(morphology == MORPHOLOGY_MERGE),
         runtime=(morphology == MORPHOLOGY_RUNTIME),
         morphology=morphology,
@@ -750,6 +840,8 @@ def load_manifest(
         form_reload=_as_str_list(forms.get("reload")),
         forms=manifest_forms,
         origin=origin,
+        support=support,
+        descriptions=descriptions,
     )
 
 

@@ -311,13 +311,6 @@ function desktopIdsForScreen(state, screenName, screenNames) {
     });
 }
 
-function requiresMonitor(state, id) {
-    var item = card(state, id);
-    var definition = Catalog.definitionFor(id);
-    return !!item && item.enabled && item.container === "desktop"
-        && !!definition && (definition.monitorModules || []).length > 0;
-}
-
 function serialize(state) {
     return copy(normalize(state));
 }

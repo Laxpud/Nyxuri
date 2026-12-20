@@ -46,13 +46,12 @@ EXPECTED_CAPABILITY = {
     "island": (["horizontal", "vertical"], "stack"),
     "clock": (["horizontal", "vertical"], "stack"),
     "tray": (["horizontal", "vertical"], "stack"),
-    "systemMonitor": (["horizontal", "vertical"], "stack"),
+    "cpuUsage": (["horizontal", "vertical"], "stack"),
+    "memoryUsage": (["horizontal", "vertical"], "stack"),
     "weather": (["horizontal", "vertical"], "stack"),
     "visualizer": (["horizontal", "vertical"], "stack"),
     "battery": (["horizontal", "vertical"], "rotate"),
-    "systemIcons": (["horizontal", "vertical"], "stack"),
-    "quickSettings": (["horizontal", "vertical"], "stack"),
-    "utilButtons": (["horizontal", "vertical"], "stack"),
+    "notificationHistory": (["horizontal", "vertical"], "stack"),
     "launcherButton": (["horizontal", "vertical"], "stack"),
     "powerButton": (["horizontal", "vertical"], "stack"),
     "workspaces": (["horizontal", "vertical"], "stack"),
@@ -167,7 +166,7 @@ class SettingsEnforcementTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.picker = read(os.path.join(BAR_DIR, "BarWidgetPickerPopup.qml"))
-        cls.lane_section = read(os.path.join(BAR_DIR, "BarLaneSection.qml"))
+        cls.lane_section = read(os.path.join(BAR_DIR, "BarSectionGrid.qml"))
         cls.widget_page = read(os.path.join(BAR_DIR, "BarWidgetPage.qml"))
         cls.bar_content = read(os.path.join(BAR_DIR, "BarContent.qml"))
 
@@ -180,10 +179,11 @@ class SettingsEnforcementTest(unittest.TestCase):
         self.assertIn('I18n.tr("Not available on a vertical bar")', self.picker)
         self.assertIn("enabled: !blocked", self.picker)
 
-    def test_lane_rows_annotate_rail_less_entries(self):
-        self.assertIn('PersonalizationConfig.barAxes.position === "left" || PersonalizationConfig.barAxes.position === "right"', self.lane_section)
-        self.assertIn("root.barVertical && !root.widgetCatalog.supportsVertical(entry.widgetId)", self.lane_section)
-        self.assertIn('I18n.tr("Not available on a vertical bar")', self.lane_section)
+    def test_lane_rows_and_page_orientation_enforcement(self):
+        self.assertIn("horizontalBar", self.lane_section)
+        self.assertIn('I18n.tr("Top section")', self.lane_section)
+        self.assertIn('I18n.tr("Not available on a vertical bar")', self.picker)
+        self.assertIn('I18n.tr("This widget has no vertical face yet")', self.widget_page)
 
     def test_instance_page_shows_the_capability_note(self):
         self.assertIn("editingOnRail", self.widget_page)
@@ -209,7 +209,7 @@ class IslandRailFaceTest(unittest.TestCase):
         cls.clock = read(os.path.join(BAR_DIR, "ClockWidget.qml"))
         cls.idle = read(os.path.join(BAR_DIR, "DiIdle.qml"))
         cls.osd = read(os.path.join(BAR_DIR, "DiOsd.qml"))
-        cls.media = read(os.path.join(BAR_DIR, "DiMedia.qml"))
+        cls.lyrics = read(os.path.join(BAR_DIR, "DiLyrics.qml"))
         cls.session = read(os.path.join(BAR_DIR, "DiSession.qml"))
         cls.notifs = read(os.path.join(BAR_DIR, "DiNotifs.qml"))
 
@@ -227,13 +227,13 @@ class IslandRailFaceTest(unittest.TestCase):
         self.assertIn("radius: Math.min(root.width, root.height) / 2", self.island)
         # Conditional anchors are forbidden (flip regression note); the
         # pill positions explicitly.
-        self.assertIn("        x: 0\n        y: 0", self.island)
+        self.assertIn("        x: root.vertical ? 0 : (root.width - width) / 2\n        y: 0", self.island)
         # Animations ride their own axis only.
         self.assertIn("Behavior on width {\n            enabled: !root.vertical", self.island)
         self.assertIn("Behavior on height {\n            enabled: root.vertical", self.island)
 
     def test_every_face_has_a_rail_length(self):
-        for provider in ("notification", "battery", "osd", "media", "session"):
+        for provider in ("notification", "battery", "osd", "lyrics", "session"):
             self.assertRegex(self.island, rf'id: "{provider}",[^}}]*railLength: \d+', f"{provider} needs a rail length")
         self.assertIn("property real idleRailContentLength: 0", self.island)
         self.assertIn("readonly property real railPillLength:", self.island)
@@ -252,11 +252,10 @@ class IslandRailFaceTest(unittest.TestCase):
         self.assertIn("di.idleRailContentLength = diIdleRoot.computedRailLength", self.idle)
         # osd: icon over value (dux verticalFace lineage).
         self.assertIn("visible: di.vertical", self.osd)
-        # media: rail face is art + play/pause; row-only extras gate off.
-        self.assertIn("radius: Math.min(width, height) / 2", self.media)
-        self.assertIn("visible: di.vertical\n            cursorShape: Qt.PointingHandCursor", self.media)
-        self.assertIn("visible: !di.vertical && diMediaRoot.visualizerStyle === \"wave\"", self.media)
-        self.assertIn("visible: !di.vertical && diMediaRoot.showMediaControls", self.media)
+        # lyrics: rail face stacks optional media art / icon + lyric line.
+        self.assertIn("radius: Math.min(width, height) / 2", self.lyrics)
+        self.assertIn("visible: di.vertical", self.lyrics)
+        self.assertIn("visible: !di.vertical", self.lyrics)
         # session: the four actions stack along the track.
         self.assertIn("component ActionDelegate: Item {", self.session)
         self.assertEqual(self.session.count("visible: di.vertical"), 1)
@@ -266,12 +265,12 @@ class IslandRailFaceTest(unittest.TestCase):
         self.assertIn("visible: !di.vertical", self.notifs)
 
     def test_clock_rail_face_is_the_caelestia_stack(self):
-        self.assertIn("component RailClockFace: ColumnLayout {", self.clock)
+        self.assertIn("id: railFace", self.clock)
         self.assertIn("function railFitScale(hourWidth, minuteWidth)", self.clock)
         self.assertIn("function railLineScale(text, metricWidth, widest)", self.clock)
         self.assertIn("TextMetrics {\n            id: hourMetrics", self.clock)
-        self.assertIn('colDefault: Component {\n        RailClockFace {\n            materialSkin: false\n        }\n    }', self.clock)
-        self.assertIn('colMaterial: Component {\n        RailClockFace {\n            materialSkin: true\n        }\n    }', self.clock)
+        self.assertIn("visible: root.vertical", self.clock)
+        self.assertIn("visible: !root.vertical", self.clock)
 
 
 class BilingualCopyTest(unittest.TestCase):
@@ -313,16 +312,16 @@ class RailDefaultLayoutTest(unittest.TestCase):
         self.host = read(os.path.join(SHELL, "shell.qml"))
         self.bridge = read(os.path.join(SERVICES_DIR, "Config.qml"))
         self.probe = read(os.path.join(SHELL, "scripts", "dev", "probe-bar.qml"))
-        self.slot = read(os.path.join(BAR_DIR, "SystemIconSlot.qml"))
 
     def test_rail_default_tables_are_pinned(self):
         self.assertIn('readonly property var defaultRailLayoutLeft: ["launcherButton", "workspaces"]', self.store)
         self.assertIn('readonly property var defaultRailLayoutMiddle: ["island"]', self.store)
-        self.assertIn('readonly property var defaultRailLayoutRight: ["tray", "systemIcons", "powerButton"]', self.store)
-        # The horizontal set stays the shipped B3-1 lanes.
+        self.assertIn("readonly property var defaultRailLayoutRight: [", self.store)
+        self.assertIn('id: "capsuleGroup"', self.store)
+        # The horizontal set stays balanced with capsuleGroup on the right.
         self.assertIn('readonly property var defaultBarLayoutLeft: ["workspaces", "media"]', self.store)
         self.assertIn('readonly property var defaultBarLayoutMiddle: ["island"]', self.store)
-        self.assertIn('readonly property var defaultBarLayoutRight: ["tray", "systemIcons", "powerButton"]', self.store)
+        self.assertIn("readonly property var defaultBarLayoutRight: [", self.store)
 
     def test_one_orientation_defaults_helper(self):
         self.assertIn("function defaultBarLayoutsFor(position)", self.store)
@@ -373,8 +372,9 @@ class RailDefaultLayoutTest(unittest.TestCase):
                 self.assertNotIn("options.bar.bottom", content, f"{name}")
 
     def test_tooltip_reads_the_injected_bar_axes(self):
-        self.assertIn("readonly property var barAxes: root.widgetBar ? root.widgetBar.axes : PersonalizationConfig.barAxes", self.slot)
-        self.assertIn('anchorEdges: root.barAxes.position === "bottom" ? Edges.Top : Edges.Bottom', self.slot)
+        capsule = read(os.path.join(BAR_DIR, "BarCapsule.qml"))
+        self.assertIn("property var widgetBar: null", capsule)
+        self.assertIn("item.widgetBar = Qt.binding(() => root.widgetBar)", capsule)
 
     def test_probe_stage_reads_the_staged_bar_position(self):
         self.assertIn('PersonalizationConfig.barPosition === "left" || PersonalizationConfig.barPosition === "right"', self.probe)
@@ -430,7 +430,7 @@ class CornerJunctionTest(unittest.TestCase):
         self.assertIn("pragma Singleton", self.projection)
         self.assertIn("BarScreenLayout.resolveScreen(inputs, screen.name)", self.projection)
         self.assertIn("BarGeometry.screenReservation(vertical, axes.barThickness, axes.verticalThickness, BarDefaults.styleBoost(style), axes.edgeMargin, axes.innerMargin)", self.projection)
-        self.assertIn("axes.autoHide === true ? 0 : zone", self.projection)
+        self.assertIn("(axes.autoHide === true || axes.nonExclusive === true) ? 0 : zone", self.projection)
         self.assertIn("function reservation(screen, edge)", self.projection)
         self.assertIn("function tuckMargins(screen, barId)", self.projection)
 
@@ -449,7 +449,8 @@ class CornerJunctionTest(unittest.TestCase):
         for sidebar in (self.qs_sidebar, self.dash_sidebar):
             self.assertIn("ScreenBarLayout.reservation(panelScreen, root.onLeft ? \"left\" : \"right\")", sidebar)
             self.assertIn("ScreenBarLayout.reservation(panelScreen, \"top\")", sidebar)
-            self.assertIn("root.height - root.topInset - root.bottomInset", sidebar)
+            self.assertIn("ScreenBarLayout.reservation(panelScreen, \"bottom\")", sidebar)
+            self.assertIn("topClearance - bottomClearance", sidebar)
 
     def test_bridge_edge_views_are_gone_and_popups_thread_their_bar(self):
         self.assertNotIn("readonly property string edge", self.bridge)

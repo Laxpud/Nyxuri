@@ -1,5 +1,6 @@
 import QtQuick
 import qs.commons
+import qs.ui
 
 Item {
     id: root
@@ -17,14 +18,10 @@ Item {
     readonly property int entryDuration: Math.max(250, 500 - Math.max(0, staggerIndex) * 50)
     readonly property bool layoutReady: width > 0 && height > 0 && contentTop > 0
     readonly property real revealDepth: Math.min(height, Math.max(0, entryTravel))
-    readonly property bool inViewport: layoutReady && viewportHeight > 0 && contentTop + height
-                                       > viewportContentY && contentTop < viewportContentY + viewportHeight
-    readonly property bool thresholdCrossed: activationEnabled && inViewport && contentTop + revealDepth
-                                             <= viewportContentY + viewportHeight
+    readonly property bool inViewport: layoutReady && viewportHeight > 0 && contentTop + height > viewportContentY && contentTop < viewportContentY + viewportHeight
+    readonly property bool thresholdCrossed: activationEnabled && inViewport && contentTop + revealDepth <= viewportContentY + viewportHeight
     readonly property real viewportOverscan: 96
-    readonly property bool nearViewport: viewportHeight <= 0 || (contentTop + height >= viewportContentY - viewportOverscan
-                                                                 && contentTop <= viewportContentY
-                                                                 + viewportHeight + viewportOverscan)
+    readonly property bool nearViewport: viewportHeight <= 0 || (contentTop + height >= viewportContentY - viewportOverscan && contentTop <= viewportContentY + viewportHeight + viewportOverscan)
 
     property bool animationStarted: false
     property bool revealStarted: false
@@ -116,34 +113,28 @@ Item {
         }
 
         ParallelAnimation {
-            NumberAnimation {
+            M3EffectsAnim {
+                speed: M3Motion.normal
                 target: root
                 property: "visualOpacity"
                 from: 0
                 to: 1
-                duration: root.entryDuration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Animations.curves.expressiveDefaultEffects
             }
 
-            NumberAnimation {
+            M3SpatialAnim {
+                speed: M3Motion.normal
                 target: root
                 property: "entryOffset"
                 from: root.entryTravel
                 to: 0
-                duration: root.entryDuration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Animations.curves.expressiveDefaultSpatial
             }
 
-            NumberAnimation {
+            M3SpatialAnim {
+                speed: M3Motion.fast
                 target: root
                 property: "entryScale"
                 from: 1.025
                 to: 1
-                duration: root.entryDuration
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Animations.curves.standardDecel
             }
         }
 
