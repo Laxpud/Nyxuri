@@ -299,3 +299,79 @@ class TestLaxpudIcons(unittest.TestCase):
         if fallback != 'user':
             self.assertEqual(Path(fallback).read_bytes(), b'user-db:user\n')
             self.assertTrue(Path(fallback).is_relative_to(self.runtime))
+
+    def test_clash_verge_icons_skip_when_app_absent_and_lifecycle_when_present(self):
+        app_dir = self.home / '.local/share/io.github.clash-verge-rev.clash-verge-rev'
+        icons_dir = app_dir / 'icons'
+        assets = self.hooks / 'clash-verge'
+        self.on()
+        self.assertFalse(app_dir.exists())
+        self.off()
+
+        app_dir.mkdir(parents=True)
+        verge_yaml = app_dir / 'verge.yaml'
+        original = b'common_tray_icon: true\nsysproxy_tray_icon: false\n'
+        verge_yaml.write_bytes(original)
+        self.on()
+        for slot in ('common', 'sysproxy', 'tun'):
+            self.assertEqual((icons_dir / f'{slot}.png').read_bytes(), (assets / f'{slot}.png').read_bytes())
+        self.assertEqual(verge_yaml.read_bytes(), original)
+
+        output = self.invoke(sys.executable, self.hooks / 'activate')
+        self.assertIn('sysproxy_tray_icon', output)
+        self.assertIn('tun_tray_icon', output)
+        self.assertNotIn('common_tray_icon', output)
+
+        self.on(refresh=True)
+        for slot in ('common', 'sysproxy', 'tun'):
+            self.assertEqual((icons_dir / f'{slot}.png').read_bytes(), (assets / f'{slot}.png').read_bytes())
+        self.assertEqual(verge_yaml.read_bytes(), original)
+
+        self.off()
+        for slot in ('common', 'sysproxy', 'tun'):
+            self.assertFalse((icons_dir / f'{slot}.png').exists())
+        self.assertFalse(icons_dir.exists())
+        self.assertTrue(app_dir.is_dir())
+        self.assertEqual(verge_yaml.read_bytes(), original)
+
+    def test_clash_verge_icons_preserve_foreign_files_siblings_and_symlinks(self):
+        app_dir = self.home / '.local/share/io.github.clash-verge-rev.clash-verge-rev'
+        icons_dir = app_dir / 'icons'
+        assets = self.hooks / 'clash-verge'
+        icons_dir.mkdir(parents=True)
+        sibling = icons_dir / 'common-1796007376522.png'
+        sibling.write_bytes(b'old-common')
+        foreign = icons_dir / 'sysproxy.png'
+        foreign.write_bytes(b'user-sysproxy')
+
+        self.on()
+        self.assertFalse((icons_dir / 'common.png').exists())
+        self.assertEqual(sibling.read_bytes(), b'old-common')
+        self.assertEqual(foreign.read_bytes(), b'user-sysproxy')
+        self.assertEqual((icons_dir / 'tun.png').read_bytes(), (assets / 'tun.png').read_bytes())
+
+        (icons_dir / 'tun.png').write_bytes(b'user-tun')
+        self.off()
+        self.assertEqual(sibling.read_bytes(), b'old-common')
+        self.assertEqual(foreign.read_bytes(), b'user-sysproxy')
+        self.assertEqual((icons_dir / 'tun.png').read_bytes(), b'user-tun')
+        self.assertTrue(icons_dir.is_dir())
+
+        elsewhere = self.home / 'untouched-clash-verge'
+        elsewhere.mkdir()
+        for child in icons_dir.iterdir():
+            child.unlink()
+        icons_dir.rmdir()
+        icons_dir.symlink_to(elsewhere)
+        self.on()
+        self.off()
+        self.assertEqual(list(elsewhere.iterdir()), [])
+        self.assertTrue(icons_dir.is_symlink())
+
+        icons_dir.unlink()
+        app_dir.rmdir()
+        app_dir.symlink_to(elsewhere)
+        self.on()
+        self.off()
+        self.assertEqual(list(elsewhere.iterdir()), [])
+        self.assertTrue(app_dir.is_symlink())

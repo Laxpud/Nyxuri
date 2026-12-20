@@ -13,6 +13,7 @@ import tomllib
 import xml.etree.ElementTree as ET
 
 from icon_files import ROOT, identity, locked, publish, regular
+import clash_verge
 import niri
 
 HOOKS = Path(__file__).resolve().parent
@@ -153,6 +154,7 @@ def activate():
         if matches(state, SVG):
             aliases_and_cache(state)
         niri.install(state)
+        clash_verge.install(state)
         reload_needed = register(state)
         registered = 'fragment' in state.data
     # Noctalia may wait for its post-hook: never request a render while holding the state lock.
@@ -191,6 +193,7 @@ def deactivate():
                 with suppress(OSError):
                     target.parent.rmdir()
         niri.remove(state)
+        clash_verge.remove(state)
         for path in [SVG.with_name(name) for name in ALIASES] + [SVG, CACHE]:
             state.withdraw(path)
         for path in (SVG.parent, THEME):
