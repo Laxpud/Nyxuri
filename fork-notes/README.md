@@ -9,3 +9,4 @@
 - [管理生命周期审查与修复方向](2026-10-27-management-lifecycle-audit.md)：2026-10-27 的管理与兼容审查，含两部分提交要求、交互界面变更报告和验收方案；干净 Ubuntu 虚拟机及恢复点已准备，已获授权开始实施。
 - [管理生命周期修复与 Ubuntu 流程验收](2026-10-27-lifecycle-acceptance.md)：本轮实现、分批提交、验证证据与完整交互变化清单（已完成、冻结）。
 - [本机 Greeter 与 SDDM 恢复](2026-10-28-local-greeter.md)：本机安装与切换状态，以及普通恢复和文本控制台应急恢复方法。
+- [多平台环境与桌面仓库重构需求](2026-12-22-env-architecture-requirements.md)：跨平台 `chezmoi` 个人仓与 Nyxuri 桌面仓双仓边界、Rime 词库同步、tar/AppImage 治理与个人脚本收口需求（2026-12-22 已定稿）。

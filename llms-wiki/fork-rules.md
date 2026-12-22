@@ -1,19 +1,29 @@
 # 本 fork 规则
 
-> 本页是 `Laxpud/Nyxuri` 相对上游 `ech678/Nyxuri` 的增量规则，覆盖分支职责、自治边界、多发行版适配与本 fork 增量约定；通用架构、文档宪章、文案风格与测试规范直接遵循上游 [AGENTS.md](../AGENTS.md)、[docs-charter](docs-charter.md)、[writing-voice](writing-voice.md) 与 [testing](testing.md)，本页不复述。
+> `Laxpud/Nyxuri` 现为**独立演进的多发行版 Linux Wayland 桌面配置仓库**（面向个人日常使用与对外公开分享），停止对上游 `ech678/NyxNiri` 做全库合并；跨平台个人配置、软件供给、个人脚本与 Rime 词库归独立个人仓 `Laxpud/dotfiles`（`chezmoi`），完整需求与边界见 [多平台环境与桌面仓库重构需求](../fork-notes/2026-12-22-env-architecture-requirements.md)。通用架构、文档宪章、文案风格与测试规范仍遵循 [AGENTS.md](../AGENTS.md)、[docs-charter](docs-charter.md)、[writing-voice](writing-voice.md) 与 [testing](testing.md)，本页不复述。
 
 ## 分支职责
 
 | 分支 / 远程 | 用途与边界 |
 | --- | --- |
-| `upstream` | 原作者仓库（`ech678/Nyxuri`），仅用于同步与作为 PR 目标，不直接推送 |
-| `origin` | 个人 fork（`Laxpud/Nyxuri`），日常开发分支与个人文档推送至此 |
-| `main` | 同步 `upstream/main`（优先快进），不提交多发行版适配或个人文件；跟踪 `origin/main` |
-| `laxpud` | 日常开发分支，保留 Arch + Ubuntu + Fedora 适配、个人配置与个人文档；跟踪 `origin/laxpud` |
+| `upstream` | 原作者仓库（`ech678/NyxNiri`），**仅作只读参考远程**，按需 `git fetch upstream` 抽抄新合成器/桌面配方（Fork & Trim），不再做全库 `git merge upstream/main`，不直接推送 |
+| `origin` | 个人仓库（`Laxpud/Nyxuri`），日常开发与对外分享推送至此 |
+| `main` | 上游只读基线快照（不提交多发行版适配或个人文件；不再强制定期合入 `laxpud`） |
+| `laxpud` | 主开发与对外分享分支，保留 Arch + Ubuntu + Fedora 适配、多发行版引擎与含 Linux 美化的桌面插件；跟踪 `origin/laxpud` |
 | `backup/*` | 操作前恢复点（如 `backup/before-upstream-YYYYMMDD`），不继续开发、不提 PR；遗留 `codex/backup-*` 保持原样 |
-| `pr-*`（不限前缀） | 由 [prepare-pr.py](../tools/prepare-pr.py) 在独立 worktree 从上游目标提交导出净改动；细则见 [PR 分支指南](pr-branches.md) |
+| `pr-*`（不限前缀） | 仅在偶发需要向上游回馈独立小补丁时按需使用（[prepare-pr.py](../tools/prepare-pr.py) / [PR 分支指南](pr-branches.md) 保留为低频可选工具） |
 
-同步上游到 `laxpud` 时必须保留多发行版适配、个人文件与未提交改动，禁止为“与 `main` 一致”直接 `reset` 或强覆；改用合并或经授权的变基。
+**禁止无评估对 `laxpud` 执行全库 `git merge upstream/main` 或以对齐 `main` 为由 `reset`/强覆**；吸收上游新能力统一走下方「按目录抽抄（Fork & Trim）」流程。
+
+## 双仓边界与上游抽抄规范
+
+- **与 `Laxpud/dotfiles` 的职责边界**：
+  1. 本仓只管「换陌生人也能直接用、且只在 Linux Wayland 桌面生效的视觉/会话层」（含 Niri / Umbriel / Noctalia / Shell / 主题 / 图标 / 输入法框架及含 Linux 美化的插件）；跨 OS 基础配置、常用软件安装、个人运维脚本、Rime 个人配置与词库归 `Laxpud/dotfiles`。
+  2. **同一文件路径绝不双管**：本仓管主配置，个人仓跨层微调一律落进 Nyxuri 原生保留的 `__custom__` 槽位。
+- **从 `upstream` 按目录抽抄（Fork & Trim）**：
+  1. `git fetch upstream` 后先只读比对目标插件或文件差异；
+  2. 按目录/文件定向拷入（如 `git checkout upstream/main -- plugins/<name>`），不整库合入上游引擎与 TUI 重构；
+  3. 按下方多发行版适配规则补全 `[platforms.ubuntu]` / `[platforms.fedora]` 声明并运行对应定向单测。
 
 ## 自治与先确认边界
 
