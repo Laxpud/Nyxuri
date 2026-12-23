@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""Register Nautilus inode/directory MIME default in niri-mimeapps.list."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mime_state import activate
+
+
+def main() -> int:
+    try:
+        activate()
+    except OSError as exc:
+        print(f"[!] Nautilus MIME setup failed: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

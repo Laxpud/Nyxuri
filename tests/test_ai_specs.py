@@ -470,11 +470,13 @@ class TestAISpecs(unittest.TestCase):
                             line, rf"^\s*{dead}\s*=",
                             f"{d.name} still declares the retired key '{dead}'",
                         )
-        self.assertEqual(len(shipped), 17, "real plugins (13 baseline + umbriel + 3 laxpud)")
+        self.assertEqual(len(shipped), 19, "real plugins (13 baseline + umbriel + 3 theme/icon + nautilus + mpv)")
         self.assertTrue((plugins / "icons" / "index.theme").is_file())
         self.assertTrue((plugins / "gtk-theme" / "gtk-4.0.css").is_file())
         self.assertTrue((plugins / "qt-theme" / "kde-material-you.colors").is_file())
-        for gone in ("telegram", "steam", "vscode", "nautilus", "shelly", "quickshell"):
+        self.assertTrue((plugins / "nautilus" / "laxland_open_terminal.py").is_file())
+        self.assertTrue((plugins / "mpv" / "mpv.conf").is_file())
+        for gone in ("telegram", "steam", "vscode", "shelly", "quickshell"):
             self.assertFalse((plugins / gone).exists(), f"{gone} supply plugin must be gone")
 
         # 4. The engine holds zero references to the dead names.

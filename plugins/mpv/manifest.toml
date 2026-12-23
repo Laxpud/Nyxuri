@@ -1,0 +1,19 @@
+# mpv video player plugin: uosc + memo + thumbfast + autoload + video MIME defaults.
+schemaVersion = 1
+id = "mpv"
+kinds = ["config"]
+target = "mpv"
+optional = true
+label = "mpv"
+category = "system"
+description = { zh = "mpv 播放器配置（uosc / memo / thumbfast 与视频 MIME 默认关联）", en = "mpv player config (uosc, memo, thumbfast & video MIME defaults)" }
+packages = ["mpv", "mpv-mpris"]
+preserve = ["memo-history.log", "noctalia-theme.conf"]
+post_install = "activate"
+post_remove = "deactivate"
+
+[platforms.ubuntu]
+packages = ["mpv", "mpv-mpris"]
+
+[platforms.fedora]
+packages = ["mpv", "mpv-mpris"]

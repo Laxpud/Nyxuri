@@ -13,4 +13,4 @@ description = { zh = "Wayland 屏幕共享、文件选择器与系统暗色联�
 packages = ["xdg-desktop-portal", "xdg-desktop-portal-gtk", "xdg-desktop-portal-gnome"]
 
 [platforms.fedora]
-packages = ["xdg-desktop-portal", "xdg-desktop-portal-gtk", "xdg-desktop-portal-gnome", "xdg-desktop-portal-wlr", "gnome-keyring", "nautilus"]
+packages = ["xdg-desktop-portal", "xdg-desktop-portal-gtk", "xdg-desktop-portal-gnome", "xdg-desktop-portal-wlr", "gnome-keyring"]

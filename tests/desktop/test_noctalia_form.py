@@ -109,11 +109,11 @@ class TestNoctaliaForm(unittest.TestCase):
         with TempEnv() as ctx, redirect_stdout(StringIO()):
             self.assertTrue(all(step.ok for step in plugin_on("noctalia", config_only=True)))
             dest = ctx.env.config_dir / "noctalia"
-            dropin = dest / "zz-laxpud-mpv.toml"
+            dropin = dest / "zz-laxland-mpv.toml"
             tmpl = dest / "templates" / "mpv-uosc-theme.conf"
             self.assertTrue(tmpl.is_file())
             rendered = dropin.read_text(encoding="utf-8")
             self.assertNotIn("/home/user", rendered)
-            parsed = tomllib.loads(rendered)["theme"]["templates"]["user"]["laxpud_mpv_uosc"]
+            parsed = tomllib.loads(rendered)["theme"]["templates"]["user"]["laxland_mpv_uosc"]
             self.assertEqual(parsed["input_path"], str(tmpl))
             self.assertEqual(parsed["output_path"], str(ctx.home / ".config/mpv/noctalia-theme.conf"))

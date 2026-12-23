@@ -548,8 +548,9 @@ class TestRealRepoManifests(unittest.TestCase):
 
     def test_fedora_portal_routes_have_native_backends(self):
         portal = manifest.load_manifest_for("xdg-desktop-portal")
-        self.assertTrue({"gnome-keyring", "nautilus", "xdg-desktop-portal-wlr"}.issubset(
+        self.assertTrue({"gnome-keyring", "xdg-desktop-portal-wlr"}.issubset(
             portal.platforms["fedora"]["packages"]))
+        self.assertNotIn("nautilus", portal.platforms["fedora"]["packages"])
 
     def test_icon_overlay_has_no_native_package_on_any_supported_platform(self):
         from laxland.system.platform import resolve_requirements

@@ -1,0 +1,19 @@
+# Nautilus file manager plugin: Open-in-Terminal extension + directory MIME default.
+schemaVersion = 1
+id = "nautilus"
+kinds = ["config"]
+target = "~/.local/share/nautilus-python/extensions"
+morphology = "merge"
+optional = true
+label = "Nautilus"
+category = "system"
+description = { zh = "Nautilus 文件管理器右键打开终端扩展与目录默认关联", en = "Nautilus Open-in-Terminal extension & directory MIME default" }
+packages = ["nautilus", "python-nautilus", "ffmpegthumbnailer"]
+post_install = "activate"
+post_remove = "deactivate"
+
+[platforms.ubuntu]
+packages = ["nautilus", "python3-nautilus", "ffmpegthumbnailer"]
+
+[platforms.fedora]
+packages = ["nautilus", "nautilus-python", "ffmpegthumbnailer"]
