@@ -109,14 +109,16 @@
 
 - **个人仓底座**：不新建空仓，**直接复用现有 `~/.local/share/chezmoi`（`https://github.com/Laxpud/dotfiles.git`）做增量补齐**——该仓已具备跨平台模板、Nyxuri `__custom__` 覆盖层、`fontconfig` 以及 `manage-dsh` / `manage-nvidia-guard` / `setup-linux-starccm` 三个个人脚本。
 - **个人 `dotfiles` 仓可见性**：公开仓 + `age` 加密敏感项。
-- **Rime 动态词库同步后端**：确定先选 **坚果云 WebDAV**（零 Tailscale 依赖）。
+- **Rime 动态词库同步后端**：确定先选 **坚果云 WebDAV**（零 Tailscale 依赖），同步目录固定为 `~/Nutstore Files/RimeSync`（已实测完成首次同步）；`default.custom.yaml` 首选方案为 **`double_pinyin_flypy`（小鹤双拼）** + `rime_ice` 备选。
 - **Windows 端范围**：暂不考虑 Windows 特有软件清单。
 - **GUI 选源策略**：采用第 4 节定稿的 **4 档选源决策规则**（CLI 走 `mise`/`uv tool`、宿主/服务依赖走原生官方源、自更新/仅 tar 走用户级 `tar`、其余独立 GUI/国产闭源走 Flatpak + 中科大镜像），替代 Snap 与仅限 Debian/Ubuntu 的 `spark-store`。
+- **`wps-office`**：本机为高校教育版（`AK.preload.sw` 机构登录），不切 Flatpak，归原生 `external_manual`。
 - **`obsidian`**：不走 Flatpak；按发行版走 Arch 官方 `extra` / Ubuntu 官方 `.deb` / Fedora 官方 `.tar.gz`。注：`.tar.gz` 与本地 `.deb` 一样，**日常 App 更新（功能/UI/核心逻辑）支持应用内自动更新**（每 12 小时检查并提示重启），仅底层 Electron 壳（Installer Version）大版本升级时需每几个月覆盖一次安装包。
 - **`zen`**：保留自更新用户级 `tar`（`~/.local/opt/zen`，内置 Mozilla 增量更新，零沙箱限制）。
 - **`rustdesk`**：需维持被控端能力 → 锁定**原生包**（Arch AUR / Ubuntu `.deb` / Fedora `.rpm`），不切 Flatpak。
 - **`marktext`**：保留，归入 **Flatpak**（`com.github.marktext.marktext`）。
 - **Flatpak 自动更新**：由个人 `chezmoi` 仓内置 `systemd --user` 定时任务统一自动更新。
+- **主题层边界收敛**：Noctalia `mpv` 动态配色模板已迁回 `Nyxuri`（并清理本机冗余 `__custom__` 副本），光标主题（`breeze_cursors` / `24`）已从 `60-common.conf` 移交 `laxpud-icons` 统一托管。
 - **本仓含 Linux 美化的插件**：保留在桌面仓对外分享（如 `fish`、`kitty`、`zed`、`starship`、`fastfetch` 中的美化配置），不强行剥离。
 - **NAS 冷启动种子目录**：确认在 NAS 开专用 `bootstrap/` 目录，除已有 Clash 安装包外，补存 `chezmoi` 与 `age` 静态单文件（覆盖 Linux / Windows / macOS）。
 - **`age` 私钥保管策略（防丢失 + 防单点死锁）**：推荐 **NAS + 坚果云双备份**——NAS 存主备份（与现有 recovery key 同级，内网受控）；坚果云存**口令二次加密副本**（用 `age -p` 加密私钥本身，或放入密码管理器 / KeePassXC 库），既保证外网裸机在未连 Tailscale/NAS 时也能先解密，又避免云端明文裸奔。
@@ -128,7 +130,7 @@
 
 | 脚本 | 类型 / 作用 | 当前状态 | 建议分发范围（`.chezmoiignore` 标签） |
 | --- | --- | --- | --- |
-| `antigravity-update` | 闭源 `.tar.gz` 在线/离线更新与图标刷新 | **待补入 `Laxpud/dotfiles`** | Linux 桌面（`is_desktop`） |
+| `antigravity-update` | 闭源 `.tar.gz` 在线/离线更新与图标刷新 | **已在 `Laxpud/dotfiles` 托管** | Linux 桌面（`is_desktop`） |
 | `manage-dsh` | Python 标库管理 npm 全局 DSH 内核与 profile 重启 | **已在 `Laxpud/dotfiles` 托管** | 跨 POSIX（Linux / macOS） |
 | `manage-nvidia-guard` | Ubuntu `apt` 后检查 NVIDIA 驱动一致性 + GRUB 兜底 | **已在 `Laxpud/dotfiles` 托管** | 仅 Ubuntu + NVIDIA 主机（`has_nvidia_guard`） |
 | `setup-linux-starccm` | 扫描 `/opt/Siemens` 生成多版本包装、Niri Java 兼容与 `.sim` MIME | **已在 `Laxpud/dotfiles` 托管** | 仅 Linux 工程机（`has_starccm`） |
@@ -141,13 +143,12 @@
    - `com.tencent.WeChat`（4.1.13.29，与本机 `.deb` 一致，顺便沙箱隔离）
    - `com.qq.QQ`（3.2.36-55723，比本机 `.deb` 3.2.33 新）
    - `com.qq.QQmusic`（1.1.8，已在 Flatpak）
-   - `com.wps.Office`（12.1.2.29182，或 `cn.wps.wps_365` 12.1.2.29183，均比本机 `.deb` 新）
    - `cn.feishu.Feishu`（8.4.23，比本机 `.deb` 7.72.23 新）
    - `com.github.marktext.marktext`（0.24.0，已确认保留）
    - `org.mozilla.thunderbird`（162.0，替代 Snap 157.0 且更新）
    - `org.freecad.FreeCAD`、`org.zotero.Zotero`（已在 Flatpak）
 2. **不走 Flatpak 的例外（按第 4 节 4 档规则分流）**
-   - **原生官方源 / 发行版包（宿主依赖 / 系统服务）**：`tailscale`（Layer 0 官方源）、`clash-verge`（Layer 1 NAS 种子站）、`rustdesk`（保被控端系统服务：Arch AUR / Ubuntu `.deb` / Fedora `.rpm`）、`code`（VS Code，避开沙箱终端受限）、`steam-launcher`（官方源更省心）、`baidunetdisk`（唯一 Flathub 缺失的国产包：Arch AUR / Ubuntu `.deb` / Fedora `.rpm`）、`obsidian`（Arch 官方 `extra` / Ubuntu 官方 `.deb` / Fedora 官方 `.tar.gz`，自带应用内自动更新）、`codex`。
+   - **原生官方源 / 发行版包（宿主依赖 / 系统服务 / 定制授权版）**：`tailscale`（Layer 0 官方源）、`clash-verge`（Layer 1 NAS 种子站）、`rustdesk`（保被控端系统服务：Arch AUR / Ubuntu `.deb` / Fedora `.rpm`）、`code`（VS Code，避开沙箱终端受限）、`steam-launcher`（官方源更省心）、`baidunetdisk`（唯一 Flathub 缺失的国产包：Arch AUR / Ubuntu `.deb` / Fedora `.rpm`）、`wps-office`（高校教育版 `AK.preload.sw` 机构登录，不切 Flathub 国际版 / WPS 365）、`obsidian`（Arch 官方 `extra` / Ubuntu 官方 `.deb` / Fedora 官方 `.tar.gz`，自带应用内自动更新）、`codex`。
    - **用户级自更新 `tar` / 官方脚本**：`zen`（`~/.local/opt/zen`，内置 Mozilla 增量自更新）、`zed`（官方一键脚本/原生包）、`antigravity`（闭源 `tar` + `antigravity-update`）、`Blender Launcher`（GitHub 便携包）、`Nutstore` 坚果云（非 GNOME 官方 `tar` + `install_core.sh` + `nutstore-compat`）。
 3. **CLI 与开发工具链（收归 `mise.toml` + `uv tool` 跨三端）**
    - `gh`、`lazygit`、`starship`、`eza`、`btop`、`yazi`（省掉 Ubuntu `yazi.list`）、`neovim`、`pandoc`、`resvg`、`uv`（+ `mcp-for-blender`、`rich-cli`）。
@@ -162,10 +163,6 @@
 ## 7. 分阶段落地计划
 
 - **Phase 0 盘点与拍板**：已完成（2026-12-22 定稿）。
-- **Phase 1 增量补齐现有 `Laxpud/dotfiles`（`~/.local/share/chezmoi`）**：现有仓库已具备跨平台模板、`__custom__` 覆盖层、`fontconfig` 与 3 个个人脚本，只需补齐 4 块缺口：
-  1. 补收 `antigravity-update`（及按需 `nutstore-compat`）；
-  2. 接入 `age` 加密（配合 NAS + 坚果云口令加密副本双备份）；
-  3. 落地 4 档软件供给层（`mise.toml` + `packages.toml` + Flatpak 中科大源 + `flatpak override` + `flatpak-update.timer` + `run_onchange_`）；
-  4. 落地 Rime 雾凇拼音三层同步（`.chezmoiexternal` 拉 `rime-ice` + 静态定制 + 坚果云 WebDAV `sync_dir` 定时同步）。
+- **Phase 1 增量补齐现有 `Laxpud/dotfiles`（`~/.local/share/chezmoi`）**：已完成（2026-12-23，已推送 `origin/main`，NAS `bootstrap/` 种子站、`age` 私钥双备份、`mise` 10 个 CLI 工具与 Rime 首次云同步均已在本机验收完成）。
 - **Phase 2 桌面仓正式断奶**：已完成（2026-12-22，已更新 [fork-rules.md](../llms-wiki/fork-rules.md) 与 [llms.txt](../llms-wiki/llms.txt)，`upstream` 降级为只读参考源）。
-- **Phase 3 交界配置移交与瘦身**：把跨平台配置逐步移交给 `chezmoi`，个人微调迁入 `__custom__`，清理本仓不再需要的交界包袱。
+- **Phase 3 桌面仓改名、通用调优升格与跨机验收**：桌面仓改名独立，将通用桌面体验调优（如 `kitty` 字体 / `Ctrl+滚轮`、`niri` 通用规则）升格进主配置并把空 `__custom__` 留给他人，刷新对外分享 README；随后在 Fedora 实机按 NAS `bootstrap/README.txt` 做冷启动与双机 Rime 词库合并演练。
