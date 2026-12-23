@@ -1,0 +1,16 @@
+# libalpm hooks for laxland-git — install-time hints only; touches no files.
+# T1 contract: pacman swaps the blueprint tree under /usr/share/laxland, the
+# engine owns ~/.config — upgrade never silently redeploys.
+
+post_install() {
+    echo "laxland-git: engine runs in system package mode (pacman manages updates)."
+    echo "  Panel:          laxland                (bare = TUI; deploy, update, doctor inside)"
+    echo "  Quick deploy:   laxland install full   (or per plugin: laxland on <plugin>)"
+}
+
+post_upgrade() {
+    echo "laxland-git: blueprints under /usr/share/laxland were updated."
+    echo "  Deployed configs in ~/.config are NOT touched automatically —"
+    echo "  reconcile with 'laxland list' (Synced/Drifted/Ghost), then apply"
+    echo "  via 'laxland install full' when YOU decide to."
+}

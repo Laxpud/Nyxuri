@@ -1,7 +1,7 @@
 """Bootstrap + launcher security tests for install.sh (KM5).
 
 install.sh is a one-time bootstrap: fetch/verify the tree, then hand off to
-nyxuri/launcher.sh with NO argument passthrough. The launcher is the permanent
+laxland/launcher.sh with NO argument passthrough. The launcher is the permanent
 CLI entry and must replicate the pre-KM5 hardening: python3 -I -S -c with the
 repo root injected, so PYTHON*/sitecustomize injection from the launch
 directory can never reach the engine.
@@ -29,7 +29,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 def _launcher_python_snippet() -> str:
     """The exact -c snippet the launcher execs (single source: the file itself)."""
-    src = (REPO_ROOT / "nyxuri" / "launcher.sh").read_text(encoding="utf-8")
+    src = (REPO_ROOT / "laxland" / "launcher.sh").read_text(encoding="utf-8")
     match = re.search(r"exec python3 -I -S -c '(.*?)' \"\$repo_dir\" \"\$@\"", src, re.DOTALL)
     assert match, "launcher.sh must exec python3 -I -S -c '<snippet>' \"$repo_dir\" \"$@\""
     return match.group(1)
@@ -76,7 +76,7 @@ class TestInstallBootstrap(unittest.TestCase):
         return bindir
 
     def _fake_package(self, root: Path, marker: Path) -> None:
-        package = root / "nyxuri"
+        package = root / "laxland"
         package.mkdir()
         (package / "__init__.py").write_text(
             f"from pathlib import Path; Path({str(marker)!r}).write_text('loaded')\n",
@@ -148,10 +148,10 @@ class TestInstallBootstrap(unittest.TestCase):
             self._assert_secure_launch(result, log, marker, REPO_ROOT, [])
 
     def test_split_xdg_roots_fail_before_bootstrap_or_launcher_writes(self):
-        from nyxuri.system.env import XDGLayoutError, validate_xdg_layout
+        from laxland.system.env import XDGLayoutError, validate_xdg_layout
 
         with TempEnv() as ctx:
-            scripts = (REPO_ROOT / "install.sh", REPO_ROOT / "nyxuri/launcher.sh")
+            scripts = (REPO_ROOT / "install.sh", REPO_ROOT / "laxland/launcher.sh")
             for key in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"):
                 default = Path(os.environ[key])
                 with patch.dict(os.environ, {key: str(ctx.home / "wrong")}):
@@ -185,7 +185,7 @@ class TestInstallBootstrap(unittest.TestCase):
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertFalse(log.exists(), "the engine must never be exec'd with args")
             self.assertFalse(marker.exists())
-            self.assertTrue("nyxuri" in result.stderr, result.stderr)
+            self.assertTrue("laxland" in result.stderr, result.stderr)
 
     def test_local_repository_launcher_runs_real_python_help(self):
         with TempEnv() as env, tempfile.TemporaryDirectory(dir=env.home) as raw:
@@ -196,7 +196,7 @@ class TestInstallBootstrap(unittest.TestCase):
             self._fake_user_sitecustomize(root, marker)
             bindir = self._fake_tools(root, root / "python-unused.log", exec_real=True)
             result = subprocess.run(
-                [str(REPO_ROOT / "nyxuri" / "launcher.sh"), "help"],
+                [str(REPO_ROOT / "laxland" / "launcher.sh"), "help"],
                 cwd=root,
                 env={
                     **os.environ,
@@ -210,8 +210,8 @@ class TestInstallBootstrap(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("Nyxuri", result.stdout)
-            self.assertIn("(nyxuri)", result.stdout)
+            self.assertIn("Laxland", result.stdout)
+            self.assertIn("(laxland)", result.stdout)
             self.assertFalse(marker.exists(), result.stdout)
 
     def test_launcher_passes_arguments_securely(self):
@@ -225,7 +225,7 @@ class TestInstallBootstrap(unittest.TestCase):
             bindir = self._fake_tools(root, log, exec_real=True)
             user_args = ["definitely-not-a-verb", "arg with spaces", "quote'and\"chars"]
             result = subprocess.run(
-                [str(REPO_ROOT / "nyxuri" / "launcher.sh"), *user_args],
+                [str(REPO_ROOT / "laxland" / "launcher.sh"), *user_args],
                 cwd=root,
                 env=self._launch_env(env, bindir, root, root / "userbase"),
                 capture_output=True,
@@ -236,7 +236,7 @@ class TestInstallBootstrap(unittest.TestCase):
             self._assert_secure_launch(result, log, marker, REPO_ROOT, user_args)
 
     def _prepare_cache(self, env, root: Path) -> Path:
-        cache = env.home / ".cache" / "nyxuri"
+        cache = env.home / ".cache" / "laxland"
         shutil.copytree(
             REPO_ROOT,
             cache,

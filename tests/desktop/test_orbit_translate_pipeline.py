@@ -3,7 +3,7 @@
 Exercises the full pipeline:
 1. `sources.add(repo)` with bare id ("orbit-translate")
 2. `engine.plugin_on("orbit-translate")`
-3. `shell-action.sh translate` dynamically discovers and executes the tool from Nyxuri plugins
+3. `shell-action.sh translate` dynamically discovers and executes the tool from Laxland plugins
 4. `niri-scratch-toggle.sh translate` dynamically passes the tool to scratchpad kitty
 5. `sysdoctor` inspects scripts and orbit runtime
 6. `sources.remove("orbit-translate")` withdraws cleanly
@@ -15,11 +15,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from nyxuri.system.env import get_env
-from nyxuri.state import store
-from nyxuri.deploy import catalog, engine
-from nyxuri.deploy import sources
-from nyxuri.system import doctor as sysdoctor
+from laxland.system.env import get_env
+from laxland.state import store
+from laxland.deploy import catalog, engine
+from laxland.deploy import sources
+from laxland.system import doctor as sysdoctor
 from tests.utils import TempEnv
 
 
@@ -81,7 +81,7 @@ class TestOrbitTranslatePipeline(unittest.TestCase):
 
             # 3. Enable plugin
             packages = "python-gobject\ngtk3\ngtk-layer-shell\nwl-clipboard\n"
-            with patch("nyxuri.system.platform._query", return_value=subprocess.CompletedProcess([], 0, packages)) as query:
+            with patch("laxland.system.platform._query", return_value=subprocess.CompletedProcess([], 0, packages)) as query:
                 steps = engine.plugin_on("orbit-translate", install_packages=None)
                 self.assertEqual(query.call_args.args[0], ["pacman", "-Qq"])
             self.assertTrue(steps and all(s.ok for s in steps))
@@ -90,7 +90,7 @@ class TestOrbitTranslatePipeline(unittest.TestCase):
             self.assertEqual(rec["state"], "enabled")
 
             # 4. Test shell-action.sh translate dispatch
-            action_script = Path(__file__).resolve().parents[2] / "nyxuri" / "data" / "scripts" / "shell-action.sh"
+            action_script = Path(__file__).resolve().parents[2] / "laxland" / "data" / "scripts" / "shell-action.sh"
             self.assertTrue(action_script.is_file())
 
             env_vars = {

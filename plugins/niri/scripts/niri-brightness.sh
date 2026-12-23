@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Brightness keys: laptop backlight via Noctalia, external DDC via ddcutil.
 #
-# Nyxuri keeps Noctalia [brightness] enable_ddcutil = false so the shell
+# Laxland keeps Noctalia [brightness] enable_ddcutil = false so the shell
 # does not scan I2C at startup (NVIDIA hang). Internal panels also do not
 # speak DDC/CI, so the old niri bind (`ddcutil setvcp 10 ± 10`) was a no-op
 # on laptops. This script restores both paths without turning DDC discovery
@@ -30,7 +30,7 @@ if command -v niri >/dev/null 2>&1; then
     connector="$(niri msg focused-output 2>/dev/null | sed -n '1s/.*(\([^)]*\))$/\1/p')"
 fi
 
-backlight_dir="${NYXURI_BACKLIGHT_DIR:-/sys/class/backlight}"
+backlight_dir="${LAXLAND_BACKLIGHT_DIR:-/sys/class/backlight}"
 has_backlight=false
 if [ -d "$backlight_dir" ]; then
     for dev in "$backlight_dir"/*; do

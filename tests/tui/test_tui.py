@@ -10,11 +10,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from nyxuri.tui import runtime_problem
+from laxland.tui import runtime_problem
 from tests.utils import TempEnv
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-ENGINE = REPO_ROOT / "nyxuri"
+ENGINE = REPO_ROOT / "laxland"
 TUI = ENGINE / "tui"
 
 
@@ -28,9 +28,9 @@ def _imports(path: Path):
 
 
 class TestTextualIsolation(unittest.TestCase):
-    def test_textual_only_under_nyxuri_tui(self):
-        """textual/rich imports live only under nyxuri/tui/; the one sanctioned
-        cross-surface seam is cli.py importing the nyxuri.tui package (the M3
+    def test_textual_only_under_laxland_tui(self):
+        """textual/rich imports live only under laxland/tui/; the one sanctioned
+        cross-surface seam is cli.py importing the laxland.tui package (the M3
         in-process handoff) — never textual itself."""
         leaks = []
         for path in ENGINE.rglob("*.py"):
@@ -40,19 +40,19 @@ class TestTextualIsolation(unittest.TestCase):
             for name in _imports(path):
                 if name.split(".")[0] in ("textual", "rich"):
                     leaks.append(f"{path.relative_to(REPO_ROOT)}: {name}")
-                elif name.startswith("nyxuri.tui") and not handoff_seam:
+                elif name.startswith("laxland.tui") and not handoff_seam:
                     leaks.append(f"{path.relative_to(REPO_ROOT)}: {name}")
         self.assertEqual(leaks, [])
 
     def test_engine_asks_through_the_seam(self):
-        """Engine modules never import a surface; questions go through nyxuri.system.ask."""
+        """Engine modules never import a surface; questions go through laxland.system.ask."""
         leaks = []
         for path in ENGINE.rglob("*.py"):
             rel = path.relative_to(ENGINE)
             if rel.parts[0] in ("ui", "tui", "_vendor") or rel.name in ("cli.py", "ask.py"):
                 continue
             for name in _imports(path):
-                if name.startswith(("nyxuri.ui", "nyxuri.tui")):
+                if name.startswith(("laxland.ui", "laxland.tui")):
                     leaks.append(f"{rel}: {name}")
             source = path.read_text(encoding="utf-8")
             for needle in ("input(", "sys.stdin.readline"):
@@ -63,7 +63,7 @@ class TestTextualIsolation(unittest.TestCase):
     def test_engine_imports_without_site_packages(self):
         code = (
             "import sys; sys.path.insert(0, sys.argv[1]);"
-            "import nyxuri.cli, nyxuri.deploy.engine;"
+            "import laxland.cli, laxland.deploy.engine;"
             "assert 'textual' not in sys.modules"
         )
         result = subprocess.run(
@@ -76,7 +76,7 @@ class TestTextualIsolation(unittest.TestCase):
 class TestRuntimeGuard(unittest.TestCase):
     def test_probes_theme_content_and_compact_without_starting_app(self):
         from types import ModuleType
-        from nyxuri.tui import runtime_problem
+        from laxland.tui import runtime_problem
 
         # Collection may already have loaded textual.content when Textual is installed.
         with TempEnv(), patch.dict(sys.modules, {"textual.content": None}):
@@ -93,11 +93,11 @@ class TestRuntimeGuard(unittest.TestCase):
                 self.assertIn("theme", runtime_problem())
 
     def test_incompatible_runtime_hands_off_before_locking(self):
-        from nyxuri.tui.__main__ import _main
+        from laxland.tui.__main__ import _main
 
         with TempEnv(), patch("sys.stdin.isatty", return_value=True), patch("sys.stdout.isatty", return_value=True), \
-             patch("nyxuri.tui.runtime_problem", return_value="missing compact"), patch("nyxuri.cli.main") as line, \
-             patch("nyxuri.system.env.acquire_lock") as lock, patch("sys.stderr", new_callable=io.StringIO) as err:
+             patch("laxland.tui.runtime_problem", return_value="missing compact"), patch("laxland.cli.main") as line, \
+             patch("laxland.system.env.acquire_lock") as lock, patch("sys.stderr", new_callable=io.StringIO) as err:
             self.assertEqual(_main(), 0)
             self.assertIn("missing compact", err.getvalue())
             line.assert_called_once_with()
@@ -106,14 +106,14 @@ class TestRuntimeGuard(unittest.TestCase):
 
 class TestRecordColumn(unittest.TestCase):
     def test_column_matches_textual_centering(self):
-        from nyxuri.tui.record import column
+        from laxland.tui.record import column
 
         self.assertEqual(column(100), (14, 72))
         self.assertEqual(column(75), (1, 72))
         self.assertEqual(column(50), (1, 48))
 
     def test_record_lines_share_the_left_edge(self):
-        from nyxuri.tui.record import Record
+        from laxland.tui.record import Record
 
         out = io.StringIO()
         with patch("shutil.get_terminal_size", return_value=__import__("os").terminal_size((100, 40))):
@@ -125,7 +125,7 @@ class TestRecordColumn(unittest.TestCase):
         self.assertTrue(lines[1].startswith(" " * 16 + "└ "))
 
     def test_sanitize_line_strips_cli_noise(self):
-        from nyxuri.tui.record import sanitize_line
+        from laxland.tui.record import sanitize_line
 
         self.assertEqual(sanitize_line("\033[H\033[J:: Changes to apply:"), "● Changes to apply:")
         self.assertEqual(sanitize_line("  [✓] Configs: 10 installed"), "  ✓ Configs: 10 installed")
@@ -145,10 +145,10 @@ class TestPilot(unittest.TestCase):
         self.addCleanup(self.env.__exit__, None, None, None)
 
     def _run_screen(self, screen_factory, keys, size=(100, 36)):
-        from nyxuri.tui.app import NyxuriApp
+        from laxland.tui.app import LaxlandApp
 
         async def drive():
-            app = NyxuriApp(initial_screen_factory=screen_factory)
+            app = LaxlandApp(initial_screen_factory=screen_factory)
             async with app.run_test(size=size) as pilot:
                 await pilot.pause()
                 for key in keys:
@@ -159,14 +159,14 @@ class TestPilot(unittest.TestCase):
         return asyncio.run(drive())
 
     def test_screens_are_horizontally_and_vertically_centered(self):
-        from nyxuri.state import store
-        from nyxuri.tui.app import ChooseScreen, NyxuriApp
-        from nyxuri.tui.workshop import WorkshopScreen
+        from laxland.state import store
+        from laxland.tui.app import ChooseScreen, LaxlandApp
+        from laxland.tui.workshop import WorkshopScreen
 
         store.mark_onboarded()
 
         async def measure(factory, selector, size=(100, 40)):
-            app = NyxuriApp(initial_screen_factory=factory)
+            app = LaxlandApp(initial_screen_factory=factory)
             async with app.run_test(size=size) as pilot:
                 await pilot.pause()
                 col = app.screen.query_one(selector).region
@@ -192,8 +192,8 @@ class TestPilot(unittest.TestCase):
             self.assertLessEqual(h.bottom, sz[1], sz)
 
         async def measure_root(size=(100, 40)):
-            with patch("nyxuri.tui.flow.probe_overview_state", return_value={"theme": "dark", "shell": "noctalia", "shell_running": False, "issues": []}):
-                app = NyxuriApp()
+            with patch("laxland.tui.flow.probe_overview_state", return_value={"theme": "dark", "shell": "noctalia", "shell_running": False, "issues": []}):
+                app = LaxlandApp()
                 async with app.run_test(size=size) as pilot:
                     await pilot.pause()
                     return (
@@ -209,12 +209,12 @@ class TestPilot(unittest.TestCase):
         self.assertLessEqual(root_hint.bottom, 40)
 
     def test_wordmark_responsive_breakpoints(self):
-        from nyxuri.tui.app import WORDMARK, NyxuriApp
+        from laxland.tui.app import WORDMARK, LaxlandApp
 
         art_width = len(WORDMARK.splitlines()[0])
 
         async def drive(size):
-            app = NyxuriApp()
+            app = LaxlandApp()
             async with app.run_test(size=size) as pilot:
                 await pilot.pause()
                 art = app.screen.query_one("#wordmark-art")
@@ -228,9 +228,9 @@ class TestPilot(unittest.TestCase):
             self.assertFalse(asyncio.run(drive(size))[0], size)
 
     def test_workshop_switch_keys_and_detail_cache(self):
-        from nyxuri.deploy import catalog
-        from nyxuri.tui.app import NyxuriApp
-        from nyxuri.tui.workshop import WorkshopScreen
+        from laxland.deploy import catalog
+        from laxland.tui.app import LaxlandApp
+        from laxland.tui.workshop import WorkshopScreen
 
         ids = sorted(catalog.plugin_ids())
         cache = {}
@@ -241,10 +241,10 @@ class TestPilot(unittest.TestCase):
         self.assertEqual(self._run_screen(lambda: WorkshopScreen(cache=cache), ["enter"]), ("on", ids[0]))
 
         async def check_refresh():
-            app = NyxuriApp(initial_screen_factory=lambda: WorkshopScreen(cache={"audit": {ids[0]: "Synced"}}))
+            app = LaxlandApp(initial_screen_factory=lambda: WorkshopScreen(cache={"audit": {ids[0]: "Synced"}}))
             async with app.run_test(size=(100, 36)) as pilot:
                 await pilot.pause()
-                with patch("nyxuri.deploy.engine.audit_plugins", return_value={ids[0]: "Drifted"}) as audit:
+                with patch("laxland.deploy.engine.audit_plugins", return_value={ids[0]: "Drifted"}) as audit:
                     await pilot.press("r")
                     await pilot.pause(0.1)
                 audit.assert_called_once()
@@ -252,20 +252,20 @@ class TestPilot(unittest.TestCase):
         asyncio.run(check_refresh())
 
     def test_escape_and_ctrl_c(self):
-        from nyxuri.tui.app import CANCEL
-        from nyxuri.tui.workshop import WorkshopScreen
+        from laxland.tui.app import CANCEL
+        from laxland.tui.workshop import WorkshopScreen
 
         self.assertIsNone(self._run_screen(lambda: WorkshopScreen(), ["escape"]))
         self.assertEqual(self._run_screen(lambda: WorkshopScreen(), ["ctrl+c"]), CANCEL)
 
     def test_destructive_confirm_defaults_to_cancel(self):
-        from nyxuri.tui.app import ConfirmScreen
+        from laxland.tui.app import ConfirmScreen
 
         self.assertEqual(self._run_screen(lambda: ConfirmScreen(["body"], ["取消", "停用"]), ["enter"]), 0)
         self.assertEqual(self._run_screen(lambda: ConfirmScreen(["body"], ["取消", "停用"]), ["2"]), 1)
 
     def test_choose_skips_group_headers(self):
-        from nyxuri.tui.app import ChooseScreen
+        from laxland.tui.app import ChooseScreen
 
         items = [("a", "G1"), ("b", None), ("c", "G2")]
         self.assertEqual(self._run_screen(lambda: ChooseScreen("t", items), ["enter"]), 0)
@@ -274,8 +274,8 @@ class TestPilot(unittest.TestCase):
         self.assertIsNone(self._run_screen(lambda: ChooseScreen("t", items), ["escape"]))
 
     def test_checklist_toggles_radio_and_all(self):
-        from nyxuri.system.ask import CheckboxEntry
-        from nyxuri.tui.app import CANCEL, ChecklistScreen
+        from laxland.system.ask import CheckboxEntry
+        from laxland.tui.app import CANCEL, ChecklistScreen
 
         def entries():
             return [
@@ -293,14 +293,14 @@ class TestPilot(unittest.TestCase):
         self.assertEqual(self._run_screen(lambda: ChecklistScreen("t", entries()), ["ctrl+c"]), CANCEL)
 
     def test_text_prompt(self):
-        from nyxuri.tui.app import TextPromptScreen
+        from laxland.tui.app import TextPromptScreen
 
         self.assertEqual(self._run_screen(lambda: TextPromptScreen("note"), ["h", "i", "enter"]), "hi")
         self.assertIsNone(self._run_screen(lambda: TextPromptScreen("note"), ["q", "escape"]))
 
     def test_password_prompt_masks_retries_and_dismisses(self):
         from textual.widgets import Input
-        from nyxuri.tui.app import CANCEL, NyxuriApp, PasswordPromptScreen
+        from laxland.tui.app import CANCEL, LaxlandApp, PasswordPromptScreen
 
         async def drive_retry_success():
             seen = []
@@ -309,7 +309,7 @@ class TestPilot(unittest.TestCase):
                 seen.append(pw)
                 return pw == "ok"
 
-            app = NyxuriApp(initial_screen_factory=lambda: PasswordPromptScreen(verify))
+            app = LaxlandApp(initial_screen_factory=lambda: PasswordPromptScreen(verify))
             async with app.run_test(size=(100, 36)) as pilot:
                 await pilot.pause()
                 inp = app.screen.query_one("#password-input", Input)
@@ -337,7 +337,7 @@ class TestPilot(unittest.TestCase):
         self.assertEqual(self._run_screen(lambda: PasswordPromptScreen(lambda _: False), ["ctrl+c"]), CANCEL)
 
     def test_task_screen_captures_and_holds_output(self):
-        from nyxuri.tui.app import NyxuriApp, TaskScreen
+        from laxland.tui.app import LaxlandApp, TaskScreen
 
         def work(task: TaskScreen):
             task.post_line(":: Changes to apply:")
@@ -346,7 +346,7 @@ class TestPilot(unittest.TestCase):
             return 42
 
         async def drive():
-            app = NyxuriApp(initial_screen_factory=lambda: TaskScreen("Install", work, hold_on_output=True))
+            app = LaxlandApp(initial_screen_factory=lambda: TaskScreen("Install", work, hold_on_output=True))
             async with app.run_test(size=(100, 36)) as pilot:
                 for _ in range(40):
                     await pilot.pause(0.02)
@@ -363,7 +363,7 @@ class TestPilot(unittest.TestCase):
         """Regression guard: bare log lines land in RichLog chunks (O(n)).
         Per-line Static mounts were quadratic and stalled big installs
         (~30 lines/s at 3k lines; the RichLog path holds ~1k+ lines/s)."""
-        from nyxuri.tui.app import NyxuriApp, TaskScreen
+        from laxland.tui.app import LaxlandApp, TaskScreen
 
         timings: dict = {}
 
@@ -375,7 +375,7 @@ class TestPilot(unittest.TestCase):
             return True
 
         async def drive():
-            app = NyxuriApp(initial_screen_factory=lambda: TaskScreen("Throughput", work, hold_on_output=False))
+            app = LaxlandApp(initial_screen_factory=lambda: TaskScreen("Throughput", work, hold_on_output=False))
             async with app.run_test(size=(100, 36)) as pilot:
                 t0 = time.perf_counter()
                 while app.test_result is None and time.perf_counter() - t0 < 60:
@@ -387,10 +387,10 @@ class TestPilot(unittest.TestCase):
         self.assertLess(elapsed, 8.0, f"1500 log lines took {elapsed:.1f}s — per-line mount regression")
 
     def test_loading_screen_returns_worker_result(self):
-        from nyxuri.tui.app import LoadingScreen, NyxuriApp
+        from laxland.tui.app import LoadingScreen, LaxlandApp
 
         async def drive():
-            app = NyxuriApp(initial_screen_factory=lambda: LoadingScreen("Loading", lambda: ["a", "b"]))
+            app = LaxlandApp(initial_screen_factory=lambda: LoadingScreen("Loading", lambda: ["a", "b"]))
             async with app.run_test(size=(100, 36)) as pilot:
                 for _ in range(40):
                     await pilot.pause(0.02)
@@ -401,10 +401,10 @@ class TestPilot(unittest.TestCase):
         self.assertEqual(asyncio.run(drive()), ("ok", ["a", "b"]))
 
     def test_main_menu_opens_full_install(self):
-        from nyxuri.state import store
-        from nyxuri.system.ask import CheckboxEntry
-        from nyxuri.tui.app import ChecklistScreen, ChooseScreen, ConfirmScreen, NyxuriApp, TaskScreen
-        from nyxuri.tui.widgets import SpineList
+        from laxland.state import store
+        from laxland.system.ask import CheckboxEntry
+        from laxland.tui.app import ChecklistScreen, ChooseScreen, ConfirmScreen, LaxlandApp, TaskScreen
+        from laxland.tui.widgets import SpineList
 
         store.mark_onboarded()
         entries = [
@@ -414,10 +414,10 @@ class TestPilot(unittest.TestCase):
         ]
 
         async def drive():
-            app = NyxuriApp()
-            with patch("nyxuri.tui.flow.probe_overview_state", return_value={"theme": "dark", "shell": "noctalia", "shell_running": False, "issues": []}), \
-                    patch("nyxuri.deploy.workflows.build_master_component_entries", return_value=entries), \
-                    patch("nyxuri.deploy.workflows.install_configs_workflow", return_value=True) as wf:
+            app = LaxlandApp()
+            with patch("laxland.tui.flow.probe_overview_state", return_value={"theme": "dark", "shell": "noctalia", "shell_running": False, "issues": []}), \
+                    patch("laxland.deploy.workflows.build_master_component_entries", return_value=entries), \
+                    patch("laxland.deploy.workflows.install_configs_workflow", return_value=True) as wf:
                 async with app.run_test(size=(100, 36)) as pilot:
                     await pilot.pause(0.1)
                     opts = app.screen.query_one("#overview-list", SpineList)
@@ -462,19 +462,19 @@ class TestPilot(unittest.TestCase):
         asyncio.run(drive())
 
     def test_install_cancel_in_checklist_never_opens_task_screen(self):
-        from nyxuri.state import store
-        from nyxuri.system.ask import CheckboxEntry
-        from nyxuri.tui.app import ChecklistScreen, ChooseScreen, NyxuriApp, TaskScreen
-        from nyxuri.tui.widgets import SpineList
+        from laxland.state import store
+        from laxland.system.ask import CheckboxEntry
+        from laxland.tui.app import ChecklistScreen, ChooseScreen, LaxlandApp, TaskScreen
+        from laxland.tui.widgets import SpineList
 
         store.mark_onboarded()
         entries = [CheckboxEntry("config_kitty", "Config: kitty", checked=True)]
 
         async def drive():
-            app = NyxuriApp()
-            with patch("nyxuri.tui.flow.probe_overview_state", return_value={"theme": "dark", "shell": "noctalia", "shell_running": False, "issues": []}), \
-                    patch("nyxuri.deploy.workflows.build_master_component_entries", return_value=entries), \
-                    patch("nyxuri.deploy.workflows.install_configs_workflow") as wf:
+            app = LaxlandApp()
+            with patch("laxland.tui.flow.probe_overview_state", return_value={"theme": "dark", "shell": "noctalia", "shell_running": False, "issues": []}), \
+                    patch("laxland.deploy.workflows.build_master_component_entries", return_value=entries), \
+                    patch("laxland.deploy.workflows.install_configs_workflow") as wf:
                 async with app.run_test(size=(100, 36)) as pilot:
                     await pilot.pause(0.1)
                     opts = app.screen.query_one("#overview-list", SpineList)
@@ -504,8 +504,8 @@ class TestPilot(unittest.TestCase):
 
     def test_task_screen_step_tree_no_horizontal_overflow(self):
         from textual.containers import VerticalScroll
-        from nyxuri.tui.app import NyxuriApp, TaskScreen
-        from nyxuri.tui.widgets import StepBlock, SummaryBlock
+        from laxland.tui.app import LaxlandApp, TaskScreen
+        from laxland.tui.widgets import StepBlock, SummaryBlock
 
         long_url = "Fetching https://api.github.com/repos/patrickf/fzf.fish/tarball/" + "a" * 60
 
@@ -521,7 +521,7 @@ class TestPilot(unittest.TestCase):
             return True
 
         async def drive():
-            app = NyxuriApp(initial_screen_factory=lambda: TaskScreen("Full install", work, hold_on_output=True))
+            app = LaxlandApp(initial_screen_factory=lambda: TaskScreen("Full install", work, hold_on_output=True))
             async with app.run_test(size=(90, 32)) as pilot:
                 for _ in range(50):
                     await pilot.pause(0.02)
@@ -543,10 +543,10 @@ class TestPilot(unittest.TestCase):
         self.assertTrue(asyncio.run(drive()))
 
     def test_runtime_off_confirm_uses_runtime_copy_and_command_title_formatting(self):
-        from nyxuri.system import i18n
-        from nyxuri.tui import flow
-        from nyxuri.tui.backend import _format_cmd_title, _is_noisy_progress
-        from nyxuri.tui.record import Record
+        from laxland.system import i18n
+        from laxland.tui import flow
+        from laxland.tui.backend import _format_cmd_title, _is_noisy_progress
+        from laxland.tui.record import Record
 
         self.addCleanup(i18n.set_lang, i18n.get_lang())
         i18n.set_lang("en")
@@ -561,8 +561,8 @@ class TestPilot(unittest.TestCase):
             seen["body"] = body
             return 0
 
-        with patch("nyxuri.state.store.get_plugin", return_value={"state": "enabled"}), \
-                patch("nyxuri.deploy.engine.plan_off", return_value=["shell.sidebars"]), \
+        with patch("laxland.state.store.get_plugin", return_value={"state": "enabled"}), \
+                patch("laxland.deploy.engine.plan_off", return_value=["shell.sidebars"]), \
                 patch.object(s, "confirm", side_effect=fake_confirm):
             flow._switch_off(s, "shell.sidebars")
         self.assertIn("Disable shell.sidebars?", seen["body"][0])
@@ -576,17 +576,17 @@ class TestBackend(unittest.TestCase):
         self.env = TempEnv()
         self.env.__enter__()
         self.addCleanup(self.env.__exit__, None, None, None)
-        from nyxuri.tui.backend import TuiBackend
-        from nyxuri.tui.record import Record
+        from laxland.tui.backend import TuiBackend
+        from laxland.tui.record import Record
 
         self.out = io.StringIO()
         self.backend = TuiBackend(Record(self.out))
 
     def _answer(self, answer):
-        return patch("nyxuri.tui.backend.TuiBackend._answer", return_value=answer)
+        return patch("laxland.tui.backend.TuiBackend._answer", return_value=answer)
 
     def test_owns_tty_is_false(self):
-        from nyxuri.system import ask
+        from laxland.system import ask
 
         self.assertTrue(ask.owns_tty())
         ask.set_backend(self.backend)
@@ -597,7 +597,7 @@ class TestBackend(unittest.TestCase):
         captured = {}
 
         def spy(factory):
-            with patch("nyxuri.tui.backend.ConfirmScreen", side_effect=lambda *a: captured.setdefault("args", a)):
+            with patch("laxland.tui.backend.ConfirmScreen", side_effect=lambda *a: captured.setdefault("args", a)):
                 factory()
             return 1
 
@@ -609,8 +609,8 @@ class TestBackend(unittest.TestCase):
 
     def test_cancelled_answers_are_safe_and_marked(self):
         from unittest.mock import MagicMock
-        from nyxuri.system.ask import CheckboxEntry, CheckboxList, Menu, MenuItem
-        from nyxuri.tui.app import CANCEL
+        from laxland.system.ask import CheckboxEntry, CheckboxList, Menu, MenuItem
+        from laxland.tui.app import CANCEL
 
         self.backend.app = MagicMock()
         self.backend.app.push_and_wait.return_value = CANCEL
@@ -623,7 +623,7 @@ class TestBackend(unittest.TestCase):
         self.assertIsNone(self.backend.text("snapshot_note_prompt"))
 
     def test_seam_routes_to_installed_backend(self):
-        from nyxuri.system import ask
+        from laxland.system import ask
 
         ask.set_backend(self.backend)
         self.addCleanup(ask.set_backend, None)
@@ -649,7 +649,7 @@ class TestBackend(unittest.TestCase):
         self.assertIn("error: target not found", self.out.getvalue())
 
     def test_interactive_commands_suspend_tui(self):
-        with patch("nyxuri.tui.backend.subprocess.run") as run:
+        with patch("laxland.tui.backend.subprocess.run") as run:
             run.return_value = subprocess.CompletedProcess([], 0)
             self.backend.run(["sudo", "pacman", "-Syu"], 60)
         run.assert_called_once_with(["sudo", "pacman", "-Syu"], check=False, text=True, timeout=60)
@@ -669,7 +669,7 @@ class TestBackend(unittest.TestCase):
             self.assertTrue(self.backend.ensure_sudo())
         ask_pw.assert_called_once()
 
-        with patch("nyxuri.tui.backend.subprocess.run") as run:
+        with patch("laxland.tui.backend.subprocess.run") as run:
             run.return_value = subprocess.CompletedProcess([], 0)
             self.assertTrue(self.backend._verify_sudo_password("s3cr3t"))
         args, kwargs = run.call_args
@@ -686,16 +686,16 @@ class TestFlow(unittest.TestCase):
         self.addCleanup(self.env.__exit__, None, None, None)
 
     def test_every_cli_verb_has_a_tui_entry(self):
-        from nyxuri.cli import COMMANDS
-        from nyxuri.tui import flow
+        from laxland.cli import COMMANDS
+        from laxland.tui import flow
 
         entries = {action for _, group in flow.MENU for _, action in group}
         self.assertEqual(set(COMMANDS) - flow.NOT_IN_TUI, set(flow.VERBS))
         self.assertLessEqual(set(flow.VERBS.values()), entries)
 
     def test_menu_labels_resolve_in_both_languages(self):
-        from nyxuri.system import i18n
-        from nyxuri.tui import flow
+        from laxland.system import i18n
+        from laxland.tui import flow
 
         self.addCleanup(i18n.set_lang, i18n.get_lang())
         for lang in ("zh", "en"):
@@ -706,9 +706,9 @@ class TestFlow(unittest.TestCase):
                 self.assertFalse(label.startswith("tui_"), label)
 
     def test_act_answers_engine_questions_in_the_activity_area(self):
-        from nyxuri.system import ask
-        from nyxuri.tui import flow
-        from nyxuri.tui.record import Record
+        from laxland.system import ask
+        from laxland.tui import flow
+        from laxland.tui.record import Record
 
         out = io.StringIO()
         s = flow.Session(Record(out))
@@ -727,8 +727,8 @@ class TestFlow(unittest.TestCase):
         self.assertIn("working", out.getvalue())
 
     def test_ctrl_c_inside_engine_unwinds(self):
-        from nyxuri.tui import flow
-        from nyxuri.tui.record import Record
+        from laxland.tui import flow
+        from laxland.tui.record import Record
 
         s = flow.Session(Record(io.StringIO()))
 
@@ -740,32 +740,32 @@ class TestFlow(unittest.TestCase):
             s.act(engine_step)
 
     def test_switch_off_cancel_never_touches_engine(self):
-        from nyxuri.tui import flow
-        from nyxuri.tui.record import Record
+        from laxland.tui import flow
+        from laxland.tui.record import Record
 
         s = flow.Session(Record(io.StringIO()))
         with patch.object(s, "confirm", return_value=0), \
-                patch("nyxuri.deploy.engine.plugin_off") as off:
+                patch("laxland.deploy.engine.plugin_off") as off:
             flow._switch_off(s, "kitty")
         off.assert_not_called()
 
     def test_switch_on_reports_engine_steps(self):
-        from nyxuri.deploy.engine import Step
-        from nyxuri.tui import flow
-        from nyxuri.tui.record import Record
+        from laxland.deploy.engine import Step
+        from laxland.tui import flow
+        from laxland.tui.record import Record
 
         out = io.StringIO()
         s = flow.Session(Record(out))
-        with patch("nyxuri.deploy.engine.missing_packages", return_value=[]), \
-                patch("nyxuri.deploy.engine.plugin_on", return_value=[Step("kitty", True, "enabled")]) as on:
+        with patch("laxland.deploy.engine.missing_packages", return_value=[]), \
+                patch("laxland.deploy.engine.plugin_on", return_value=[Step("kitty", True, "enabled")]) as on:
             flow._switch_on(s, "kitty")
         self.assertEqual(on.call_args.args, ("kitty",))
         self.assertIn("install_packages", on.call_args.kwargs)
         self.assertIn("✓", out.getvalue())
 
     def test_main_menu_dispatches_and_returns(self):
-        from nyxuri.tui import flow
-        from nyxuri.tui.record import Record
+        from laxland.tui import flow
+        from laxland.tui.record import Record
 
         s = flow.Session(Record(io.StringIO()))
         _, actions = flow.menu_items()
@@ -778,28 +778,28 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(seen, [flow.checks])
 
     def test_snapshot_create_passes_the_note(self):
-        from nyxuri.tui import flow
-        from nyxuri.tui.record import Record
+        from laxland.tui import flow
+        from laxland.tui.record import Record
 
         s = flow.Session(Record(io.StringIO()))
         with patch.object(s, "choose", side_effect=[0, None]), \
                 patch.object(s, "text", return_value="before tweak"), \
-                patch("nyxuri.state.backup_configs", return_value=Path("/x")) as make:
+                patch("laxland.state.backup_configs", return_value=Path("/x")) as make:
             flow.snapshots(s)
         make.assert_called_once_with(note="before tweak", interactive=True)
 
     def test_uninstall_purge_routes_to_all(self):
-        from nyxuri.tui import flow
-        from nyxuri.tui.record import Record
+        from laxland.tui import flow
+        from laxland.tui.record import Record
 
         s = flow.Session(Record(io.StringIO()))
         with patch.object(s, "choose", return_value=1), \
-                patch("nyxuri.state.uninstall_nyxuri", return_value=True) as go:
+                patch("laxland.state.uninstall_laxland", return_value=True) as go:
             flow.uninstall(s)
         go.assert_called_once_with("all")
 
     def test_is_ok_distinguishes_false_from_zero(self):
-        from nyxuri.tui.record import is_ok
+        from laxland.tui.record import is_ok
 
         self.assertFalse(is_ok(False))
         self.assertTrue(is_ok(True))
@@ -808,31 +808,31 @@ class TestFlow(unittest.TestCase):
         self.assertTrue(is_ok(None))
 
     def test_theme_status_calls_status_without_args(self):
-        from nyxuri.tui import flow
-        from nyxuri.tui.record import Record
+        from laxland.tui import flow
+        from laxland.tui.record import Record
 
         s = flow.Session(Record(io.StringIO()))
         with patch.object(s, "choose", side_effect=[4, None]), \
-                patch("nyxuri.system.theme.status", return_value=0) as status_fn:
+                patch("laxland.system.theme.status", return_value=0) as status_fn:
             flow.theme(s)
         status_fn.assert_called_once_with()
 
     def test_cli_confirm_remove_formats_plugin_name(self):
-        from nyxuri import cli
+        from laxland import cli
 
-        with patch("nyxuri.deploy.sources.require_third_party", return_value=Path("/x")), \
+        with patch("laxland.deploy.sources.require_third_party", return_value=Path("/x")), \
                 patch("sys.stdin.isatty", return_value=True), \
-                patch("nyxuri.cli.prompt_confirm", return_value=False) as confirm:
+                patch("laxland.cli.prompt_confirm", return_value=False) as confirm:
             self.assertEqual(cli._cmd_remove(["org.demo.plugin"]), 1)
         self.assertEqual(confirm.call_args.kwargs.get("args"), ("org.demo.plugin",))
 
     def test_choose_inline_filter_and_escape_reset(self):
-        from nyxuri.tui.app import ChooseScreen, NyxuriApp
+        from laxland.tui.app import ChooseScreen, LaxlandApp
 
         items = [("alpha", "G1"), ("beta", None), ("gamma", "G2")]
 
         async def drive():
-            app = NyxuriApp(initial_screen_factory=lambda: ChooseScreen("Pick", items))
+            app = LaxlandApp(initial_screen_factory=lambda: ChooseScreen("Pick", items))
             async with app.run_test(size=(100, 36)) as pilot:
                 await pilot.pause()
                 await pilot.press("slash", "g", "a", "m")
@@ -847,10 +847,10 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(asyncio.run(drive()), 2)
 
     def test_text_prompt_rejects_empty_when_required(self):
-        from nyxuri.tui.app import NyxuriApp, TextPromptScreen
+        from laxland.tui.app import LaxlandApp, TextPromptScreen
 
         async def drive():
-            app = NyxuriApp(initial_screen_factory=lambda: TextPromptScreen("Prompt", allow_empty=False))
+            app = LaxlandApp(initial_screen_factory=lambda: TextPromptScreen("Prompt", allow_empty=False))
             async with app.run_test(size=(80, 24)) as pilot:
                 await pilot.pause()
                 await pilot.press("enter")
@@ -863,10 +863,10 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(asyncio.run(drive()), "ok")
 
     def test_confirm_screen_renders_scrollable_context(self):
-        from nyxuri.tui.app import ConfirmScreen, NyxuriApp
+        from laxland.tui.app import ConfirmScreen, LaxlandApp
 
         async def drive():
-            app = NyxuriApp(
+            app = LaxlandApp(
                 initial_screen_factory=lambda: ConfirmScreen(
                     ["Apply?"], ["Yes", "No"], 0, context=["L1", "L2", "L3", "L4"]
                 )
@@ -881,9 +881,9 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(asyncio.run(drive()), 0)
 
     def test_workshop_use_key_and_long_form_truncation(self):
-        from nyxuri.deploy import catalog
-        from nyxuri.system import i18n
-        from nyxuri.tui.workshop import WorkshopScreen, row
+        from laxland.deploy import catalog
+        from laxland.system import i18n
+        from laxland.tui.workshop import WorkshopScreen, row
 
         self.addCleanup(i18n.set_lang, i18n.get_lang())
         i18n.set_lang("en")
@@ -895,23 +895,23 @@ class TestFlow(unittest.TestCase):
         self.assertNotIn("namedrifted", rendered)
 
     def test_run_persistent_enables_mouse_tracking(self):
-        from nyxuri.tui.app import NyxuriApp
+        from laxland.tui.app import LaxlandApp
 
-        app = NyxuriApp()
+        app = LaxlandApp()
         with patch.object(app, "run", return_value=0) as run_mock:
             self.assertEqual(app.run_persistent(), 0)
         run_mock.assert_called_once_with(inline=False, mouse=True)
 
     def test_workshop_tabs_filter_and_in_place_action(self):
-        from nyxuri.deploy import catalog
-        from nyxuri.tui.app import NyxuriApp
-        from nyxuri.tui.workshop import PluginsPane, WorkshopScreen
+        from laxland.deploy import catalog
+        from laxland.tui.app import LaxlandApp
+        from laxland.tui.workshop import PluginsPane, WorkshopScreen
 
         ids = sorted(catalog.plugin_ids())
         actions = []
 
         async def drive():
-            app = NyxuriApp(
+            app = LaxlandApp(
                 initial_screen_factory=lambda: WorkshopScreen(
                     cache={"audit": {ids[0]: "Drifted"}},
                     on_action=lambda v, u: actions.append((v, u)),
@@ -946,15 +946,15 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(actions, [("on", ids[0])])
 
     def test_main_menu_clean_no_scrollbar(self):
-        from nyxuri.state import store
-        from nyxuri.tui.app import NyxuriApp
-        from nyxuri.tui.widgets import SpineList
+        from laxland.state import store
+        from laxland.tui.app import LaxlandApp
+        from laxland.tui.widgets import SpineList
 
         store.mark_onboarded()
 
         async def drive(size):
-            with patch("nyxuri.tui.flow.probe_overview_state", return_value={"theme": "dark", "shell": "noctalia", "shell_running": False, "issues": []}):
-                app = NyxuriApp()
+            with patch("laxland.tui.flow.probe_overview_state", return_value={"theme": "dark", "shell": "noctalia", "shell_running": False, "issues": []}):
+                app = LaxlandApp()
                 async with app.run_test(size=size) as pilot:
                     await pilot.pause(0.1)
                     self.assertEqual(len(app.screen.query("Tabs")), 0)
@@ -967,14 +967,14 @@ class TestFlow(unittest.TestCase):
         asyncio.run(drive((80, 24)))
 
     def test_forms_screen_dual_pane_and_slots(self):
-        from nyxuri.tui.app import NyxuriApp
-        from nyxuri.tui.forms import FormsPane, FormsScreen
-        from nyxuri.tui.widgets import SpineList
+        from laxland.tui.app import LaxlandApp
+        from laxland.tui.forms import FormsPane, FormsScreen
+        from laxland.tui.widgets import SpineList
 
         actions = []
 
         async def drive():
-            app = NyxuriApp(
+            app = LaxlandApp(
                 initial_screen_factory=lambda: FormsScreen(
                     initial_app="niri",
                     on_action=lambda v, a, t, val: actions.append((v, a, t, val)),
@@ -1013,10 +1013,10 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(actions, [("save", "niri", None, None)])
 
     def test_confirm_destructive_and_checklist_click_toggle(self):
-        from nyxuri.system import i18n
-        from nyxuri.system.ask import CheckboxEntry
-        from nyxuri.tui.app import ChecklistScreen, ConfirmScreen, NyxuriApp
-        from nyxuri.tui.widgets import SpineList
+        from laxland.system import i18n
+        from laxland.system.ask import CheckboxEntry
+        from laxland.tui.app import ChecklistScreen, ConfirmScreen, LaxlandApp
+        from laxland.tui.widgets import SpineList
 
         self.addCleanup(i18n.set_lang, i18n.get_lang())
         i18n.set_lang("en")
@@ -1024,7 +1024,7 @@ class TestFlow(unittest.TestCase):
         async def drive_confirm():
             cancel = i18n.msg("tui_choice_cancel")
             off = i18n.msg("tui_choice_off")
-            app = NyxuriApp(initial_screen_factory=lambda: ConfirmScreen(["Disable?"], [cancel, off], default=0))
+            app = LaxlandApp(initial_screen_factory=lambda: ConfirmScreen(["Disable?"], [cancel, off], default=0))
             async with app.run_test(size=(80, 24)) as pilot:
                 await pilot.pause()
                 self.assertTrue(app.screen.query_one("#box").has_class("is-destructive"))
@@ -1038,7 +1038,7 @@ class TestFlow(unittest.TestCase):
         async def drive_confirm_shortcuts():
             cancel = i18n.msg("tui_choice_cancel")
             off = i18n.msg("tui_choice_off")
-            app = NyxuriApp(initial_screen_factory=lambda: ConfirmScreen(["Disable?"], [cancel, off], default=0))
+            app = LaxlandApp(initial_screen_factory=lambda: ConfirmScreen(["Disable?"], [cancel, off], default=0))
             async with app.run_test(size=(80, 24)) as pilot:
                 await pilot.pause()
                 await pilot.press("n")
@@ -1049,7 +1049,7 @@ class TestFlow(unittest.TestCase):
 
         async def drive_checklist_click():
             entries = [CheckboxEntry("a", "Alpha"), CheckboxEntry("b", "Beta")]
-            app = NyxuriApp(initial_screen_factory=lambda: ChecklistScreen("Pick", entries))
+            app = LaxlandApp(initial_screen_factory=lambda: ChecklistScreen("Pick", entries))
             async with app.run_test(size=(80, 24)) as pilot:
                 await pilot.pause()
                 pl = app.screen.query_one(SpineList)
@@ -1064,14 +1064,14 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(asyncio.run(drive_checklist_click()), ["a"])
 
     def test_main_menu_number_key_syncs_highlight(self):
-        from nyxuri.state import store
-        from nyxuri.tui.app import NyxuriApp
+        from laxland.state import store
+        from laxland.tui.app import LaxlandApp
 
         store.mark_onboarded()
 
         async def drive():
-            with patch("nyxuri.tui.flow.probe_overview_state", return_value={"theme": "dark", "shell": "noctalia", "shell_running": False, "issues": []}):
-                app = NyxuriApp()
+            with patch("laxland.tui.flow.probe_overview_state", return_value={"theme": "dark", "shell": "noctalia", "shell_running": False, "issues": []}):
+                app = LaxlandApp()
                 async with app.run_test(size=(100, 36)) as pilot:
                     await pilot.pause(0.1)
                     await pilot.press("2")
@@ -1091,17 +1091,17 @@ class TestFlow(unittest.TestCase):
         self.assertEqual(asyncio.run(drive()), ("plugins", "forms", "system", "forms"))
 
     def test_first_run_welcome_language_toggle_and_skip(self):
-        from nyxuri.state import store
-        from nyxuri.system import i18n
-        from nyxuri.tui.app import NyxuriApp, WelcomeScreen
-        from nyxuri.tui.workspace import WorkspaceScreen
+        from laxland.state import store
+        from laxland.system import i18n
+        from laxland.tui.app import LaxlandApp, WelcomeScreen
+        from laxland.tui.workspace import WorkspaceScreen
 
         self.addCleanup(i18n.set_lang, i18n.get_lang())
         i18n.set_lang("en")
 
         async def drive():
-            with patch("nyxuri.tui.flow.probe_overview_state", return_value={"theme": "dark", "shell": "noctalia", "shell_running": False, "issues": []}):
-                app = NyxuriApp()
+            with patch("laxland.tui.flow.probe_overview_state", return_value={"theme": "dark", "shell": "noctalia", "shell_running": False, "issues": []}):
+                app = LaxlandApp()
                 async with app.run_test(size=(100, 36)) as pilot:
                     await pilot.pause(0.05)
                     self.assertIsInstance(app.screen, WelcomeScreen)
@@ -1125,8 +1125,8 @@ class TestFlow(unittest.TestCase):
 
     def test_checklist_notes_and_radio_enter_selects(self):
         from textual.widgets import Static
-        from nyxuri.system.ask import CheckboxEntry
-        from nyxuri.tui.app import ChecklistScreen, NyxuriApp
+        from laxland.system.ask import CheckboxEntry
+        from laxland.tui.app import ChecklistScreen, LaxlandApp
 
         entries = [
             CheckboxEntry("niri", "niri", checked=True, radio_group="wm", note="Official default"),
@@ -1134,7 +1134,7 @@ class TestFlow(unittest.TestCase):
         ]
 
         async def drive():
-            app = NyxuriApp(initial_screen_factory=lambda: ChecklistScreen("Pick WM", entries))
+            app = LaxlandApp(initial_screen_factory=lambda: ChecklistScreen("Pick WM", entries))
             async with app.run_test(size=(100, 36)) as pilot:
                 await pilot.pause()
                 note = app.screen.query_one("#check-note", Static)
@@ -1155,12 +1155,12 @@ class TestFlow(unittest.TestCase):
 
     def test_workshop_u_on_non_form_warns_and_forms_excludes_target(self):
         from textual.widgets import Static
-        from nyxuri.tui.app import NyxuriApp
-        from nyxuri.tui.forms import FormsPane
-        from nyxuri.tui.workshop import WorkshopScreen
+        from laxland.tui.app import LaxlandApp
+        from laxland.tui.forms import FormsPane
+        from laxland.tui.workshop import WorkshopScreen
 
         async def drive_ws():
-            app = NyxuriApp(initial_screen_factory=lambda: WorkshopScreen(focus="starship"))
+            app = LaxlandApp(initial_screen_factory=lambda: WorkshopScreen(focus="starship"))
             async with app.run_test(size=(100, 36)) as pilot:
                 await pilot.pause(0.05)
                 await pilot.press("u")
@@ -1175,8 +1175,8 @@ class TestFlow(unittest.TestCase):
 
     def test_workspace_multi_size_no_clipping_or_raw_keys(self):
         """All 4 workspaces render cleanly at 4 terminal sizes with zero clipping or raw i18n keys."""
-        from nyxuri.state import store
-        from nyxuri.tui.app import NyxuriApp
+        from laxland.state import store
+        from laxland.tui.app import LaxlandApp
 
         store.mark_onboarded()
         store.set_plugin("niri", state="enabled", form="default")
@@ -1184,9 +1184,9 @@ class TestFlow(unittest.TestCase):
         fake_audit = {"niri": "Synced"}
 
         async def check_size(size):
-            with patch("nyxuri.tui.flow.probe_overview_state", return_value=fake_probe), \
-                    patch("nyxuri.deploy.engine.audit_plugins", return_value=fake_audit):
-                app = NyxuriApp()
+            with patch("laxland.tui.flow.probe_overview_state", return_value=fake_probe), \
+                    patch("laxland.deploy.engine.audit_plugins", return_value=fake_audit):
+                app = LaxlandApp()
                 async with app.run_test(size=size) as pilot:
                     for tab in ("overview", "plugins", "forms", "system"):
                         app.screen.switch_to(tab)
@@ -1204,18 +1204,18 @@ class TestFlow(unittest.TestCase):
             asyncio.run(check_size(sz))
 
     def test_clean_cancel_never_opens_task_screen(self):
-        from nyxuri.state import store
-        from nyxuri.tui import flow
-        from nyxuri.tui.app import ChecklistScreen, NyxuriApp, TaskScreen
+        from laxland.state import store
+        from laxland.tui import flow
+        from laxland.tui.app import ChecklistScreen, LaxlandApp, TaskScreen
 
         store.mark_onboarded()
         fake_tasks = [{"key": "k1", "label": "Cache", "size": 1024, "target": "~/.cache", "sudo": False, "run": lambda: None}]
 
         async def drive():
-            app = NyxuriApp()
-            with patch("nyxuri.system.clean.build_tasks", return_value=fake_tasks), \
-                    patch("nyxuri.system.clean.du", return_value=1024), \
-                    patch("nyxuri.system.clean.main") as clean_main:
+            app = LaxlandApp()
+            with patch("laxland.system.clean.build_tasks", return_value=fake_tasks), \
+                    patch("laxland.system.clean.du", return_value=1024), \
+                    patch("laxland.system.clean.main") as clean_main:
                 async with app.run_test(size=(100, 36)) as pilot:
                     await pilot.pause(0.05)
                     app._menu_screen.busy = True
@@ -1242,9 +1242,9 @@ class TestFlow(unittest.TestCase):
         asyncio.run(drive())
 
     def test_self_update_probe_identifies_affected_enabled_plugins(self):
-        from nyxuri.state import store
-        from nyxuri.system.env import get_env
-        from nyxuri.tui import flow
+        from laxland.state import store
+        from laxland.system.env import get_env
+        from laxland.tui import flow
 
         store.set_plugin("niri", state="enabled")
         env = get_env()
@@ -1271,19 +1271,19 @@ class TestFlow(unittest.TestCase):
         with patch.object(env, "run_mode", "repo"), \
                 patch("shutil.which", return_value="/usr/bin/git"), \
                 patch("pathlib.Path.is_dir", return_value=True), \
-                patch("nyxuri.tui.flows.upgrade._git_out", side_effect=fake_git):
+                patch("laxland.tui.flows.upgrade._git_out", side_effect=fake_git):
             info = flow._probe_self_update(env)
         self.assertTrue(info["ok"])
         self.assertEqual(info["total"], 2)
         self.assertEqual(info["affected"], ["niri"])
 
     def test_plugins_grouped_mapping_and_dynamic_footer(self):
-        from nyxuri.tui.app import NyxuriApp
-        from nyxuri.tui.widgets import SpineList
-        from nyxuri.tui.workshop import PluginsPane, WorkshopScreen
+        from laxland.tui.app import LaxlandApp
+        from laxland.tui.widgets import SpineList
+        from laxland.tui.workshop import PluginsPane, WorkshopScreen
 
         async def drive():
-            app = NyxuriApp(initial_screen_factory=lambda: WorkshopScreen(cache={"audit": {}}))
+            app = LaxlandApp(initial_screen_factory=lambda: WorkshopScreen(cache={"audit": {}}))
             async with app.run_test(size=(104, 34)) as pilot:
                 await pilot.pause(0.1)
                 pane = app.screen.query_one("#plugins-pane", PluginsPane)
@@ -1308,22 +1308,22 @@ class TestFlow(unittest.TestCase):
         asyncio.run(drive())
 
     def test_subpanes_borderless_centered_and_optically_aligned(self):
-        from nyxuri.state import store
-        from nyxuri.tui.app import NyxuriApp
-        from nyxuri.tui.widgets import SpineList
-        from nyxuri.tui.workshop import PluginsPane
+        from laxland.state import store
+        from laxland.tui.app import LaxlandApp
+        from laxland.tui.widgets import SpineList
+        from laxland.tui.workshop import PluginsPane
 
         store.mark_onboarded()
         fake_probe = {"theme": "dark", "shell": "noctalia", "shell_running": True, "issues": []}
 
         async def check(size):
-            with patch("nyxuri.tui.flow.probe_overview_state", return_value=fake_probe), \
-                    patch("nyxuri.deploy.engine.audit_plugins", return_value={"niri": "Drifted"}), \
-                    patch("nyxuri.system.pkg.check_all_deps", return_value={"fish": True}), \
-                    patch("nyxuri.system.clean.flatpak_cache_roots", return_value=[]), \
-                    patch("nyxuri.system.clean._measured_roots", return_value=[]), \
-                    patch("nyxuri.system.clean.build_tasks", return_value=[]):
-                app = NyxuriApp()
+            with patch("laxland.tui.flow.probe_overview_state", return_value=fake_probe), \
+                    patch("laxland.deploy.engine.audit_plugins", return_value={"niri": "Drifted"}), \
+                    patch("laxland.system.pkg.check_all_deps", return_value={"fish": True}), \
+                    patch("laxland.system.clean.flatpak_cache_roots", return_value=[]), \
+                    patch("laxland.system.clean._measured_roots", return_value=[]), \
+                    patch("laxland.system.clean.build_tasks", return_value=[]):
+                app = LaxlandApp()
                 async with app.run_test(size=size) as pilot:
                     await pilot.pause(0.1)
                     frames = {}
@@ -1375,15 +1375,15 @@ class TestFlow(unittest.TestCase):
             asyncio.run(check(sz))
 
     def test_forms_single_default_guidance_and_no_truncation(self):
-        from nyxuri.state import store
-        from nyxuri.system.i18n import msg
-        from nyxuri.tui.app import NyxuriApp
-        from nyxuri.tui.forms import FormsPane, FormsScreen
+        from laxland.state import store
+        from laxland.system.i18n import msg
+        from laxland.tui.app import LaxlandApp
+        from laxland.tui.forms import FormsPane, FormsScreen
 
         store.set_plugin("kitty", state="enabled", form="transparent")
 
         async def drive(size):
-            app = NyxuriApp(initial_screen_factory=lambda: FormsScreen(initial_app="fastfetch"))
+            app = LaxlandApp(initial_screen_factory=lambda: FormsScreen(initial_app="fastfetch"))
             async with app.run_test(size=size) as pilot:
                 await pilot.pause(0.1)
                 pane = app.screen.query_one("#forms-pane", FormsPane)
@@ -1398,20 +1398,20 @@ class TestFlow(unittest.TestCase):
 
     def test_system_deps_missing_first_and_installed_locked(self):
         from textual.widgets import Static
-        from nyxuri.state import store
-        from nyxuri.system.i18n import msg
-        from nyxuri.tui.app import NyxuriApp
-        from nyxuri.tui.system_pane import SystemPane
-        from nyxuri.tui.widgets import SpineList
+        from laxland.state import store
+        from laxland.system.i18n import msg
+        from laxland.tui.app import LaxlandApp
+        from laxland.tui.system_pane import SystemPane
+        from laxland.tui.widgets import SpineList
 
         store.mark_onboarded()
         fake_probe = {"theme": "dark", "shell": "noctalia", "shell_running": False, "issues": []}
 
         async def drive(dep_map, expect_all_ok):
-            with patch("nyxuri.tui.flow.probe_overview_state", return_value=fake_probe), \
-                    patch("nyxuri.system.pkg.check_all_deps", return_value=dep_map), \
-                    patch("nyxuri.deploy.engine.audit_plugins", return_value={}):
-                app = NyxuriApp()
+            with patch("laxland.tui.flow.probe_overview_state", return_value=fake_probe), \
+                    patch("laxland.system.pkg.check_all_deps", return_value=dep_map), \
+                    patch("laxland.deploy.engine.audit_plugins", return_value={}):
+                app = LaxlandApp()
                 async with app.run_test(size=(104, 34)) as pilot:
                     await pilot.pause(0.05)
                     app.screen.switch_to("system", sub="deps")
@@ -1434,16 +1434,16 @@ class TestFlow(unittest.TestCase):
                         pane.toggle_current_item()
                         self.assertEqual(pane._deps_entries[inst_idx], before)
 
-        from nyxuri.system.env import CORE_DEPS
+        from laxland.system.env import CORE_DEPS
         asyncio.run(drive({"fish": True, "kitty": True}, False))
         asyncio.run(drive({d: True for d in CORE_DEPS}, True))
 
     def test_system_top_headers_clean_blank_zero_and_snap_empty_footer(self):
         from textual.widgets import Static
-        from nyxuri.state import store
-        from nyxuri.system.i18n import msg
-        from nyxuri.tui.app import NyxuriApp
-        from nyxuri.tui.system_pane import SystemPane
+        from laxland.state import store
+        from laxland.system.i18n import msg
+        from laxland.tui.app import LaxlandApp
+        from laxland.tui.system_pane import SystemPane
 
         store.mark_onboarded()
         fake_probe = {"theme": "dark", "shell": "noctalia", "shell_running": False, "issues": []}
@@ -1453,12 +1453,12 @@ class TestFlow(unittest.TestCase):
         ]
 
         async def drive():
-            with patch("nyxuri.tui.flow.probe_overview_state", return_value=fake_probe), \
-                    patch("nyxuri.deploy.engine.audit_plugins", return_value={}), \
-                    patch("nyxuri.system.clean.flatpak_cache_roots", return_value=[]), \
-                    patch("nyxuri.system.clean._measured_roots", return_value=[]), \
-                    patch("nyxuri.system.clean.build_tasks", return_value=fake_tasks):
-                app = NyxuriApp()
+            with patch("laxland.tui.flow.probe_overview_state", return_value=fake_probe), \
+                    patch("laxland.deploy.engine.audit_plugins", return_value={}), \
+                    patch("laxland.system.clean.flatpak_cache_roots", return_value=[]), \
+                    patch("laxland.system.clean._measured_roots", return_value=[]), \
+                    patch("laxland.system.clean.build_tasks", return_value=fake_tasks):
+                app = LaxlandApp()
                 async with app.run_test(size=(104, 34)) as pilot:
                     await pilot.pause(0.05)
                     app.screen.switch_to("system", sub="snap")
@@ -1476,12 +1476,12 @@ class TestFlow(unittest.TestCase):
         asyncio.run(drive())
 
     def test_plugins_browse_repos_offline_and_locked_geometry(self):
-        from nyxuri.deploy import repos as repo_mgr
-        from nyxuri.state import store
-        from nyxuri.tui.app import NyxuriApp
-        from nyxuri.tui.repos_ui import RepoFormScreen, format_timestamp, install_key, is_entry_installed
-        from nyxuri.tui.widgets import SpineList
-        from nyxuri.tui.workshop import PLUGIN_TABS, PluginsPane, WorkshopScreen
+        from laxland.deploy import repos as repo_mgr
+        from laxland.state import store
+        from laxland.tui.app import LaxlandApp
+        from laxland.tui.repos_ui import RepoFormScreen, format_timestamp, install_key, is_entry_installed
+        from laxland.tui.widgets import SpineList
+        from laxland.tui.workshop import PLUGIN_TABS, PluginsPane, WorkshopScreen
 
         # Helpers
         self.assertEqual(install_key("https://example.com/r/", "/sub/"), "https://example.com/r#sub")
@@ -1504,9 +1504,9 @@ class TestFlow(unittest.TestCase):
         (plug / "cfg.txt").write_text("ok\n", encoding="utf-8")
 
         async def drive():
-            with patch("nyxuri.deploy.repos.refresh_repo") as mock_refresh, \
-                    patch("nyxuri.deploy.engine.audit_plugins", return_value={}):
-                app = NyxuriApp(initial_screen_factory=lambda: WorkshopScreen(cache={"audit": {}}))
+            with patch("laxland.deploy.repos.refresh_repo") as mock_refresh, \
+                    patch("laxland.deploy.engine.audit_plugins", return_value={}):
+                app = LaxlandApp(initial_screen_factory=lambda: WorkshopScreen(cache={"audit": {}}))
                 async with app.run_test(size=(104, 34)) as pilot:
                     await pilot.pause(0.1)
                     pane = app.screen.query_one("#plugins-pane", PluginsPane)
@@ -1550,7 +1550,7 @@ class TestFlow(unittest.TestCase):
 
                 # RepoFormScreen validates invalid slug and submits valid add
                 store.mark_onboarded()
-                app2 = NyxuriApp(initial_screen_factory=lambda: RepoFormScreen(mode="add"))
+                app2 = LaxlandApp(initial_screen_factory=lambda: RepoFormScreen(mode="add"))
                 async with app2.run_test(size=(80, 24)) as pilot:
                     await pilot.pause(0.05)
                     await pilot.press("ctrl+s")
@@ -1566,9 +1566,9 @@ class TestFlow(unittest.TestCase):
         asyncio.run(drive())
 
     def test_repo_remove_defaults_cancel_and_restores_official(self):
-        from nyxuri.deploy import repos as repo_mgr
-        from nyxuri.tui import flow
-        from nyxuri.tui.record import Record
+        from laxland.deploy import repos as repo_mgr
+        from laxland.tui import flow
+        from laxland.tui.record import Record
 
         s = flow.Session(Record(io.StringIO()))
         with patch.object(s, "confirm", return_value=0) as ask_confirm:

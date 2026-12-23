@@ -15,11 +15,11 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-import nyxuri.deploy.forms as forms
-import nyxuri.deploy.forms as desktop_forms
-import nyxuri.deploy.manifest as manifest
-from nyxuri.deploy.atomic import atomic_replace_item
-from nyxuri.system.i18n import msg
+import laxland.deploy.forms as forms
+import laxland.deploy.forms as desktop_forms
+import laxland.deploy.manifest as manifest
+from laxland.deploy.atomic import atomic_replace_item
+from laxland.system.i18n import msg
 from tests.utils import TempEnv
 import contextlib
 import io
@@ -44,7 +44,7 @@ class TestActiveFormLedger(unittest.TestCase):
         self.assertEqual(forms.read_active_form("kitty"), "transparent")
 
     def test_write_lands_in_ledger_record(self):
-        from nyxuri.state.store import get_plugin
+        from laxland.state.store import get_plugin
         forms.write_active_form("kitty", "transparent")
         self.assertEqual(get_plugin("kitty")["form"], "transparent")
         # never-switched choice: a disabled record, nothing archived
@@ -53,7 +53,7 @@ class TestActiveFormLedger(unittest.TestCase):
         self.assertIsNone(rec["vault"])
 
     def test_write_preserves_existing_record(self):
-        from nyxuri.state.store import set_plugin, get_plugin
+        from laxland.state.store import set_plugin, get_plugin
         set_plugin("kitty", state="enabled", files={"k.conf": "h1"})
         forms.write_active_form("kitty", "transparent")
         rec = get_plugin("kitty")
@@ -68,7 +68,7 @@ class TestActiveFormLedger(unittest.TestCase):
         marker.write_text("transparent\n", encoding="utf-8")
         # Ledger has no record: read_active_form defaults to "default", not "transparent"
         self.assertEqual(forms.read_active_form("kitty"), "default")
-        from nyxuri.state.store import get_plugin
+        from laxland.state.store import get_plugin
         self.assertIsNone(get_plugin("kitty"), "legacy marker must not be adopted into ledger")
 
     def test_invalid_legacy_marker_is_ignored_not_fatal(self):
@@ -323,10 +323,10 @@ class TestFormOperations(unittest.TestCase):
         self.assertIn('output_path = "/home/user/.config/niri/colors.kdl"', noctalia)
         self.assertNotIn('output_path = "/home/user/.config/niri/layout.kdl"', noctalia)
         parsed = tomllib.loads(noctalia)
-        niri_tpl = parsed.get("theme", {}).get("templates", {}).get("user", {}).get("nyxuri_niri_glow_material_you", {})
+        niri_tpl = parsed.get("theme", {}).get("templates", {}).get("user", {}).get("laxland_niri_glow_material_you", {})
         self.assertNotIn("post_hook", niri_tpl)
 
-    @unittest.mock.patch("nyxuri.deploy.forms.timed_run", return_value=subprocess.CompletedProcess([], 0))
+    @unittest.mock.patch("laxland.deploy.forms.timed_run", return_value=subprocess.CompletedProcess([], 0))
     def test_apply_niri_glow_material_you_has_no_daemon_side_effect(self, mock_timed_run):
         with patch.dict(os.environ, {"NIRI_SOCKET": "/mock/socket"}), patch("shutil.which", side_effect=lambda command: f"/usr/bin/{command}"):
             self.assertTrue(forms.use_form("niri", "glow", "glow-material-you"))
@@ -339,7 +339,7 @@ class TestFormOperations(unittest.TestCase):
             check=False,
         )
 
-    @unittest.mock.patch("nyxuri.deploy.forms.timed_run", return_value=subprocess.CompletedProcess([], 0))
+    @unittest.mock.patch("laxland.deploy.forms.timed_run", return_value=subprocess.CompletedProcess([], 0))
     @unittest.mock.patch("shutil.which", return_value="/usr/bin/niri")
     def test_apply_form_niri_has_no_daemon_side_effect(self, mock_which, mock_timed_run):
         with patch.dict(os.environ, {"NIRI_SOCKET": "/mock/socket"}):
@@ -353,7 +353,7 @@ class TestFormOperations(unittest.TestCase):
             check=False,
         )
 
-    @unittest.mock.patch("nyxuri.deploy.forms.timed_run", return_value=subprocess.CompletedProcess([], 0))
+    @unittest.mock.patch("laxland.deploy.forms.timed_run", return_value=subprocess.CompletedProcess([], 0))
     @unittest.mock.patch("shutil.which", return_value="/usr/bin/pkill")
     def test_apply_form_kitty_reloads(self, mock_which, mock_timed_run):
         ok = desktop_forms.apply_form("kitty", "transparent")
@@ -373,13 +373,13 @@ class TestFormOperations(unittest.TestCase):
         self.assertEqual(forms.read_active_form("kitty"), "default")
 
     def test_switch_preserves_user_files_and_rebaselines_owned_files(self):
-        from nyxuri.deploy import engine
-        from nyxuri.state.store import get_plugin
+        from laxland.deploy import engine
+        from laxland.state.store import get_plugin
 
         self.assertTrue(engine.plugin_on("kitty", config_only=True)[0].ok)
         root = self.env.config_dir / "kitty"
         (root / "extra").write_text("mine")
-        with patch("nyxuri.deploy.forms.timed_run", return_value=subprocess.CompletedProcess([], 2)) as reload:
+        with patch("laxland.deploy.forms.timed_run", return_value=subprocess.CompletedProcess([], 2)) as reload:
             self.assertFalse(forms.apply_form("kitty", "transparent"))
         self.assertEqual(reload.call_args.args, (["pkill", "-SIGUSR1", "-x", "kitty"], 2))
         self.assertEqual((root / "extra").read_text(), "mine")
@@ -397,7 +397,7 @@ class TestFormOperations(unittest.TestCase):
     def test_apply_then_write_timing_atomic_fail_leaves_form(self):
         # If atomic_replace fails, the choice must NOT be written.
         forms.write_active_form("kitty", "default")
-        with patch("nyxuri.deploy.deploy.atomic_replace_item", return_value=False):
+        with patch("laxland.deploy.deploy.atomic_replace_item", return_value=False):
             ok = desktop_forms.apply_form("kitty", "transparent")
         self.assertFalse(ok)
         # form still default — deploy-then-write held back the write.
@@ -500,7 +500,7 @@ class TestApplyNarrowPath(unittest.TestCase):
         self._ctx.__exit__()
 
     def test_apply_skips_post_install_services(self):
-        with patch("nyxuri.deploy.deploy._phase_post_install_services") as svc:
+        with patch("laxland.deploy.deploy._phase_post_install_services") as svc:
             ok = desktop_forms.apply_form("kitty", "transparent")
         self.assertTrue(ok)
         svc.assert_not_called()
@@ -521,7 +521,7 @@ class TestFormSwitchPreservesManifestFiles(unittest.TestCase):
         self.env = self._ctx.env
         self.niri_dest = self.env.config_dir / "niri"
         # Deploy niri defaults first so monitor.kdl + effects_*.kdl exist.
-        from nyxuri.deploy.atomic import atomic_replace_item
+        from laxland.deploy.atomic import atomic_replace_item
         atomic_replace_item(self.env.plugins_src / "niri", self.niri_dest)
         # The repo ships effects.kdl as a symlink; recreate it only when the
         # variant under test dropped it, so the runtime link state is present.
@@ -567,7 +567,7 @@ class TestKittyRuntimeThemeSurvivesFormSwitch(unittest.TestCase):
         self._ctx.__enter__()
         self.env = self._ctx.env
         self.kitty_dest = self.env.config_dir / "kitty"
-        from nyxuri.deploy.atomic import atomic_replace_item
+        from laxland.deploy.atomic import atomic_replace_item
         atomic_replace_item(self.env.plugins_src / "kitty", self.kitty_dest)
 
     def tearDown(self):
@@ -624,7 +624,7 @@ class TestFormPathBoundary(unittest.TestCase):
         absolute = str(self._ctx.home / "outside")
         for name in ("../victim", absolute, ".", ".."):
             with self.subTest(name=name), \
-                 patch("nyxuri.deploy.atomic.atomic_replace_item") as replace, \
+                 patch("laxland.deploy.atomic.atomic_replace_item") as replace, \
                  patch.object(forms.subprocess, "run") as run:
                 self.assertFalse(desktop_forms.apply_form("kitty", name))
                 self.assertFalse(desktop_forms.save_form("kitty", name))
@@ -661,7 +661,7 @@ class TestFormPathBoundary(unittest.TestCase):
         user_root.mkdir(parents=True)
         (user_root / "mine").symlink_to(outside, target_is_directory=True)
 
-        with patch("nyxuri.deploy.atomic.atomic_replace_item") as replace:
+        with patch("laxland.deploy.atomic.atomic_replace_item") as replace:
             self.assertFalse(desktop_forms.apply_form("kitty", "mine"))
         self.assertFalse(desktop_forms.delete_form("kitty", "mine"))
 
@@ -674,7 +674,7 @@ class TestFormPathBoundary(unittest.TestCase):
         (outside / "sentinel").write_text("keep")
         (self.env.config_dir / "kitty").symlink_to(outside, target_is_directory=True)
 
-        with patch("nyxuri.deploy.atomic.atomic_replace_item") as replace:
+        with patch("laxland.deploy.atomic.atomic_replace_item") as replace:
             self.assertFalse(desktop_forms.apply_form("kitty", "default"))
 
         replace.assert_not_called()
@@ -721,7 +721,7 @@ class TestFormPathBoundary(unittest.TestCase):
                 swapped = True
             return real_open(path, flags, *args, **kwargs)
 
-        with patch("nyxuri.deploy.forms.os.open", side_effect=open_then_swap):
+        with patch("laxland.deploy.forms.os.open", side_effect=open_then_swap):
             self.assertFalse(desktop_forms.delete_form("kitty", "mine"))
 
         self.assertTrue(swapped)
@@ -827,7 +827,7 @@ class TestFormStudioInspection(unittest.TestCase):
     def test_invalid_info_never_loads_a_manifest(self):
         for app, name in (("../../outside", "default"), ("kitty", "../outside")):
             with self.subTest(app=app, name=name), \
-                 patch("nyxuri.deploy.manifest.load_manifest_for") as load_manifest:
+                 patch("laxland.deploy.manifest.load_manifest_for") as load_manifest:
                 info = desktop_forms.get_form_info(app, name)
 
             self.assertEqual(info.path, "(invalid)")
@@ -1021,7 +1021,7 @@ default = "default"
         self.assertEqual(sorted(eff["variants"]), ["default", "xray"])
 
     def test_apply_slot_success(self):
-        from nyxuri.state.store import get_form_slots
+        from laxland.state.store import get_form_slots
         target_file = self.dest / "effects_normal.kdl"
         target_file.write_text("// initial")
 
@@ -1045,7 +1045,7 @@ default = "default"
         self.assertEqual(forms.get_active_slot(self.app, "effects"), "xray")
 
     def test_deploy_replays_active_slots_end_to_end(self):
-        from nyxuri.deploy.deploy import deploy_selected_configs
+        from laxland.deploy.deploy import deploy_selected_configs
         (self.app_root / "config.kdl").write_text("// base config")
         (self.app_root / "effects_normal.kdl").write_text("// default blur")
 
@@ -1054,8 +1054,8 @@ default = "default"
         self.assertEqual(forms.get_active_slot(self.app, "effects"), "xray")
 
         # Re-deploy configs (deploy_selected_configs)
-        with patch("nyxuri.deploy.deploy._phase_render_templates"), \
-             patch("nyxuri.deploy.deploy._phase_post_install_services"):
+        with patch("laxland.deploy.deploy._phase_render_templates"), \
+             patch("laxland.deploy.deploy._phase_post_install_services"):
             failed = deploy_selected_configs(items_to_deploy=[self.app])
             self.assertEqual(failed, [])
 
@@ -1068,8 +1068,8 @@ default = "default"
         target_file.write_text("// default blur")
         self.assertEqual(target_file.read_text(), "// default blur")
 
-        with patch("nyxuri.deploy.deploy._phase_render_templates"), \
-             patch("nyxuri.deploy.deploy._phase_post_install_services"):
+        with patch("laxland.deploy.deploy._phase_render_templates"), \
+             patch("laxland.deploy.deploy._phase_post_install_services"):
             failed = deploy_selected_configs(items_to_deploy=[self.app])
             self.assertEqual(failed, [])
 
@@ -1086,7 +1086,7 @@ class TestFormDurability(unittest.TestCase):
 
     def _sandbox(self, ctx):
         ctx.env.plugins_src = Path(tempfile.mkdtemp())
-        import nyxuri.deploy.manifest as manifest
+        import laxland.deploy.manifest as manifest
         manifest._MANIFEST_CACHE = None
         return ctx.env.plugins_src
 

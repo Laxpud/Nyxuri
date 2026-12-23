@@ -9,9 +9,9 @@ DIRECTORIES = {"functions", "completions", "conf.d"}
 
 
 def fish_paths():
-    dest = Path(os.environ.get("NYXURI_UNIT_DEST") or Path.home() / ".config/fish")
+    dest = Path(os.environ.get("LAXLAND_UNIT_DEST") or Path.home() / ".config/fish")
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    return dest, state / "nyxuri/fisher.owned"
+    return dest, state / "laxland/fisher.owned"
 
 
 def allowed(root, relative):

@@ -3,7 +3,7 @@ import os
 import signal
 from pathlib import Path
 from types import SimpleNamespace
-from nyxuri.system.theme import _reload_kitty
+from laxland.system.theme import _reload_kitty
 import unittest
 from unittest.mock import patch
 
@@ -14,7 +14,7 @@ class TestThemeSync(unittest.TestCase):
     def setUp(self):
         self.ctx = TempEnv()
         self.ctx.__enter__()
-        self.kitty = self.enterContext(patch("nyxuri.system.theme._reload_kitty"))
+        self.kitty = self.enterContext(patch("laxland.system.theme._reload_kitty"))
         self.enterContext(patch.dict("os.environ", {"XDG_RUNTIME_DIR": str(self.ctx.home)}))
 
     def tearDown(self):
@@ -53,7 +53,7 @@ class TestThemeSync(unittest.TestCase):
         self.assertCountEqual([c.args for c in send.call_args_list], [(21, signal.SIGUSR1), (28, signal.SIGUSR1)])
 
     def test_notify_runs_after_toolkit_writes_and_compositor_reload(self):
-        from nyxuri.system import theme
+        from laxland.system import theme
         calls = []
         def reload(*args, **kwargs):
             self.assertTrue((self.ctx.home / ".config/gtk-4.0/settings.ini").is_file())
@@ -65,9 +65,9 @@ class TestThemeSync(unittest.TestCase):
         self.assertEqual(calls, ["compositor", "kitty"])
 
     def test_sync_writes_both_gtk_settings_files(self):
-        from nyxuri.system.theme import sync
+        from laxland.system.theme import sync
 
-        with patch("nyxuri.system.theme.shutil.which", return_value=None):
+        with patch("laxland.system.theme.shutil.which", return_value=None):
             self.assertEqual(sync("light"), 0)
         for version in ("gtk-3.0", "gtk-4.0"):
             parser = configparser.ConfigParser()
@@ -76,13 +76,13 @@ class TestThemeSync(unittest.TestCase):
             self.assertEqual(parser["Settings"]["gtk-theme-name"], "adw-gtk3")
 
     def test_toggle_follows_daemon_mode_instead_of_inverting_it_again(self):
-        from nyxuri.system.theme import sync
+        from laxland.system.theme import sync
 
         for daemon_mode in ("dark", "light"):
-            with patch("nyxuri.system.theme._propagate", return_value=("noctalia", daemon_mode)), \
-                 patch("nyxuri.system.theme._mode_from_system") as mode_probe, \
-                 patch("nyxuri.system.theme.shutil.which", return_value=None), \
-                 patch("nyxuri.system.theme._sync_glow_layout") as glow:
+            with patch("laxland.system.theme._propagate", return_value=("noctalia", daemon_mode)), \
+                 patch("laxland.system.theme._mode_from_system") as mode_probe, \
+                 patch("laxland.system.theme.shutil.which", return_value=None), \
+                 patch("laxland.system.theme._sync_glow_layout") as glow:
                 self.assertEqual(sync("toggle"), 0)
             mode_probe.assert_not_called()
             glow.assert_called_once_with(daemon_mode)
@@ -92,39 +92,39 @@ class TestThemeSync(unittest.TestCase):
             self.assertEqual(parser["Settings"]["gtk-application-prefer-dark-theme"], expected)
 
     def test_toggle_inverts_locally_when_no_channel_handles_it(self):
-        from nyxuri.system.theme import sync
+        from laxland.system.theme import sync
 
-        with patch("nyxuri.system.theme._propagate", return_value=("none", None)), \
-             patch("nyxuri.system.theme._mode_from_system", return_value="dark"), \
-             patch("nyxuri.system.theme.shutil.which", return_value=None), \
-             patch("nyxuri.system.theme._sync_glow_layout") as glow:
+        with patch("laxland.system.theme._propagate", return_value=("none", None)), \
+             patch("laxland.system.theme._mode_from_system", return_value="dark"), \
+             patch("laxland.system.theme.shutil.which", return_value=None), \
+             patch("laxland.system.theme._sync_glow_layout") as glow:
             self.assertEqual(sync("toggle"), 0)
         glow.assert_called_once_with("light")
 
     def test_status_returns_zero(self):
-        from nyxuri.system.theme import status
+        from laxland.system.theme import status
 
-        with patch("nyxuri.system.theme.shutil.which", return_value=None):
+        with patch("laxland.system.theme.shutil.which", return_value=None):
             self.assertEqual(status(), 0)
 
-    def test_sync_respects_nyxuri_gtk_theme_env_precedence(self):
-        from nyxuri.system.theme import sync
+    def test_sync_respects_laxland_gtk_theme_env_precedence(self):
+        from laxland.system.theme import sync
         import os
 
         env_vars = {
-            "NYXURI_GTK_THEME_LIGHT": "custom-nyxuri-light",
+            "LAXLAND_GTK_THEME_LIGHT": "custom-laxland-light",
         }
         with patch.dict(os.environ, env_vars, clear=False), \
-             patch("nyxuri.system.theme.shutil.which", return_value=None):
+             patch("laxland.system.theme.shutil.which", return_value=None):
             self.assertEqual(sync("light"), 0)
             parser = configparser.ConfigParser()
             parser.read(self.ctx.home / ".config" / "gtk-3.0" / "settings.ini")
-            self.assertEqual(parser["Settings"]["gtk-theme-name"], "custom-nyxuri-light")
+            self.assertEqual(parser["Settings"]["gtk-theme-name"], "custom-laxland-light")
 
     def test_sync_toggle_falls_back_to_system_flip_without_shells(self):
-        from nyxuri.system.theme import sync
+        from laxland.system.theme import sync
 
-        with patch("nyxuri.system.theme.shutil.which", return_value=None):
+        with patch("laxland.system.theme.shutil.which", return_value=None):
             self.assertEqual(sync("toggle"), 0)
         # DEFAULT_MODE default is dark, so the flip lands on light.
         parser = configparser.ConfigParser()
@@ -133,46 +133,46 @@ class TestThemeSync(unittest.TestCase):
         self.assertEqual(parser["Settings"]["gtk-theme-name"], "adw-gtk3")
 
     def test_sync_writes_kvantum_only_when_theme_installed(self):
-        from nyxuri.system.theme import sync
+        from laxland.system.theme import sync
 
         kvantum_dir = self.ctx.home / ".config" / "Kvantum" / "KvLibadwaitaDark"
         kvantum_dir.mkdir(parents=True)
-        with patch("nyxuri.system.theme.shutil.which", return_value=None):
+        with patch("laxland.system.theme.shutil.which", return_value=None):
             self.assertEqual(sync("dark"), 0)
         parser = configparser.ConfigParser()
         parser.read(self.ctx.home / ".config" / "Kvantum" / "kvantum.kvconfig")
         self.assertEqual(parser["Settings"]["theme"], "KvLibadwaitaDark")
 
     def test_sync_swaps_glow_layout_and_reload_guards_on_niri(self):
-        from nyxuri.system.theme import sync
-        from nyxuri.state.store import set_plugin
+        from laxland.system.theme import sync
+        from laxland.state.store import set_plugin
 
         config = self.ctx.home / ".config"
         set_plugin("niri", state="disabled", form="glow")
         (config / "niri").mkdir()
         (config / "niri" / "layout-dark.kdl").write_text("// dark layout\n")
         (config / "niri" / "layout.kdl").write_text("// stale light layout\n")
-        with patch("nyxuri.system.theme.shutil.which", return_value=None), \
+        with patch("laxland.system.theme.shutil.which", return_value=None), \
              patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "niri"}):
             self.assertEqual(sync("dark"), 0)
         self.assertEqual((config / "niri" / "layout.kdl").read_text(), "// dark layout\n")
 
         # Identical bytes must be a no-op (mtime-only churn avoided).
         before = (config / "niri" / "layout.kdl").stat().st_mtime_ns
-        with patch("nyxuri.system.theme.shutil.which", return_value=None), \
+        with patch("laxland.system.theme.shutil.which", return_value=None), \
              patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "niri"}):
             self.assertEqual(sync("dark"), 0)
         self.assertEqual((config / "niri" / "layout.kdl").stat().st_mtime_ns, before)
 
     def test_sync_skips_glow_layout_when_form_inactive(self):
-        from nyxuri.system.theme import sync
-        from nyxuri.state.store import set_plugin
+        from laxland.system.theme import sync
+        from laxland.state.store import set_plugin
 
         config = self.ctx.home / ".config"
         set_plugin("niri", state="disabled", form="plain")
         (config / "niri").mkdir()
         (config / "niri" / "layout-dark.kdl").write_text("// dark layout\n")
-        with patch("nyxuri.system.theme.shutil.which", return_value=None), \
+        with patch("laxland.system.theme.shutil.which", return_value=None), \
              patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "niri"}):
             self.assertEqual(sync("dark"), 0)
         self.assertFalse((config / "niri" / "layout.kdl").exists())

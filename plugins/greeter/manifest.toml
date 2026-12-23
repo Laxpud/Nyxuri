@@ -16,7 +16,7 @@ post_remove = "deactivate"
 requires_root = true
 system_paths = [
     "/etc/greetd/config.toml",
-    "/etc/greetd/nyxuri-display-manager",
+    "/etc/greetd/laxland-display-manager",
     "/etc/polkit-1/rules.d/50-noctalia-greeter.rules",
     "/var/lib/noctalia-greeter",
 ]

@@ -206,7 +206,7 @@ def main():
         subprocess.run([
             "notify-send",
             "-u", "normal",
-            "-a", "Nyxuri",
+            "-a", "Laxland",
             "快捷键速查",
             "未检测到 rofi 命令，请先安装 rofi 或 rofi-wayland 以使用按键引导\nRofi is not installed. Please install rofi or rofi-wayland."
         ], check=False)

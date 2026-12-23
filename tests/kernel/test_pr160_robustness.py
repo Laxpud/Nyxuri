@@ -14,7 +14,7 @@ from tests.utils import TempEnv
 
 
 class TestSwapJournalRecovery(unittest.TestCase):
-    """Tests for nyxuri.deploy.atomic.recover_interrupted_swaps."""
+    """Tests for laxland.deploy.atomic.recover_interrupted_swaps."""
 
     def setUp(self):
         self._ctx = TempEnv()
@@ -25,7 +25,7 @@ class TestSwapJournalRecovery(unittest.TestCase):
         self._ctx.__exit__()
 
     def test_restores_missing_dest_and_cleans_journal(self):
-        from nyxuri.deploy import atomic
+        from laxland.deploy import atomic
 
         dest = self.env.config_dir / "kitty"
         old_dest = self.env.config_dir / "kitty.old.99999"
@@ -45,7 +45,7 @@ class TestSwapJournalRecovery(unittest.TestCase):
         self.assertFalse(atomic._swap_journal_file(dest).exists())
 
     def test_keeps_journal_when_rename_fails(self):
-        from nyxuri.deploy import atomic
+        from laxland.deploy import atomic
 
         dest = self.env.config_dir / "niri"
         old_dest = self.env.config_dir / "niri.old.99999"
@@ -65,7 +65,7 @@ class TestSwapJournalRecovery(unittest.TestCase):
 
 
 class TestManifestTargetValidation(unittest.TestCase):
-    """Tests for nyxuri.deploy.manifest target path restrictions."""
+    """Tests for laxland.deploy.manifest target path restrictions."""
 
     def setUp(self):
         self._ctx = TempEnv()
@@ -79,7 +79,7 @@ class TestManifestTargetValidation(unittest.TestCase):
         self._ctx.__exit__()
 
     def test_rejects_absolute_and_bare_tilde_targets(self):
-        from nyxuri.deploy import manifest
+        from laxland.deploy import manifest
 
         for bad_target in ("/etc/passwd", "~", "~other/file"):
             plugin = self.env.plugins_src / "bad"
@@ -92,7 +92,7 @@ class TestManifestTargetValidation(unittest.TestCase):
                 manifest.load_manifest(plugin)
 
     def test_allows_home_relative_target(self):
-        from nyxuri.deploy import manifest
+        from laxland.deploy import manifest
 
         plugin = self.env.plugins_src / "good"
         plugin.mkdir(parents=True, exist_ok=True)
@@ -106,7 +106,7 @@ class TestManifestTargetValidation(unittest.TestCase):
 
 
 class TestStoreCorruptBackup(unittest.TestCase):
-    """Tests for nyxuri.state.store corrupt state.json preservation."""
+    """Tests for laxland.state.store corrupt state.json preservation."""
 
     def setUp(self):
         self._ctx = TempEnv()
@@ -117,7 +117,7 @@ class TestStoreCorruptBackup(unittest.TestCase):
         self._ctx.__exit__()
 
     def test_preserves_corrupt_state_idempotently(self):
-        from nyxuri.state import store
+        from laxland.state import store
 
         path = store.store_path()
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -156,7 +156,7 @@ class TestEngineDriftAndForms(unittest.TestCase):
         return p
 
     def test_plugin_off_archives_drifted_managed_file(self):
-        from nyxuri.deploy import engine
+        from laxland.deploy import engine
 
         self._make_plugin("demo")
         on_steps = engine.plugin_on("demo")
@@ -174,7 +174,7 @@ class TestEngineDriftAndForms(unittest.TestCase):
         self.assertEqual(archived[0].read_text(encoding="utf-8"), "user-edited\n")
 
     def test_plugin_on_rejects_invalid_and_missing_forms(self):
-        from nyxuri.deploy import engine
+        from laxland.deploy import engine
 
         self._make_plugin("demo")
         bad = engine.plugin_on("demo", form="../evil")

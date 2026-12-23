@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))  # standalone runs
 
-from nyxuri.system.env import (  # noqa: E402
+from laxland.system.env import (  # noqa: E402
     GREETER_DM_STATE,
     GREETER_ETC_CFG,
     GREETER_PKG,
@@ -18,8 +18,8 @@ from nyxuri.system.env import (  # noqa: E402
     GREETER_STATE_DIR,
     THEME_ENGINE,
 )
-from nyxuri.system.compositors import MAIN_WM, detect_preferred_wm
-from nyxuri.system.i18n import msg  # noqa: E402
+from laxland.system.compositors import MAIN_WM, detect_preferred_wm
+from laxland.system.i18n import msg  # noqa: E402
 
 CONFLICT_DMS = ["sddm", "lightdm", "gdm", "ly"]
 TRUSTED_EXEC_DIRS = (Path("/usr/bin"), Path("/usr/local/bin"))
@@ -76,7 +76,7 @@ def _write_root_file(content: str, destination: Path, mode: str = "644") -> bool
 
 
 def _backup_path(path: Path) -> Path:
-    return Path(f"{path}.nyxuri.bak")
+    return Path(f"{path}.laxland.bak")
 
 
 def _backup_file(path: Path, skip_if_ours: bool = False):
@@ -239,7 +239,7 @@ def _greeter_session_arg() -> str:
 
 
 def main() -> int:
-    from nyxuri.system.platform import current_platform
+    from laxland.system.platform import current_platform
     platform = current_platform()
     if platform == "ubuntu":
         sys.path.insert(0, str(Path(__file__).resolve().parent))

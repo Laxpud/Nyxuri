@@ -61,7 +61,7 @@ class TestFcitxHooks(unittest.TestCase):
     def test_legacy_leaves_need_an_enabled_record_and_never_replace_live_config(self):
         from contextlib import redirect_stderr
         from io import StringIO
-        from nyxuri.state.store import set_plugin
+        from laxland.state.store import set_plugin
 
         config = self.ctx.env.config_dir
         legacy, live = config / "fcitx5-rime", config / "fcitx5"

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import tomllib
 
-import nyxuri.deploy.manifest as manifest
+import laxland.deploy.manifest as manifest
 from tests.utils import TempEnv
 # Imports consolidated from the dissolved bugfix ledger.
 import contextlib
@@ -313,7 +313,7 @@ class TestSchemaGate(unittest.TestCase):
 
         body = (
             '[[actions]]\n'
-            'id = "nyxuri:panel:open"\ntarget = "panel"\nmethod = "open"\n'
+            'id = "laxland:panel:open"\ntarget = "panel"\nmethod = "open"\n'
             'args = []\nconfirmation = "none"\navailability = "always"\n'
             '[actions.search]\n'
             'title = "Open panel"\ndescription = "Show the panel"\n'
@@ -327,7 +327,7 @@ class TestSchemaGate(unittest.TestCase):
     def test_actions_reject_unsafe_presets(self):
         base = (
             '[[actions]]\n'
-            'id = "nyxuri:power-menu:off"\ntarget = "power-menu"\nmethod = "off"\n'
+            'id = "laxland:power-menu:off"\ntarget = "power-menu"\nmethod = "off"\n'
             'args = []\nconfirmation = "none"\n'
             '[actions.search]\n'
             'title = "Power off"\ndescription = "Shut down"\n'
@@ -411,7 +411,7 @@ class TestManifestOverrides(unittest.TestCase):
             'target = "xdg:PICTURES/Wallpapers"\nmorphology = "merge"\n'))
         m = manifest.load_manifest(plugin)
         pics = self.root / "MyPictures"
-        with unittest.mock.patch("nyxuri.system.env.get_pics_dir", return_value=pics):
+        with unittest.mock.patch("laxland.system.env.get_pics_dir", return_value=pics):
             resolved = manifest.living_path(m, Path("/sandbox/.config"))
         self.assertEqual(resolved, pics / "Wallpapers")
 
@@ -422,7 +422,7 @@ class TestManifestOverrides(unittest.TestCase):
         (plugin / "manifest.toml").write_text(_newform("media", 'target = "xdg:MUSIC/Playlists"\n'))
         m = manifest.load_manifest(plugin)
         music = self.root / "MyMusic"
-        with unittest.mock.patch("nyxuri.system.env.get_xdg_user_dir", return_value=music):
+        with unittest.mock.patch("laxland.system.env.get_xdg_user_dir", return_value=music):
             resolved = manifest.living_path(m, Path("/sandbox/.config"))
         self.assertEqual(resolved, music / "Playlists")
 
@@ -552,10 +552,10 @@ class TestRealRepoManifests(unittest.TestCase):
             portal.platforms["fedora"]["packages"]))
 
     def test_icon_overlay_has_no_native_package_on_any_supported_platform(self):
-        from nyxuri.system.platform import resolve_requirements
-        icons = manifest.load_manifest_for("laxpud-icons")
+        from laxland.system.platform import resolve_requirements
+        icons = manifest.load_manifest_for("icons")
         self.assertTrue(icons.is_optional and icons.is_merge)
-        self.assertEqual(icons.target, "~/.local/share/icons/Laxpud-Icons")
+        self.assertEqual(icons.target, "~/.local/share/icons/Laxland-Icons")
         for platform in ("arch", "ubuntu", "fedora"):
             supply = resolve_requirements(icons, platform)
             self.assertTrue(supply.supported, platform)
@@ -592,7 +592,7 @@ class TestRealRepoManifests(unittest.TestCase):
 
     def test_optional_units_keep_manifest_declaration(self):
         opts = manifest.discover_optional_apps()
-        for name in ("fcitx5-rime", "greeter", "laxpud-icons", "mango", "zed"):
+        for name in ("fcitx5-rime", "greeter", "icons", "mango", "zed"):
             self.assertIn(name, opts)
 
     def test_deployable_excludes_manifest_only(self):
@@ -605,7 +605,7 @@ class TestRealRepoManifests(unittest.TestCase):
             self.assertIn(name, deployable)
         self.assertNotIn("theme", deployable)
         merge_units = {name for name, m in manifest.discover_manifest_apps() if m.merge}
-        self.assertTrue({"theme", "fcitx5-rime", "laxpud-icons", "xdg-desktop-portal"}.issubset(merge_units))
+        self.assertTrue({"theme", "fcitx5-rime", "icons", "xdg-desktop-portal"}.issubset(merge_units))
 
     def test_stray_sidecar_files_are_gone(self):
         # KM1 ② enforcement: configs/ is a flat plugin directory — no sidecars.
@@ -670,12 +670,12 @@ class TestRealRepoManifests(unittest.TestCase):
         self.assertTrue(m.merge)
 
         hook = (self.env.plugins_src / "wallpapers" / "hooks" / "install-pack").read_text()
-        self.assertIn('NYXURI_UNIT_DEST', hook)
+        self.assertIn('LAXLAND_UNIT_DEST', hook)
         self.assertIn("xdg-user-dir PICTURES", hook)
         self.assertNotIn("$HOME/Pictures/Wallpapers", hook)
 
     def test_theme_declares_adw_gtk3_package(self):
-        """#146: the GTK3 theme Nyxuri sets must ship with its provider package."""
+        """#146: the GTK3 theme Laxland sets must ship with its provider package."""
         m = manifest.load_manifest_for("theme")
         self.assertIn("adw-gtk-theme", m.packages_repo)
 
@@ -778,7 +778,7 @@ class TestManifestCoercion(unittest.TestCase):
         return ctx.env.plugins_src
 
     def test_scalar_package_fields_become_single_element_lists(self):
-        from nyxuri.deploy.manifest import load_manifest
+        from laxland.deploy.manifest import load_manifest
         with TempEnv() as ctx:
             src = self._sandbox(ctx) / "demo"
             src.mkdir(parents=True)
@@ -793,7 +793,7 @@ class TestManifestCoercion(unittest.TestCase):
             self.assertEqual(m.preserve, ["single.conf"])
 
     def test_scalar_forms_entry_is_dropped(self):
-        from nyxuri.deploy.manifest import load_manifest
+        from laxland.deploy.manifest import load_manifest
         with TempEnv() as ctx:
             src = self._sandbox(ctx) / "demo2"
             src.mkdir(parents=True)
@@ -805,7 +805,7 @@ class TestManifestCoercion(unittest.TestCase):
             self.assertEqual(sorted(m.forms), ["good"])
 
     def test_empty_packages_list_stays_empty(self):
-        from nyxuri.deploy.manifest import load_manifest
+        from laxland.deploy.manifest import load_manifest
         with TempEnv() as ctx:
             src = self._sandbox(ctx) / "flatpak-only"
             src.mkdir(parents=True)
@@ -816,7 +816,7 @@ class TestManifestCoercion(unittest.TestCase):
             self.assertEqual(m.packages_repo, [])
 
     def test_malformed_manifest_does_not_break_discovery(self):
-        from nyxuri.deploy.manifest import discover_manifest_apps
+        from laxland.deploy.manifest import discover_manifest_apps
         with TempEnv() as ctx:
             sandbox = self._sandbox(ctx)
             bad = sandbox / "bad-plugin"

@@ -4,9 +4,9 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from nyxuri.deploy.manifest import load_manifest
-from nyxuri.system import platform
-from nyxuri.system.env import AUR_DEPS, CORE_DEPS
+from laxland.deploy.manifest import load_manifest
+from laxland.system import platform
+from laxland.system.env import AUR_DEPS, CORE_DEPS
 from tests.utils import TempEnv
 
 

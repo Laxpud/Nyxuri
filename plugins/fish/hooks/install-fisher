@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from nyxuri.system.net import fetch_raw_with_fallback
+from laxland.system.net import fetch_raw_with_fallback
 from fisher_files import DIRECTORIES, allowed, digest, fish_paths, read_receipt, save_receipt
 
 BOOTSTRAP_COMMIT = "791da644d33d392216f6b1a9b5fc1e470db6d7f2"
@@ -63,7 +63,7 @@ def main():
     if not shutil.which("fish"):
         print("[!] fish is not installed")
         return 1
-    with tempfile.TemporaryDirectory(prefix="nyxuri-fisher-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="laxland-fisher-") as temporary:
         root = Path(temporary)
         bootstrap, payload = root / "bootstrap.fish", root / "payload"
         payload.mkdir()

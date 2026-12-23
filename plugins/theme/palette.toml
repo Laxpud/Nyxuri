@@ -1,4 +1,4 @@
-# Nyxuri Material You Dynamic Palette (Rendered by Noctalia or custom shell)
+# Laxland Material You Dynamic Palette (Rendered by Noctalia or custom shell)
 # Single source of truth for downstream tools (Orbit, wallpaper picker, etc.)
 
 primary = "{{ colors.primary.default.hex }}"

@@ -1,4 +1,4 @@
-# Nyxuri Umbriel Compositor Configuration
+# Laxland Umbriel Compositor Configuration
 # Pure include topology: base -> visual -> behavior -> dynamic -> hardware -> user sovereignty.
 # Keep this file free of settings keys so later includes (monitor.toml, __custom__.toml) always win.
 

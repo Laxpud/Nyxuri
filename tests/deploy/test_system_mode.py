@@ -1,7 +1,7 @@
 """Contract tests for system mode (§5, §14 C2).
 
 Covers: .system-install marker detection (first), repo/standalone fallbacks,
-PATH occlusion warning, safe_git_pull system branch, and ensure_nyxuri_symlink
+PATH occlusion warning, safe_git_pull system branch, and ensure_laxland_symlink
 no-op in system mode.
 """
 
@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import nyxuri.system.env as core
+import laxland.system.env as core
 from tests.utils import TempEnv
 
 
@@ -60,7 +60,7 @@ class TestDetectRunMode(unittest.TestCase):
 
 
 class TestCheckPathOcclusion(unittest.TestCase):
-    """§5.3: system mode warns when ~/.local/bin/nyxuri shadows /usr/bin/nyxuri."""
+    """§5.3: system mode warns when ~/.local/bin/laxland shadows /usr/bin/laxland."""
 
     def setUp(self):
         self._ctx = TempEnv()
@@ -72,7 +72,7 @@ class TestCheckPathOcclusion(unittest.TestCase):
     def test_warns_in_system_mode_when_user_link_present(self):
         self._ctx.env.run_mode = "system"
         (self._ctx.env.home / ".local/bin").mkdir(parents=True, exist_ok=True)
-        (self._ctx.env.home / ".local/bin" / "nyxuri").symlink_to("/usr/bin/nyxuri")
+        (self._ctx.env.home / ".local/bin" / "laxland").symlink_to("/usr/bin/laxland")
         with patch("builtins.print"):
             self.assertTrue(core.check_path_occlusion())
 
@@ -84,7 +84,7 @@ class TestCheckPathOcclusion(unittest.TestCase):
     def test_silent_outside_system_mode(self):
         self._ctx.env.run_mode = "repo"
         (self._ctx.env.home / ".local/bin").mkdir(parents=True, exist_ok=True)
-        (self._ctx.env.home / ".local/bin" / "nyxuri").symlink_to("/usr/bin/foo")
+        (self._ctx.env.home / ".local/bin" / "laxland").symlink_to("/usr/bin/foo")
         with patch("builtins.print"):
             self.assertFalse(core.check_path_occlusion())
 
@@ -101,8 +101,8 @@ class TestEnsureSymlinkSystemMode(unittest.TestCase):
 
     def test_system_mode_does_not_create_user_link(self):
         self._ctx.env.run_mode = "system"
-        target = self._ctx.env.home / ".local/bin" / "nyxuri"
-        core.ensure_nyxuri_symlink()
+        target = self._ctx.env.home / ".local/bin" / "laxland"
+        core.ensure_laxland_symlink()
         self.assertFalse(target.exists(), "system mode must not create a user-territory link")
 
 
@@ -113,28 +113,28 @@ class TestCliLinkOwnership(unittest.TestCase):
         self._ctx = TempEnv()
         self._ctx.__enter__()
         self.env = self._ctx.env
-        self.target = self.env.home / ".local/bin" / "nyxuri"
+        self.target = self.env.home / ".local/bin" / "laxland"
 
     def tearDown(self):
         self._ctx.__exit__()
 
     def _uninstall_cli(self):
-        from nyxuri.state.uninstall import uninstall_nyxuri
+        from laxland.state.uninstall import uninstall_laxland
 
         with patch("sys.stdin.isatty", return_value=False), \
              patch("builtins.print"):
-            self.assertTrue(uninstall_nyxuri("all"))
+            self.assertTrue(uninstall_laxland("all"))
 
     def test_regular_file_survives_cli_start_and_uninstall(self):
         self.target.write_text("my launcher")
-        core.ensure_nyxuri_symlink()
+        core.ensure_laxland_symlink()
         self.assertEqual(self.target.read_text(), "my launcher")
         self._uninstall_cli()
         self.assertEqual(self.target.read_text(), "my launcher")
 
     def test_directory_survives_cli_start_and_uninstall(self):
         self.target.mkdir()
-        core.ensure_nyxuri_symlink()
+        core.ensure_laxland_symlink()
         self.assertTrue(self.target.is_dir())
         self._uninstall_cli()
         self.assertTrue(self.target.is_dir())
@@ -146,7 +146,7 @@ class TestCliLinkOwnership(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 self.target.symlink_to(destination)
-                core.ensure_nyxuri_symlink()
+                core.ensure_laxland_symlink()
                 self.assertTrue(self.target.is_symlink())
                 self.assertEqual(self.target.resolve(strict=False), destination.resolve(strict=False))
                 self._uninstall_cli()
@@ -155,10 +155,10 @@ class TestCliLinkOwnership(unittest.TestCase):
                 self.target.unlink()
 
     def test_created_link_is_kept_then_removed(self):
-        marker = self.env.state_dir / "nyxuri.link"
-        core.ensure_nyxuri_symlink()
+        marker = self.env.state_dir / "laxland.link"
+        core.ensure_laxland_symlink()
         before = self.target.lstat().st_ino
-        core.ensure_nyxuri_symlink()
+        core.ensure_laxland_symlink()
         self.assertEqual(self.target.lstat().st_ino, before)
         self.assertTrue(marker.is_file())
         self._uninstall_cli()
@@ -166,9 +166,9 @@ class TestCliLinkOwnership(unittest.TestCase):
         self.assertFalse(marker.exists())
 
     def test_cli_start_adopts_unrecorded_expected_link_and_records_marker(self):
-        self.target.symlink_to(self.env.repo_dir / "nyxuri" / "launcher.sh")
-        core.ensure_nyxuri_symlink()
-        marker = self.env.state_dir / "nyxuri.link"
+        self.target.symlink_to(self.env.repo_dir / "laxland" / "launcher.sh")
+        core.ensure_laxland_symlink()
+        marker = self.env.state_dir / "laxland.link"
         self.assertTrue(marker.is_file(), "adopted link must have marker recorded")
         self._uninstall_cli()
         self.assertFalse(self.target.is_symlink(), "adopted link is cleanly removed on uninstall")
@@ -177,12 +177,12 @@ class TestCliLinkOwnership(unittest.TestCase):
         """One-generation heal: links owned by the pre-KM5 entry (which pointed
         at install.sh, then the launcher itself) are re-pointed to the launcher."""
         self.target.symlink_to(self.env.repo_dir / "install.sh")
-        core.ensure_nyxuri_symlink()
+        core.ensure_laxland_symlink()
         self.assertEqual(
             self.target.resolve(strict=False),
-            (self.env.repo_dir / "nyxuri" / "launcher.sh").resolve(strict=False),
+            (self.env.repo_dir / "laxland" / "launcher.sh").resolve(strict=False),
         )
-        marker = self.env.state_dir / "nyxuri.link"
+        marker = self.env.state_dir / "laxland.link"
         self.assertTrue(marker.is_file())
 
     def test_dangling_nyxniri_cache_link_is_healed(self):
@@ -190,23 +190,23 @@ class TestCliLinkOwnership(unittest.TestCase):
         dangling_target = self.env.cache_dir / "install.sh"
         self.target.symlink_to(dangling_target)
         self.assertFalse(self.target.exists(), "must be a dangling link initially")
-        core.ensure_nyxuri_symlink()
+        core.ensure_laxland_symlink()
         self.assertEqual(
             self.target.resolve(strict=False),
-            (self.env.repo_dir / "nyxuri" / "launcher.sh").resolve(strict=False),
+            (self.env.repo_dir / "laxland" / "launcher.sh").resolve(strict=False),
             "dangling NyxNiri link must be healed to the current launcher",
         )
-        marker = self.env.state_dir / "nyxuri.link"
+        marker = self.env.state_dir / "laxland.link"
         self.assertTrue(marker.is_file())
 
     def test_dangling_expected_link_is_removed(self):
-        source = self.env.home / "old-nyxuri"
+        source = self.env.home / "old-laxland"
         source.mkdir()
-        (source / "nyxuri").mkdir()
-        launcher = source / "nyxuri" / "launcher.sh"
+        (source / "laxland").mkdir()
+        launcher = source / "laxland" / "launcher.sh"
         launcher.write_text("#!/bin/sh\n")
         self.env.repo_dir = source
-        core.ensure_nyxuri_symlink()
+        core.ensure_laxland_symlink()
         launcher.unlink()
         self.assertTrue(self.target.is_symlink())
         self._uninstall_cli()
@@ -214,43 +214,43 @@ class TestCliLinkOwnership(unittest.TestCase):
 
     def test_forged_marker_does_not_claim_foreign_link(self):
         foreign = self.env.home / "another-launcher"
-        marker = self.env.state_dir / "nyxuri.link"
+        marker = self.env.state_dir / "laxland.link"
         self.target.symlink_to(foreign)
         marker.write_text(f"{foreign}\n0:0\n")
-        core.ensure_nyxuri_symlink()
+        core.ensure_laxland_symlink()
         self._uninstall_cli()
         self.assertTrue(self.target.is_symlink())
 
     def test_stale_marker_does_not_claim_replaced_link(self):
-        marker = self.env.state_dir / "nyxuri.link"
-        core.ensure_nyxuri_symlink()
+        marker = self.env.state_dir / "laxland.link"
+        core.ensure_laxland_symlink()
         self.target.unlink()
         self.target.symlink_to(self.env.home / "another-launcher")
-        core.ensure_nyxuri_symlink()
+        core.ensure_laxland_symlink()
         self.assertTrue(marker.is_file())
         self._uninstall_cli()
         self.assertTrue(self.target.is_symlink())
 
     def test_owned_link_updates_to_new_launcher(self):
-        old_source = self.env.home / "old-nyxuri"
-        new_source = self.env.home / "new-nyxuri"
+        old_source = self.env.home / "old-laxland"
+        new_source = self.env.home / "new-laxland"
         for source in (old_source, new_source):
             source.mkdir()
-            (source / "nyxuri").mkdir()
-            (source / "nyxuri" / "launcher.sh").write_text("#!/bin/sh\n")
-        old_launcher = old_source / "nyxuri" / "launcher.sh"
-        new_launcher = new_source / "nyxuri" / "launcher.sh"
+            (source / "laxland").mkdir()
+            (source / "laxland" / "launcher.sh").write_text("#!/bin/sh\n")
+        old_launcher = old_source / "laxland" / "launcher.sh"
+        new_launcher = new_source / "laxland" / "launcher.sh"
         self.env.repo_dir = old_source
-        core.ensure_nyxuri_symlink()
+        core.ensure_laxland_symlink()
         self.env.repo_dir = new_source
-        core.ensure_nyxuri_symlink()
+        core.ensure_laxland_symlink()
         self.assertEqual(self.target.resolve(strict=False), new_launcher.resolve(strict=False))
         self._uninstall_cli()
         self.assertFalse(self.target.is_symlink())
 
     def test_xdg_state_home_outside_home_is_isolated(self):
         import os
-        from nyxuri.system.env import Environment, XDGLayoutError
+        from laxland.system.env import Environment, XDGLayoutError
         with patch.dict(os.environ, {"XDG_STATE_HOME": "/some/foreign/home/.local/state"}), \
              self.assertRaisesRegex(XDGLayoutError, "XDG_STATE_HOME"):
             Environment()
@@ -277,15 +277,15 @@ class TestSafeGitPullSystemBranch(unittest.TestCase):
         self._ctx.__exit__()
 
     def test_system_mode_returns_none_without_git_dir(self):
-        from nyxuri.system.net import safe_git_pull
-        with patch("nyxuri.system.net.shutil.which", return_value="/usr/bin/git"), \
+        from laxland.system.net import safe_git_pull
+        with patch("laxland.system.net.shutil.which", return_value="/usr/bin/git"), \
              patch("builtins.print"):
             result = safe_git_pull(self._ctx.env.repo_dir)
         self.assertIsNone(result, "system mode must skip git pull (return None)")
 
     def test_system_mode_pinned_checkout_returns_none_without_git_dir(self):
-        from nyxuri.system.net import safe_git_checkout_ref
-        with patch("nyxuri.system.net.shutil.which", return_value="/usr/bin/git"), \
+        from laxland.system.net import safe_git_checkout_ref
+        with patch("laxland.system.net.shutil.which", return_value="/usr/bin/git"), \
              patch("builtins.print"):
             result = safe_git_checkout_ref(self._ctx.env.repo_dir, "v1.2.3")
         self.assertIsNone(result, "system mode must skip pinned checkout (return None)")
@@ -321,7 +321,7 @@ class TestRemovePath(unittest.TestCase):
 
     def test_missing_path_is_noop(self):
         # Must not raise on a path that does not exist, and must not create it.
-        target = Path("/nonexistent/nyxuri-does-not-exist")
+        target = Path("/nonexistent/laxland-does-not-exist")
         core.remove_path(target)
         self.assertFalse(target.exists())
 

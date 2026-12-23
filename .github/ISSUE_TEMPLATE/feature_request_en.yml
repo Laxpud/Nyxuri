@@ -2,12 +2,12 @@ name: Feature Request (English)
 description: Suggest a new feature or enhancement
 title: "[Feature] "
 labels: ["enhancement"]
-assignees: ["ech678"]
+assignees: ["Laxpud"]
 body:
   - type: markdown
     attributes:
       value: |
-        Before submitting, consider whether the suggestion fits Nyxuri's principles of minimalism and order.
+        Before submitting, consider whether the suggestion fits Laxland's principles of minimalism and order.
   - type: textarea
     id: problem
     attributes:

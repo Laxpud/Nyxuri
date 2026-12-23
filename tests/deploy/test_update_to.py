@@ -29,11 +29,11 @@ class TestSafeGitCheckoutRef(unittest.TestCase):
         self._ctx.__exit__()
 
     def _run_mode(self):
-        from nyxuri.system.env import get_env
+        from laxland.system.env import get_env
         return get_env()
 
     def test_git_missing_returns_false_not_crash(self):
-        from nyxuri.system.net import safe_git_checkout_ref
+        from laxland.system.net import safe_git_checkout_ref
 
         with patch("shutil.which", return_value=None):
             with redirect_stdout(io.StringIO()):
@@ -43,7 +43,7 @@ class TestSafeGitCheckoutRef(unittest.TestCase):
 
     def test_dirty_tree_refused_returns_false(self):
         """Pinned reset is destructive: dirty tree must fail (False), never skip (None)."""
-        from nyxuri.system.net import safe_git_checkout_ref
+        from laxland.system.net import safe_git_checkout_ref
 
         env = self._run_mode()
         env.run_mode = "repo"
@@ -67,7 +67,7 @@ class TestSafeGitCheckoutRef(unittest.TestCase):
         self.assertEqual(result, False, "Dirty tree must be refused with False")
 
     def test_clean_tree_fetches_ref_with_timeouts_then_resets_to_fetch_head(self):
-        from nyxuri.system.net import safe_git_checkout_ref
+        from laxland.system.net import safe_git_checkout_ref
 
         env = self._run_mode()
         env.run_mode = "repo"
@@ -101,7 +101,7 @@ class TestSafeGitCheckoutRef(unittest.TestCase):
         self.assertIn("FETCH_HEAD", reset_cmds[0], "Reset must target FETCH_HEAD")
 
     def test_system_mode_skips_returns_none(self):
-        from nyxuri.system.net import safe_git_checkout_ref
+        from laxland.system.net import safe_git_checkout_ref
 
         env = self._run_mode()
         env.run_mode = "system"
@@ -123,7 +123,7 @@ def _quiet(fn, *args, **kwargs):
 
 
 class TestIssue139UpdateNeverClobbersUserFiles(unittest.TestCase):
-    """Issue #139: `nyxuri update` silently overwrote user-edited managed
+    """Issue #139: `laxland update` silently overwrote user-edited managed
     files (binds.kdl / config.kdl) and silently deleted user-placed files
     (fish conf.d/zz-tools.fish). The ownership carry makes both impossible:
     the swap judges every dest entry against the ledger baseline and carries
@@ -138,19 +138,19 @@ class TestIssue139UpdateNeverClobbersUserFiles(unittest.TestCase):
             encoding="utf-8")
         (plugin / "a.conf").write_text("v1\n", encoding="utf-8")
         ctx.env.plugins_src = configs
-        import nyxuri.deploy.deploy as _deploy_core
-        import nyxuri.deploy.manifest as _deploy_manifest
+        import laxland.deploy.deploy as _deploy_core
+        import laxland.deploy.manifest as _deploy_manifest
         _deploy_core._CONFIG_ITEMS_CACHE = []
         _deploy_manifest._MANIFEST_CACHE = None
         return plugin
 
     def _run_update(self, flag=""):
-        from nyxuri.deploy.workflows import offer_overwrite_upgrade
+        from laxland.deploy.workflows import offer_overwrite_upgrade
 
         captured = {}
         with patch("sys.stdin.isatty", return_value=False), \
-             patch("nyxuri.deploy.workflows.run_user_hooks", return_value=[]), \
-             patch("nyxuri.deploy.workflows.render_completion_screen") as screen:
+             patch("laxland.deploy.workflows.run_user_hooks", return_value=[]), \
+             patch("laxland.deploy.workflows.render_completion_screen") as screen:
             ok = offer_overwrite_upgrade(flag)
         if screen.call_args:
             captured["preserved"] = screen.call_args.kwargs.get("preserved_lines") or []
@@ -159,8 +159,8 @@ class TestIssue139UpdateNeverClobbersUserFiles(unittest.TestCase):
         return ok, captured
 
     def test_update_carries_edits_and_extra_files_then_force_adopts(self):
-        from nyxuri.state import store
-        from nyxuri.deploy import engine
+        from laxland.state import store
+        from laxland.deploy import engine
 
         with TempEnv() as ctx:
             plugin = self._stage_unit(ctx)
@@ -199,8 +199,8 @@ class TestIssue139UpdateNeverClobbersUserFiles(unittest.TestCase):
             self.assertEqual(engine.audit_plugins("app"), {"app": "Synced"})
 
     def test_ghost_unit_update_freezes_and_hints_adoption(self):
-        from nyxuri.state import store
-        from nyxuri.deploy import engine
+        from laxland.state import store
+        from laxland.deploy import engine
 
         with TempEnv() as ctx:
             plugin = self._stage_unit(ctx)
@@ -214,7 +214,7 @@ class TestIssue139UpdateNeverClobbersUserFiles(unittest.TestCase):
             self.assertEqual((dest / "a.conf").read_text(), "v3-era\n",
                              "an unregistered plugin's content is never overwritten")
             self.assertTrue(any("app" in line for line in captured["notices"]),
-                             "the update must point at `nyxuri on` adoption")
+                             "the update must point at `laxland on` adoption")
             self.assertIsNone(store.get_plugin("app"),
                               "the installer never invents switch state")
 

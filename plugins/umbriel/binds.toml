@@ -9,8 +9,8 @@
 "Mod+Q" = { action = "window-close", repeat = false }
 "Mod+Shift+Q" = { action = "session-quit", repeat = false }
 "Mod+Shift+R" = { action = "config-reload", repeat = false }
-"Mod+Alt+R" = { action = "spawn ~/.config/nyxuri/scripts/shell-action.sh restart", repeat = false }
-"Mod+L" = { action = "spawn ~/.config/nyxuri/scripts/shell-action.sh lock", allow_when_locked = true, repeat = false }
+"Mod+Alt+R" = { action = "spawn ~/.config/laxland/scripts/shell-action.sh restart", repeat = false }
+"Mod+L" = { action = "spawn ~/.config/laxland/scripts/shell-action.sh lock", allow_when_locked = true, repeat = false }
 "Mod+Slash" = { action = "cheatsheet-toggle", repeat = false }
 "Mod+Shift+Escape" = { action = "shortcuts-inhibit-toggle", allow_when_inhibited = true, repeat = false }
 "Mod+Alt+Escape" = { action = "screencast-clear", allow_when_locked = true, repeat = false }
@@ -18,18 +18,18 @@
 # Applications and shell
 "Mod+Return" = { action = "spawn kitty", repeat = false }
 "Mod+E" = { action = "spawn nautilus", repeat = false }
-"Mod+R" = { action = "spawn ~/.config/nyxuri/scripts/shell-action.sh launcher", repeat = false }
-"Mod+X" = { action = "spawn ~/.config/nyxuri/scripts/shell-action.sh session", repeat = false }
-"Mod+I" = { action = "spawn ~/.config/nyxuri/scripts/shell-action.sh settings", repeat = false }
-"Mod+V" = { action = "spawn ~/.config/nyxuri/scripts/shell-action.sh clipboard", repeat = false }
-"Mod+W" = { action = "spawn ~/.config/nyxuri/scripts/shell-action.sh wallpaper-picker", repeat = false }
-"Mod+Ctrl+W" = { action = "spawn ~/.config/nyxuri/scripts/shell-action.sh wallpaper-random", repeat = false }
+"Mod+R" = { action = "spawn ~/.config/laxland/scripts/shell-action.sh launcher", repeat = false }
+"Mod+X" = { action = "spawn ~/.config/laxland/scripts/shell-action.sh session", repeat = false }
+"Mod+I" = { action = "spawn ~/.config/laxland/scripts/shell-action.sh settings", repeat = false }
+"Mod+V" = { action = "spawn ~/.config/laxland/scripts/shell-action.sh clipboard", repeat = false }
+"Mod+W" = { action = "spawn ~/.config/laxland/scripts/shell-action.sh wallpaper-picker", repeat = false }
+"Mod+Ctrl+W" = { action = "spawn ~/.config/laxland/scripts/shell-action.sh wallpaper-random", repeat = false }
 "Mod+N" = { action = "spawn ~/.config/umbriel/scripts/toggle-eyecare.sh", repeat = false }
 "Mod+Grave" = { action = "scratchpad-toggle terminal", repeat = false }
 "Mod+Shift+Grave" = { action = "scratchpad-window-cycle terminal", repeat = false }
-"Mod+A" = { action = "spawn ~/.config/nyxuri/scripts/shell-action.sh radial-launcher", repeat = false }
-"Mod+MouseForward" = { action = "spawn ~/.config/nyxuri/scripts/shell-action.sh radial-launcher", repeat = false }
-"Alt+E" = { action = "spawn ~/.config/nyxuri/scripts/shell-action.sh translate", repeat = false, cooldown_ms = 500 }
+"Mod+A" = { action = "spawn ~/.config/laxland/scripts/shell-action.sh radial-launcher", repeat = false }
+"Mod+MouseForward" = { action = "spawn ~/.config/laxland/scripts/shell-action.sh radial-launcher", repeat = false }
+"Alt+E" = { action = "spawn ~/.config/laxland/scripts/shell-action.sh translate", repeat = false, cooldown_ms = 500 }
 
 # Focus and movement
 "Mod+Left" = "window-focus-or-output-left"

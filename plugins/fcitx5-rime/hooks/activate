@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from nyxuri.state.store import get_plugin
+from laxland.state.store import get_plugin
 from fcitx_assets import PATCH, SKIN, THEME, paths, receipt, seed
 
 RELOAD = ["busctl", "--user", "--auto-start=no", "call", "org.fcitx.Fcitx5", "/controller",

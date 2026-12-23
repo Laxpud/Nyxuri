@@ -24,8 +24,8 @@ class TestPlanCommands(unittest.TestCase):
         )
 
     def test_deploy_and_forms_routing(self):
-        cmds = check.plan_commands(["nyxuri/deploy/forms.py"])
-        self.assertIn(["python3", "-m", "compileall", "-q", "nyxuri"], cmds)
+        cmds = check.plan_commands(["laxland/deploy/forms.py"])
+        self.assertIn(["python3", "-m", "compileall", "-q", "laxland"], cmds)
         unit = next(c for c in cmds if c[:3] == ["python3", "-m", "unittest"])
         self.assertIn("tests/deploy/test_deploy.py", unit)
         self.assertIn("tests/test_plugin_model.py", unit)
@@ -41,10 +41,10 @@ class TestPlanCommands(unittest.TestCase):
         self.assertIn("tests/pkg/test_packaging.py", cmds[0])
 
     def test_porcelain_parser_handles_renames(self):
-        out = " M ROADMAP.md\nR  old/a.py -> nyxuri/cli.py\n?? notes/todo.md\n"
+        out = " M ROADMAP.md\nR  old/a.py -> laxland/cli.py\n?? notes/todo.md\n"
         self.assertEqual(
             check.parse_porcelain_paths(out),
-            ["ROADMAP.md", "nyxuri/cli.py", "notes/todo.md"],
+            ["ROADMAP.md", "laxland/cli.py", "notes/todo.md"],
         )
 
 
@@ -61,8 +61,8 @@ class TestHooks(unittest.TestCase):
         self.assertEqual(res.get("decision"), "deny")
         self.assertIn("物理隔离", res.get("reason", ""))
 
-    def test_pre_tool_blocks_sudo_nyxuri_and_install(self):
-        for cmd in ("sudo python3 -m nyxuri deploy", "sudo ./install.sh"):
+    def test_pre_tool_blocks_sudo_laxland_and_install(self):
+        for cmd in ("sudo python3 -m laxland deploy", "sudo ./install.sh"):
             res = check.handle_pre_tool(
                 {"toolCall": {"name": "run_command", "args": {"CommandLine": cmd}}}
             )
@@ -89,7 +89,7 @@ class TestHooks(unittest.TestCase):
             steps = res["injectSteps"]
             self.assertIsInstance(steps, list)
             msg = steps[0]["systemMessage"]["systemMessage"]
-            self.assertIn("[Nyxuri Harness]", msg)
+            self.assertIn("[Laxland Harness]", msg)
             state_path = art / "scratch" / check.STATE_FILENAME
             self.assertTrue(state_path.is_file())
             saved = json.loads(state_path.read_text(encoding="utf-8"))

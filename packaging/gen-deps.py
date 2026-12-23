@@ -11,7 +11,7 @@ T1 single-package policy — the package is a toolbox, not a desktop:
   depends    = ENGINE_DEPENDS (engine runtime only; pacman must not force
                a desktop onto the user)
   optdepends = every plugin's packages (deployable + optional, labeled by
-             plugin — `nyxuri on <plugin>` discloses and installs them)
+             plugin — `laxland on <plugin>` discloses and installs them)
              ∪ CORE_DEPS ∪ AUR_DEPS (session toolchain)
              ∪ ENGINE_OPTDEPENDS (runtime bases the shipped code spawns)
 """
@@ -38,9 +38,9 @@ ENGINE_DEPENDS = ["python"]
 # functionality degrades with an explicit message when absent).
 ENGINE_OPTDEPENDS = [
     # T2 M3: the interactive panel is Textual — a soft dependency; bare
-    # `nyxuri` prints install guidance and stays on line-mode verbs without it.
+    # `laxland` prints install guidance and stays on line-mode verbs without it.
     ("python-textual", "interactive TUI panel"),
-    # Optional wallpaper palette extraction engine (`nyxuri doctor` reports it).
+    # Optional wallpaper palette extraction engine (`laxland doctor` reports it).
     ("matugen", "wallpaper color extraction"),
 ]
 
@@ -54,8 +54,8 @@ def compute_depends(repo_root: Path):
     (sorted plugin iteration keeps output deterministic).
     """
     sys.path.insert(0, str(repo_root))
-    from nyxuri.deploy.manifest import discover_manifest_apps
-    from nyxuri.system.env import AUR_DEPS, CORE_DEPS
+    from laxland.deploy.manifest import discover_manifest_apps
+    from laxland.system.env import AUR_DEPS, CORE_DEPS
 
     depends = set(ENGINE_DEPENDS)
     optdepends = []

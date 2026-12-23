@@ -1,7 +1,7 @@
 """Behavior contracts for CLI: exit code propagation, --force path, update hooks.
 
 Safety: all tests run inside TempEnv. CLI main() calls acquire_lock, init_logger,
-ensure_nyxuri_symlink — these are patched to avoid touching real system state.
+ensure_laxland_symlink — these are patched to avoid touching real system state.
 """
 
 import os
@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch, MagicMock
 from pathlib import Path
 
-from nyxuri.system.env import PENDING_UPGRADE_ENV, PENDING_UPGRADE_MENU_ENV
+from laxland.system.env import PENDING_UPGRADE_ENV, PENDING_UPGRADE_MENU_ENV
 from tests.utils import TempEnv
 
 
@@ -28,12 +28,12 @@ class TestRetiredModuleCommands(unittest.TestCase):
     def _run(self, *argv):
         import contextlib
         import io
-        from nyxuri.cli import main
+        from laxland.cli import main
         out, err = io.StringIO(), io.StringIO()
-        with patch("sys.argv", ["nyxuri", *argv]):
-            with patch("nyxuri.cli.acquire_lock"), \
-                 patch("nyxuri.cli.init_logger"), \
-                 patch("nyxuri.cli.ensure_nyxuri_symlink"), \
+        with patch("sys.argv", ["laxland", *argv]):
+            with patch("laxland.cli.acquire_lock"), \
+                 patch("laxland.cli.init_logger"), \
+                 patch("laxland.cli.ensure_laxland_symlink"), \
                  contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 with self.assertRaises(SystemExit) as caught:
                     main()
@@ -43,9 +43,9 @@ class TestRetiredModuleCommands(unittest.TestCase):
         """KM3.5 enforcement: the alias table and every retired name are gone —
         old commands are plain unknown commands, not ghost pointers."""
         import io
-        from nyxuri.cli import COMMANDS
+        from laxland.cli import COMMANDS
 
-        with open("nyxuri/cli.py", encoding="utf-8") as fh:
+        with open("laxland/cli.py", encoding="utf-8") as fh:
             source = fh.read()
         self.assertNotIn("RETIREMENTS", source, "the alias table must stay dead")
         retired = ("deploy", "backup", "restore", "purge", "recommended",
@@ -63,7 +63,7 @@ class TestRetiredModuleCommands(unittest.TestCase):
 
 
 class TestTuiHandoff(unittest.TestCase):
-    """T2 M3: bare `nyxuri` on a tty hands off in-process to the Textual
+    """T2 M3: bare `laxland` on a tty hands off in-process to the Textual
     panel; missing python-textual offers a one-shot install — declining or a
     failed install falls back to the line-mode help, never the retired
     full-screen menus."""
@@ -71,12 +71,12 @@ class TestTuiHandoff(unittest.TestCase):
     def setUp(self):
         self._ctx = TempEnv()
         self._ctx.__enter__()
-        from nyxuri.system import i18n
+        from laxland.system import i18n
         self._old_lang = i18n.get_lang()
         i18n.set_lang("en")
 
     def tearDown(self):
-        from nyxuri.system import i18n
+        from laxland.system import i18n
         i18n.set_lang(self._old_lang)
         self._ctx.__exit__()
 
@@ -84,31 +84,31 @@ class TestTuiHandoff(unittest.TestCase):
         import contextlib
         import io
         from unittest.mock import MagicMock
-        from nyxuri.cli import main
+        from laxland.cli import main
         out, err = io.StringIO(), io.StringIO()
         stdin = MagicMock()
         stdin.isatty.return_value = True
-        with patch("sys.argv", ["nyxuri"]), patch("sys.stdin", stdin):
-            with patch("nyxuri.cli.acquire_lock"), \
-                 patch("nyxuri.cli.init_logger"), \
-                 patch("nyxuri.cli.ensure_nyxuri_symlink"), \
+        with patch("sys.argv", ["laxland"]), patch("sys.stdin", stdin):
+            with patch("laxland.cli.acquire_lock"), \
+                 patch("laxland.cli.init_logger"), \
+                 patch("laxland.cli.ensure_laxland_symlink"), \
                  contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 with self.assertRaises(SystemExit) as caught:
                     main()
         return caught.exception.code, out.getvalue(), err.getvalue()
 
     def test_bare_invocation_hands_off_to_textual(self):
-        with patch("nyxuri.tui.ensure_textual"), patch("nyxuri.tui.main", return_value=7) as tui:
+        with patch("laxland.tui.ensure_textual"), patch("laxland.tui.main", return_value=7) as tui:
             code, out, _ = self._run_main()
         tui.assert_called_once_with()
         self.assertEqual(code, 7)
 
     def test_missing_textual_offers_install_then_launches(self):
-        with patch("nyxuri.tui.ensure_textual",
+        with patch("laxland.tui.ensure_textual",
                    side_effect=[ImportError("No module named 'textual'"), None]), \
-             patch("nyxuri.tui.main", return_value=7) as tui, \
-             patch("nyxuri.system.ask.prompt_confirm", return_value=True) as ask, \
-             patch("nyxuri.system.pkg.install", return_value=True) as inst:
+             patch("laxland.tui.main", return_value=7) as tui, \
+             patch("laxland.system.ask.prompt_confirm", return_value=True) as ask, \
+             patch("laxland.system.pkg.install", return_value=True) as inst:
             code, out, _ = self._run_main()
         ask.assert_called_once_with("tui_textual_install_prompt", "y")
         inst.assert_called_once_with(["python-textual"])
@@ -116,11 +116,11 @@ class TestTuiHandoff(unittest.TestCase):
         self.assertEqual(code, 7)
 
     def test_declined_install_falls_back_to_cli_with_guidance(self):
-        with patch("nyxuri.tui.ensure_textual",
+        with patch("laxland.tui.ensure_textual",
                    side_effect=ImportError("No module named 'textual'")), \
-             patch("nyxuri.tui.main") as tui, \
-             patch("nyxuri.system.ask.prompt_confirm", return_value=False), \
-             patch("nyxuri.system.pkg.install") as inst:
+             patch("laxland.tui.main") as tui, \
+             patch("laxland.system.ask.prompt_confirm", return_value=False), \
+             patch("laxland.system.pkg.install") as inst:
             code, out, _ = self._run_main()
         inst.assert_not_called()
         tui.assert_not_called()
@@ -129,11 +129,11 @@ class TestTuiHandoff(unittest.TestCase):
         self.assertIn("Usage", out)
 
     def test_failed_install_falls_back_to_cli_with_guidance(self):
-        with patch("nyxuri.tui.ensure_textual",
+        with patch("laxland.tui.ensure_textual",
                    side_effect=ImportError("No module named 'textual'")), \
-             patch("nyxuri.tui.main") as tui, \
-             patch("nyxuri.system.ask.prompt_confirm", return_value=True), \
-             patch("nyxuri.system.pkg.install", return_value=False) as inst:
+             patch("laxland.tui.main") as tui, \
+             patch("laxland.system.ask.prompt_confirm", return_value=True), \
+             patch("laxland.system.pkg.install", return_value=False) as inst:
             code, out, _ = self._run_main()
         inst.assert_called_once_with(["python-textual"])
         tui.assert_not_called()
@@ -153,19 +153,19 @@ class TestUpdateForcePath(unittest.TestCase):
         self._ctx.__exit__()
 
     def test_force_on_fresh_machine_does_not_adopt_plugins(self):
-        from nyxuri.deploy.workflows import offer_overwrite_upgrade
+        from laxland.deploy.workflows import offer_overwrite_upgrade
 
-        with patch("nyxuri.deploy.workflows.engine.plugin_on") as on, \
-             patch("nyxuri.deploy.workflows.run_user_hooks") as hooks, \
-             patch("nyxuri.deploy.workflows.render_completion_screen"):
+        with patch("laxland.deploy.workflows.engine.plugin_on") as on, \
+             patch("laxland.deploy.workflows.run_user_hooks") as hooks, \
+             patch("laxland.deploy.workflows.render_completion_screen"):
             self.assertTrue(offer_overwrite_upgrade("--force"))
         on.assert_not_called()
         hooks.assert_not_called()
 
     def test_local_route_without_git_and_invalid_combinations(self):
-        from nyxuri.cli import _cmd_update
-        with patch("nyxuri.cli.safe_git_pull") as pull, patch("nyxuri.cli.safe_git_checkout_ref") as checkout, \
-             patch("nyxuri.cli.offer_overwrite_upgrade", return_value=True) as deploy:
+        from laxland.cli import _cmd_update
+        with patch("laxland.cli.safe_git_pull") as pull, patch("laxland.cli.safe_git_checkout_ref") as checkout, \
+             patch("laxland.cli.offer_overwrite_upgrade", return_value=True) as deploy:
             self.assertEqual(_cmd_update(["--local"]), 0)
             deploy.assert_called_once_with("--deploy")
             self.assertEqual(_cmd_update(["--force", "--local"]), 0)
@@ -189,32 +189,32 @@ class TestUserHookEntrypoints(unittest.TestCase):
         self._ctx.__exit__()
 
     def test_force_update_runs_hooks_before_completion(self):
-        from nyxuri.deploy.workflows import offer_overwrite_upgrade
+        from laxland.deploy.workflows import offer_overwrite_upgrade
 
-        from nyxuri.state.store import set_plugin
-        from nyxuri.deploy.engine import Step
+        from laxland.state.store import set_plugin
+        from laxland.deploy.engine import Step
         set_plugin("niri", state="enabled")
         events = []
-        with patch("nyxuri.deploy.workflows.backup_configs", side_effect=lambda **_: events.append("backup") or self._ctx.home), \
-             patch("nyxuri.deploy.workflows.engine.plugin_on", side_effect=lambda *args, **kwargs: events.append((args, kwargs)) or [Step("niri", True)]), \
-             patch("nyxuri.deploy.workflows._sync_gateway_scripts"), \
-             patch("nyxuri.deploy.workflows.run_user_hooks", side_effect=lambda: events.append("hooks") or []), \
-             patch("nyxuri.deploy.workflows.render_completion_screen", side_effect=lambda *_, **__: events.append("completion")):
+        with patch("laxland.deploy.workflows.backup_configs", side_effect=lambda **_: events.append("backup") or self._ctx.home), \
+             patch("laxland.deploy.workflows.engine.plugin_on", side_effect=lambda *args, **kwargs: events.append((args, kwargs)) or [Step("niri", True)]), \
+             patch("laxland.deploy.workflows._sync_gateway_scripts"), \
+             patch("laxland.deploy.workflows.run_user_hooks", side_effect=lambda: events.append("hooks") or []), \
+             patch("laxland.deploy.workflows.render_completion_screen", side_effect=lambda *_, **__: events.append("completion")):
             self.assertTrue(offer_overwrite_upgrade("--force"))
         self.assertEqual(events, ["backup", (("niri",), {"refresh": True, "force": True}), "hooks", "completion"])
 
     def test_failed_and_code_only_updates_skip_hooks(self):
-        from nyxuri.deploy.workflows import offer_overwrite_upgrade
-        from nyxuri.state.store import set_plugin
+        from laxland.deploy.workflows import offer_overwrite_upgrade
+        from laxland.state.store import set_plugin
         set_plugin("niri", state="enabled")
-        with patch("nyxuri.deploy.workflows.backup_configs", return_value=None), \
-             patch("nyxuri.deploy.workflows.engine.plugin_on") as on, \
-             patch("nyxuri.deploy.workflows.run_user_hooks") as hooks:
+        with patch("laxland.deploy.workflows.backup_configs", return_value=None), \
+             patch("laxland.deploy.workflows.engine.plugin_on") as on, \
+             patch("laxland.deploy.workflows.run_user_hooks") as hooks:
             self.assertFalse(offer_overwrite_upgrade("--force"))
         on.assert_not_called()
         hooks.assert_not_called()
 
-        with patch("nyxuri.deploy.workflows.run_user_hooks") as hooks:
+        with patch("laxland.deploy.workflows.run_user_hooks") as hooks:
             self.assertTrue(offer_overwrite_upgrade("--no-deploy"))
         hooks.assert_not_called()
 
@@ -231,16 +231,16 @@ class TestUpdateReexecHandoff(unittest.TestCase):
         self._ctx.__exit__()
 
     def _main_update(self, *flags, pull=True, checkout=True, exec_side_effect=None):
-        from nyxuri.cli import main
+        from laxland.cli import main
 
-        with patch("sys.argv", ["nyxuri", "update", *flags]):
-            with patch("nyxuri.cli.acquire_lock"), \
-                 patch("nyxuri.cli.init_logger"), \
-                 patch("nyxuri.cli.ensure_nyxuri_symlink"), \
-                 patch("nyxuri.cli.check_path_occlusion"), \
-                 patch("nyxuri.cli.safe_git_pull", return_value=True if pull else False), \
-                 patch("nyxuri.cli.safe_git_checkout_ref", return_value=True if checkout else False), \
-                 patch("nyxuri.system.env.os.execve", side_effect=exec_side_effect) as mock_exec, \
+        with patch("sys.argv", ["laxland", "update", *flags]):
+            with patch("laxland.cli.acquire_lock"), \
+                 patch("laxland.cli.init_logger"), \
+                 patch("laxland.cli.ensure_laxland_symlink"), \
+                 patch("laxland.cli.check_path_occlusion"), \
+                 patch("laxland.cli.safe_git_pull", return_value=True if pull else False), \
+                 patch("laxland.cli.safe_git_checkout_ref", return_value=True if checkout else False), \
+                 patch("laxland.system.env.os.execve", side_effect=exec_side_effect) as mock_exec, \
                  patch("builtins.print"):
                 with self.assertRaises(SystemExit) as ctx:
                     main()
@@ -253,7 +253,7 @@ class TestUpdateReexecHandoff(unittest.TestCase):
         # §9 argument-shape contract: the restart goes back through the
         # permanent launcher entry — repo/standalone runs are only importable
         # there, since launcher.sh is what seeds sys.path (#138).
-        launcher = Path(__file__).resolve().parent.parent / "nyxuri" / "launcher.sh"
+        launcher = Path(__file__).resolve().parent.parent / "laxland" / "launcher.sh"
         self.assertEqual(target, str(launcher))
         self.assertEqual(argv, [str(launcher)])
         self.assertEqual(env[PENDING_UPGRADE_ENV], "")
@@ -261,11 +261,11 @@ class TestUpdateReexecHandoff(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 0)
 
     def test_update_reexec_falls_back_to_module_without_launcher(self):
-        with patch("nyxuri.system.env.launcher_path", return_value=None):
+        with patch("laxland.system.env.launcher_path", return_value=None):
             mock_exec, ctx = self._main_update()
         target, argv, _ = mock_exec.call_args[0]
         self.assertEqual(target, sys.executable)
-        self.assertEqual(argv, [sys.executable, "-m", "nyxuri"])
+        self.assertEqual(argv, [sys.executable, "-m", "laxland"])
         self.assertEqual(ctx.exception.code, 0)
 
     def test_update_force_carries_flag(self):
@@ -293,14 +293,14 @@ class TestUpdateReexecHandoff(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 1)
 
     def test_update_keeps_foreign_cli_link(self):
-        from nyxuri.cli import main
+        from laxland.cli import main
 
-        target = self._ctx.env.home / ".local/bin" / "nyxuri"
+        target = self._ctx.env.home / ".local/bin" / "laxland"
         target.symlink_to(self._ctx.env.home / "another-launcher")
-        with patch("sys.argv", ["nyxuri", "update"]), \
-             patch("nyxuri.cli.acquire_lock"), \
-             patch("nyxuri.cli.init_logger"), \
-             patch("nyxuri.cli.safe_git_pull", return_value=None), \
+        with patch("sys.argv", ["laxland", "update"]), \
+             patch("laxland.cli.acquire_lock"), \
+             patch("laxland.cli.init_logger"), \
+             patch("laxland.cli.safe_git_pull", return_value=None), \
              patch("builtins.print"):
             with self.assertRaises(SystemExit) as ctx:
                 main()
@@ -311,7 +311,7 @@ class TestUpdateReexecHandoff(unittest.TestCase):
 
 
 class TestCliLinkOwnershipCallChains(unittest.TestCase):
-    """Install and update retain an entry Nyxuri does not own."""
+    """Install and update retain an entry Laxland does not own."""
 
     def setUp(self):
         self._ctx = TempEnv()
@@ -321,14 +321,14 @@ class TestCliLinkOwnershipCallChains(unittest.TestCase):
         self._ctx.__exit__()
 
     def test_install_keeps_foreign_cli_file(self):
-        from nyxuri.cli import main
+        from laxland.cli import main
 
-        target = self._ctx.env.home / ".local/bin" / "nyxuri"
+        target = self._ctx.env.home / ".local/bin" / "laxland"
         target.write_text("my launcher")
-        with patch("sys.argv", ["nyxuri", "install", "config"]), \
-             patch("nyxuri.cli.acquire_lock"), \
-             patch("nyxuri.cli.init_logger"), \
-             patch("nyxuri.cli.install_configs_workflow", return_value=True):
+        with patch("sys.argv", ["laxland", "install", "config"]), \
+             patch("laxland.cli.acquire_lock"), \
+             patch("laxland.cli.init_logger"), \
+             patch("laxland.cli.install_configs_workflow", return_value=True):
             with self.assertRaises(SystemExit) as ctx:
                 main()
 
@@ -347,20 +347,20 @@ class TestCheckNewDepsPostUpdate(unittest.TestCase):
         self._ctx.__exit__()
 
     def test_no_missing_deps_no_action(self):
-        from nyxuri.deploy.workflows import check_new_deps_post_update
+        from laxland.deploy.workflows import check_new_deps_post_update
 
-        with patch("nyxuri.deploy.workflows.get_missing_deps", return_value=[]):
-            with patch("nyxuri.deploy.workflows.install_selected_deps") as mock_install:
+        with patch("laxland.deploy.workflows.get_missing_deps", return_value=[]):
+            with patch("laxland.deploy.workflows.install_selected_deps") as mock_install:
                 check_new_deps_post_update()
 
         mock_install.assert_not_called()
 
     def test_missing_deps_non_interactive_auto_installs(self):
-        from nyxuri.deploy.workflows import check_new_deps_post_update
+        from laxland.deploy.workflows import check_new_deps_post_update
 
-        with patch("nyxuri.deploy.workflows.get_missing_deps", return_value=["some-pkg"]):
+        with patch("laxland.deploy.workflows.get_missing_deps", return_value=["some-pkg"]):
             with patch("sys.stdin.isatty", return_value=False):
-                with patch("nyxuri.deploy.workflows.install_selected_deps") as mock_install:
+                with patch("laxland.deploy.workflows.install_selected_deps") as mock_install:
                     with patch("builtins.print"):
                         check_new_deps_post_update()
 
@@ -382,20 +382,20 @@ class TestPendingUpgradeBranch(unittest.TestCase):
         self._ctx.__exit__()
 
     def _main_pending(self, env_extra, tty=False, offer_result=True):
-        from nyxuri.cli import main
+        from laxland.cli import main
 
         fake_stdin = MagicMock()
         fake_stdin.isatty.return_value = tty
         os.environ.update(env_extra)
 
-        with patch("sys.argv", ["nyxuri"]), \
+        with patch("sys.argv", ["laxland"]), \
              patch("sys.stdin", fake_stdin), \
-             patch("nyxuri.cli.acquire_lock"), \
-             patch("nyxuri.cli.init_logger"), \
-             patch("nyxuri.cli.ensure_nyxuri_symlink"), \
-             patch("nyxuri.cli.offer_overwrite_upgrade", return_value=offer_result) as mock_offer, \
-             patch("nyxuri.cli.check_new_deps_post_update") as mock_check, \
-             patch("nyxuri.cli._launch_tui", return_value=0) as mock_tui, \
+             patch("laxland.cli.acquire_lock"), \
+             patch("laxland.cli.init_logger"), \
+             patch("laxland.cli.ensure_laxland_symlink"), \
+             patch("laxland.cli.offer_overwrite_upgrade", return_value=offer_result) as mock_offer, \
+             patch("laxland.cli.check_new_deps_post_update") as mock_check, \
+             patch("laxland.cli._launch_tui", return_value=0) as mock_tui, \
              patch("builtins.print"):
             if tty:
                 try:
@@ -446,9 +446,9 @@ class TestDistroGuard(unittest.TestCase):
 
     def test_direct_entry_rejects_xdg_before_pkg_or_lock(self):
         import io
-        from nyxuri import cli
+        from laxland import cli
 
-        with patch.dict(os.environ, {"XDG_CACHE_HOME": "relative/cache"}), patch.object(sys, "argv", ["nyxuri", "pkg", "upgrade"]), \
+        with patch.dict(os.environ, {"XDG_CACHE_HOME": "relative/cache"}), patch.object(sys, "argv", ["laxland", "pkg", "upgrade"]), \
              patch.object(cli, "acquire_lock") as lock, patch("sys.stderr", new_callable=io.StringIO) as err, self.assertRaises(SystemExit) as stopped:
             cli.main()
         self.assertEqual(stopped.exception.code, 1)
@@ -456,10 +456,10 @@ class TestDistroGuard(unittest.TestCase):
         lock.assert_not_called()
 
     def test_install_full_blocked_on_immutable_fedora(self):
-        from nyxuri.deploy.workflows import install_configs_workflow
+        from laxland.deploy.workflows import install_configs_workflow
 
         self._ctx.release.write_text("ID=fedora\nVARIANT_ID=kinoite\n")
-        with patch("nyxuri.deploy.workflows.run_master_component_menu") as menu, \
+        with patch("laxland.deploy.workflows.run_master_component_menu") as menu, \
              patch("builtins.print") as prn:
             result = install_configs_workflow("full")
 
@@ -469,22 +469,22 @@ class TestDistroGuard(unittest.TestCase):
         self.assertIn("rpm-ostree", printed)
 
     def test_ubuntu_and_mutable_fedora_reach_fresh_install_selection(self):
-        from nyxuri.deploy.workflows import install_configs_workflow
+        from laxland.deploy.workflows import install_configs_workflow
 
         for release in ("ID=ubuntu", "ID=fedora\nVERSION_ID=45"):
-            with self.subTest(release=release), patch("nyxuri.system.platform._immutable_fedora", return_value=False), \
+            with self.subTest(release=release), patch("laxland.system.platform._immutable_fedora", return_value=False), \
                  patch("sys.stdin.isatty", return_value=True), \
-                 patch("nyxuri.deploy.workflows.run_master_component_menu", return_value=None) as menu:
+                 patch("laxland.deploy.workflows.run_master_component_menu", return_value=None) as menu:
                 self._ctx.release.write_text(release)
                 self.assertTrue(install_configs_workflow("full"))
                 menu.assert_called_once_with(is_update=False, mode="full")
 
     def test_install_config_mode_not_blocked(self):
-        from nyxuri.deploy.workflows import install_configs_workflow
+        from laxland.deploy.workflows import install_configs_workflow
 
-        with patch("nyxuri.deploy.workflows.shutil.which", return_value=None), \
+        with patch("laxland.deploy.workflows.shutil.which", return_value=None), \
              patch("sys.stdin.isatty", return_value=True), \
-             patch("nyxuri.deploy.workflows.run_master_component_menu", return_value=None), \
+             patch("laxland.deploy.workflows.run_master_component_menu", return_value=None), \
              patch("builtins.print"):
             result = install_configs_workflow("config")
 
@@ -494,21 +494,21 @@ class TestDistroGuard(unittest.TestCase):
         """组件菜单对可选插件做已装判定：走声明包名，不再读退役的 detect 字段。
 
         回归用例：R0-2 步 5 处决 ``detect`` 后，菜单曾因 ``m.detect`` 直接
-        AttributeError 崩溃（`nyxuri` 主菜单 → 应用配置）。
+        AttributeError 崩溃（`laxland` 主菜单 → 应用配置）。
         """
-        from nyxuri.deploy.workflows import run_master_component_menu
-        from nyxuri.deploy.manifest import discover_manifest_apps
+        from laxland.deploy.workflows import run_master_component_menu
+        from laxland.deploy.manifest import discover_manifest_apps
 
         probed = []
 
-        with patch("nyxuri.deploy.workflows.discover_optional_apps",
+        with patch("laxland.deploy.workflows.discover_optional_apps",
                    return_value=["zed"]), \
-             patch("nyxuri.deploy.workflows.discover_config_items",
+             patch("laxland.deploy.workflows.discover_config_items",
                    return_value=["zed"]), \
-             patch("nyxuri.deploy.workflows.is_dep_installed",
+             patch("laxland.deploy.workflows.is_dep_installed",
                    side_effect=lambda name: probed.append(name) or True), \
-             patch("nyxuri.deploy.workflows.CheckboxList") as chk, \
-             patch("nyxuri.deploy.workflows.discover_manifest_apps",
+             patch("laxland.deploy.workflows.CheckboxList") as chk, \
+             patch("laxland.deploy.workflows.discover_manifest_apps",
                    return_value=[("zed", discover_manifest_apps() and
                                   dict(discover_manifest_apps())["zed"])]):
             chk.return_value.run.return_value = []
@@ -535,7 +535,7 @@ class TestPreflightSudo(unittest.TestCase):
         return subprocess.CompletedProcess(command, returncode)
 
     def _preflight(self):
-        from nyxuri.deploy.workflows import _phase_preflight_check
+        from laxland.deploy.workflows import _phase_preflight_check
         _phase_preflight_check("full", [], False, False)
 
     def test_passwordless_sudo_skips_interactive_authentication(self):
@@ -546,7 +546,7 @@ class TestPreflightSudo(unittest.TestCase):
             return self._result(command)
 
         with patch("sys.stdin.isatty", return_value=True), \
-             patch("nyxuri.deploy.workflows.subprocess.run", side_effect=fake_run), \
+             patch("laxland.deploy.workflows.subprocess.run", side_effect=fake_run), \
              patch("sys.stdout"), \
              patch("builtins.print"):
             self._preflight()
@@ -563,7 +563,7 @@ class TestPreflightSudo(unittest.TestCase):
                     return self._result(command, 1 if len(calls) == 1 else 0)
 
                 with patch("sys.stdin.isatty", return_value=isatty), \
-                     patch("nyxuri.deploy.workflows.subprocess.run", side_effect=fake_run), \
+                     patch("laxland.deploy.workflows.subprocess.run", side_effect=fake_run), \
                      patch("sys.stdout"), \
                      patch("builtins.print"):
                     self._preflight()
@@ -580,7 +580,7 @@ class TestPreflightSudo(unittest.TestCase):
                     return self._result(command, 1)
 
                 with patch("sys.stdin.isatty", return_value=isatty), \
-                     patch("nyxuri.deploy.workflows.subprocess.run", side_effect=fake_run), \
+                     patch("laxland.deploy.workflows.subprocess.run", side_effect=fake_run), \
                      patch("sys.stdout"), \
                      patch("builtins.print"), \
                      self.assertRaises(SystemExit) as ctx:
@@ -600,24 +600,24 @@ class TestCoreVerbs(unittest.TestCase):
     def setUp(self):
         self._ctx = TempEnv()
         self._ctx.__enter__()
-        from nyxuri.system import i18n
+        from laxland.system import i18n
         self._old_lang = i18n.get_lang()
         i18n.set_lang("en")
 
     def tearDown(self):
-        from nyxuri.system import i18n
+        from laxland.system import i18n
         i18n.set_lang(self._old_lang)
         self._ctx.__exit__()
 
     def _run(self, *argv):
         import contextlib
         import io
-        from nyxuri.cli import main
+        from laxland.cli import main
         out, err = io.StringIO(), io.StringIO()
-        with patch("sys.argv", ["nyxuri", *argv]):
-            with patch("nyxuri.cli.acquire_lock"), \
-                 patch("nyxuri.cli.init_logger"), \
-                 patch("nyxuri.cli.ensure_nyxuri_symlink"), \
+        with patch("sys.argv", ["laxland", *argv]):
+            with patch("laxland.cli.acquire_lock"), \
+                 patch("laxland.cli.init_logger"), \
+                 patch("laxland.cli.ensure_laxland_symlink"), \
                  contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 with self.assertRaises(SystemExit) as caught:
                     main()
@@ -653,8 +653,8 @@ class TestCoreVerbs(unittest.TestCase):
 
     def test_list_resolves_shared_living_paths(self):
         pictures = self._ctx.home / "Photos"
-        with patch("nyxuri.system.env.get_pics_dir", return_value=pictures):
-            for plugin, target in [("laxpud-icons", self._ctx.home / ".local/share/icons/Laxpud-Icons"),
+        with patch("laxland.system.env.get_pics_dir", return_value=pictures):
+            for plugin, target in [("icons", self._ctx.home / ".local/share/icons/Laxland-Icons"),
                                    ("wallpapers", pictures / "Wallpapers")]:
                 code, output, error = self._run("list", plugin)
                 self.assertEqual(code, 0, error)
@@ -667,16 +667,16 @@ class TestCoreVerbs(unittest.TestCase):
     # -- verb wiring ----------------------------------------------------
 
     def test_on_forwards_form_and_injected_installer(self):
-        from nyxuri.cli import _package_installer
-        from nyxuri.deploy.engine import Step
+        from laxland.cli import _package_installer
+        from laxland.deploy.engine import Step
         captured = {}
 
         def fake_unit_on(plugin, *, form=None, install_packages=None):
             captured.update(plugin=plugin, form=form, installer=install_packages)
             return [Step(plugin, True, "enabled")]
 
-        with patch("nyxuri.cli.engine.plugin_on", side_effect=fake_unit_on), \
-             patch("nyxuri.cli.engine.missing_packages", return_value=[]):
+        with patch("laxland.cli.engine.plugin_on", side_effect=fake_unit_on), \
+             patch("laxland.cli.engine.missing_packages", return_value=[]):
             code, out, _ = self._run("on", "kitty", "--form", "dark")
         self.assertEqual(code, 0)
         self.assertEqual(captured["plugin"], "kitty")
@@ -690,18 +690,18 @@ class TestCoreVerbs(unittest.TestCase):
         self.assertEqual(code, 2)
 
     def test_on_reports_missing_packages_failure(self):
-        from nyxuri.deploy.engine import Step
+        from laxland.deploy.engine import Step
         steps = [Step("kitty", False, "missing-packages: kitty, fish")]
-        with patch("nyxuri.cli.engine.plugin_on", return_value=steps), \
-             patch("nyxuri.cli.engine.missing_packages", return_value=[]):
+        with patch("laxland.cli.engine.plugin_on", return_value=steps), \
+             patch("laxland.cli.engine.missing_packages", return_value=[]):
             code, out, _ = self._run("on", "kitty")
         self.assertEqual(code, 1)
         self.assertIn("missing declared packages: kitty, fish", out)
 
     def test_off_forwards_cascade_flag(self):
-        from nyxuri.deploy.engine import Step
-        with patch("nyxuri.cli.engine.plan_off", return_value=["kitty"]) as plan, \
-             patch("nyxuri.cli.engine.plugin_off",
+        from laxland.deploy.engine import Step
+        with patch("laxland.cli.engine.plan_off", return_value=["kitty"]) as plan, \
+             patch("laxland.cli.engine.plugin_off",
                    return_value=[Step("kitty", True, "disabled")]) as off:
             code, out, _ = self._run("off", "kitty", "--cascade")
         plan.assert_called_once_with("kitty")
@@ -710,8 +710,8 @@ class TestCoreVerbs(unittest.TestCase):
         self.assertIn("disabled", out)
 
     def test_off_blocked_without_cascade_never_transacts(self):
-        with patch("nyxuri.cli.engine.plan_off", return_value=["kitty", "bar"]) as plan, \
-             patch("nyxuri.cli.engine.plugin_off") as off:
+        with patch("laxland.cli.engine.plan_off", return_value=["kitty", "bar"]) as plan, \
+             patch("laxland.cli.engine.plugin_off") as off:
             code, _, err = self._run("off", "kitty")
         plan.assert_called_once_with("kitty")
         off.assert_not_called()
@@ -727,10 +727,10 @@ class TestCoreVerbs(unittest.TestCase):
         self.assertIn("niri", out)
 
     def test_list_header_aligns_with_row_columns(self):
-        """`nyxuri list` header shares the row grid (2sp + 24 + 12), composed in
+        """`laxland list` header shares the row grid (2sp + 24 + 12), composed in
         code with display-width padding — never hand-spaced translation strings."""
         import re
-        from nyxuri.system.width import ANSI_ESCAPE_RE
+        from laxland.system.width import ANSI_ESCAPE_RE
 
         code, out, _ = self._run("list")
         self.assertEqual(code, 0)
@@ -745,9 +745,9 @@ class TestCoreVerbs(unittest.TestCase):
         self.assertEqual(header_cols[2][0], tokens[2][0], "Form column must start on the row grid")
 
     def test_doctor_bare_prints_audit_then_checkup(self):
-        with patch("nyxuri.cli.engine.audit_plugins",
+        with patch("laxland.cli.engine.audit_plugins",
                    return_value={"kitty": "Synced", "fish": "Ghost"}) as audit, \
-             patch("nyxuri.cli.run_doctor", return_value=True) as checkup:
+             patch("laxland.cli.run_doctor", return_value=True) as checkup:
             code, out, _ = self._run("doctor")
         audit.assert_called_once_with(None)
         checkup.assert_called_once()
@@ -756,8 +756,8 @@ class TestCoreVerbs(unittest.TestCase):
         self.assertIn("Ghost", out)
 
     def test_doctor_unit_arg_skips_system_checkup(self):
-        with patch("nyxuri.cli.engine.audit_plugins", return_value={}) as audit, \
-             patch("nyxuri.cli.run_doctor", return_value=True) as checkup:
+        with patch("laxland.cli.engine.audit_plugins", return_value={}) as audit, \
+             patch("laxland.cli.run_doctor", return_value=True) as checkup:
             code, _, _ = self._run("doctor", "kitty")
         audit.assert_called_once_with("kitty")
         checkup.assert_not_called()
@@ -772,7 +772,7 @@ class TestCoreVerbs(unittest.TestCase):
         self.assertTrue("未知命令" in err or "nknown command" in err, err)
 
     def test_snapshot_list_delegates_to_backup_listing(self):
-        with patch("nyxuri.cli.list_backups") as listing:
+        with patch("laxland.cli.list_backups") as listing:
             code, _, _ = self._run("snapshot", "list")
         listing.assert_called_once()
         self.assertEqual(code, 0)
@@ -780,20 +780,20 @@ class TestCoreVerbs(unittest.TestCase):
 
 class TestTypeAnnotationsIntegrity(unittest.TestCase):
     """PEP 649 (Python 3.14) defers annotations, which can hide NameError until Python <=3.13.
-    Force evaluation of __annotations__ across all nyxuri symbols."""
+    Force evaluation of __annotations__ across all laxland symbols."""
 
-    def test_all_nyxuri_type_annotations_resolve(self):
+    def test_all_laxland_type_annotations_resolve(self):
         import importlib
         import inspect
         import pkgutil
-        import nyxuri
+        import laxland
 
-        from nyxuri.tui import runtime_problem
+        from laxland.tui import runtime_problem
 
         optional_ui = not runtime_problem()
         errors = []
-        for _, modname, _ in pkgutil.walk_packages(nyxuri.__path__, prefix="nyxuri."):
-            if not optional_ui and modname.startswith("nyxuri.tui.") and modname != "nyxuri.tui.__main__":
+        for _, modname, _ in pkgutil.walk_packages(laxland.__path__, prefix="laxland."):
+            if not optional_ui and modname.startswith("laxland.tui.") and modname != "laxland.tui.__main__":
                 continue
             mod = importlib.import_module(modname)
             for name, obj in inspect.getmembers(mod):
@@ -810,7 +810,7 @@ if __name__ == "__main__":
 
 
 class TestShellRestartDispatch(unittest.TestCase):
-    """`nyxuri shell restart` delegates to the shell state machine and maps its
+    """`laxland shell restart` delegates to the shell state machine and maps its
     tuple result onto the CLI exit code (no second implementation in cli.py)."""
 
     def setUp(self):
@@ -823,21 +823,21 @@ class TestShellRestartDispatch(unittest.TestCase):
     def _run(self, *argv):
         import contextlib
         import io
-        from nyxuri.cli import _cmd_shell
+        from laxland.cli import _cmd_shell
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = _cmd_shell(list(argv))
         return code, out.getvalue(), err.getvalue()
 
     def test_restart_reports_success(self):
-        with patch("nyxuri.system.shell.restart_shell",
+        with patch("laxland.system.shell.restart_shell",
                    return_value=(True, "noctalia restarted (PID: 9)")):
             code, out, _err = self._run("restart")
         self.assertEqual(code, 0)
         self.assertIn("noctalia restarted (PID: 9)", out)
 
     def test_restart_failure_returns_1_on_stderr(self):
-        with patch("nyxuri.system.shell.restart_shell",
+        with patch("laxland.system.shell.restart_shell",
                    return_value=(False, "screen is locked")):
             code, out, err = self._run("restart")
         self.assertEqual(code, 1)
@@ -870,7 +870,7 @@ class TestRepoAndUpdateCLI(unittest.TestCase):
 
     def test_repo_lifecycle_json_and_list_json(self):
         import json
-        from nyxuri.cli import _cmd_add, _cmd_list, _cmd_repo, _cmd_update
+        from laxland.cli import _cmd_add, _cmd_list, _cmd_repo, _cmd_update
 
         code, out, _ = self._run_fn(_cmd_repo, "list", "--json")
         self.assertEqual(code, 0)

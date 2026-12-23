@@ -1,4 +1,4 @@
-# Motion physics aligned with Nyxuri Niri spring feel
+# Motion physics aligned with Laxland Niri spring feel
 
 [animation.springs]
 # ~1.10x calmer than raw Niri spring stiffness (midpoint tuned for Umbriel finishSpringTail & MonotonicEasing)

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Nyxuri multi-app scratchpad toggle
+# Laxland multi-app scratchpad toggle
 # Controls floating scratchpad lifecycle for Kitty, Mission Center, Nautilus, and custom apps.
 
 # shellcheck disable=SC2317
@@ -8,7 +8,7 @@ set -uo pipefail
 is_plugin_enabled() {
     local pid="$1"
     local state_root="${XDG_STATE_HOME:-$HOME/.local/state}"
-    local state_file="$state_root/nyxuri/state.json"
+    local state_file="$state_root/laxland/state.json"
     [ ! -r "$state_file" ] && [ -r "$state_root/NyxNiri/state.json" ] && state_file="$state_root/NyxNiri/state.json"
     [ -r "$state_file" ] || return 0
     if command -v jq >/dev/null 2>&1; then
@@ -25,9 +25,9 @@ find_action_tool() {
     local data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
     local config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
 
-    # 1. Search living and data paths for third-party Nyxuri plugins
+    # 1. Search living and data paths for third-party Laxland plugins
     local dir
-    for dir in "$config_home/nyxuri/plugins" "$data_home/nyxuri/plugins"; do
+    for dir in "$config_home/laxland/plugins" "$data_home/laxland/plugins"; do
         [ -d "$dir" ] || continue
         for p in "$dir"/*; do
             [ -d "$p" ] || continue
@@ -70,7 +70,7 @@ TARGET_APP="${1:-kitty}"
 
 # ── Serialization Lock ──────────────────────────────────────────────
 LOCK_NAME=$(printf '%s' "$TARGET_APP" | tr -c 'a-zA-Z0-9_' '_')
-exec 9>"${XDG_RUNTIME_DIR:-/tmp}/nyxuri-${UID}-scratch-${LOCK_NAME}.lock"
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/laxland-${UID}-scratch-${LOCK_NAME}.lock"
 flock -n 9 || exit 0
 
 case "$TARGET_APP" in
@@ -135,7 +135,7 @@ case "$TARGET_APP" in
             else
                 msg="Mission Center 未安装 / Not installed (sudo pacman -S mission-center)"
                 echo "$msg" >&2
-                command -v notify-send >/dev/null 2>&1 && notify-send -a "Nyxuri" "Mission Center" "$msg"
+                command -v notify-send >/dev/null 2>&1 && notify-send -a "Laxland" "Mission Center" "$msg"
                 exit 1
             fi
         elif [ -n "$ACTIVE_WS" ] && [ -n "${win_ws:-}" ] && [ "$win_ws" != "$ACTIVE_WS" ]; then
@@ -194,7 +194,7 @@ case "$TARGET_APP" in
 
     clean|clean-cache.py|\~/.config/fish/clean-cache.py|"$HOME/.config/fish/clean-cache.py")
         # Older preserved Orbit menus still carry the former script path.
-        niri msg action spawn -- kitty --app-id "scratchpad" -e nyxuri clean
+        niri msg action spawn -- kitty --app-id "scratchpad" -e laxland clean
         ;;
 
     *)

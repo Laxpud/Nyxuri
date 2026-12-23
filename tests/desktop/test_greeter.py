@@ -1,7 +1,7 @@
 """Behavior contracts for the Noctalia Greeter plugin hooks (KM3).
 
 The hooks live at configs/greeter/hooks/{activate,deactivate} and are
-imported as modules — same helper names as the retired nyxuri.modules
+imported as modules — same helper names as the retired laxland.modules
 code, minus package installation (the transaction preflight owns that)
 and minus the engine logger (hooks print).
 """
@@ -114,13 +114,13 @@ class TestGreeterInstall(unittest.TestCase):
         self.assertEqual(calls[:4], [
             ["sudo", "cat", str(config)],
             ["sudo", "cat", str(polkit)],
-            ["sudo", "cp", "-n", "--", str(config), f"{config}.nyxuri.bak"],
-            ["sudo", "cp", "-n", "--", str(polkit), f"{polkit}.nyxuri.bak"],
+            ["sudo", "cp", "-n", "--", str(config), f"{config}.laxland.bak"],
+            ["sudo", "cp", "-n", "--", str(polkit), f"{polkit}.laxland.bak"],
         ])
-        self.assertIn(["sudo", "rm", "-f", f"{config}.nyxuri.bak"], calls)
-        self.assertIn(["sudo", "rm", "-f", f"{polkit}.nyxuri.bak"], calls)
-        self.assertFalse(Path(f"{config}.nyxuri.bak").exists())
-        self.assertFalse(Path(f"{polkit}.nyxuri.bak").exists())
+        self.assertIn(["sudo", "rm", "-f", f"{config}.laxland.bak"], calls)
+        self.assertIn(["sudo", "rm", "-f", f"{polkit}.laxland.bak"], calls)
+        self.assertFalse(Path(f"{config}.laxland.bak").exists())
+        self.assertFalse(Path(f"{polkit}.laxland.bak").exists())
 
     def test_failed_setup_keeps_existing_backups(self):
         config = self._ctx.env.home / "greetd" / "config.toml"
@@ -129,8 +129,8 @@ class TestGreeterInstall(unittest.TestCase):
         config.parent.mkdir(parents=True)
         config.write_text("old config", encoding="utf-8")
         polkit.write_text("old rule", encoding="utf-8")
-        config_backup = Path(f"{config}.nyxuri.bak")
-        polkit_backup = Path(f"{polkit}.nyxuri.bak")
+        config_backup = Path(f"{config}.laxland.bak")
+        polkit_backup = Path(f"{polkit}.laxland.bak")
         config_backup.write_text("keep config", encoding="utf-8")
         polkit_backup.write_text("keep rule", encoding="utf-8")
         calls = []
@@ -179,12 +179,12 @@ class TestGreeterInstall(unittest.TestCase):
             calls.append(argv)
             if argv[:2] == ["sudo", "cat"]:
                 return _result(stdout=Path(argv[-1]).read_text(encoding="utf-8"))
-            if argv == ["sudo", "cp", "-n", "--", str(config), f"{config}.nyxuri.bak"]:
+            if argv == ["sudo", "cp", "-n", "--", str(config), f"{config}.laxland.bak"]:
                 Path(argv[-1]).write_bytes(config.read_bytes())
                 return _result()
-            if argv == ["sudo", "cp", "-n", "--", str(polkit), f"{polkit}.nyxuri.bak"]:
+            if argv == ["sudo", "cp", "-n", "--", str(polkit), f"{polkit}.laxland.bak"]:
                 return _result(1)
-            if argv == ["sudo", "rm", "-f", f"{config}.nyxuri.bak"]:
+            if argv == ["sudo", "rm", "-f", f"{config}.laxland.bak"]:
                 Path(argv[-1]).unlink(missing_ok=True)
             return _result()
 
@@ -201,9 +201,9 @@ class TestGreeterInstall(unittest.TestCase):
         self.assertEqual(calls, [
             ["sudo", "cat", str(config)],
             ["sudo", "cat", str(polkit)],
-            ["sudo", "cp", "-n", "--", str(config), f"{config}.nyxuri.bak"],
-            ["sudo", "cp", "-n", "--", str(polkit), f"{polkit}.nyxuri.bak"],
-            ["sudo", "rm", "-f", f"{config}.nyxuri.bak"],
+            ["sudo", "cp", "-n", "--", str(config), f"{config}.laxland.bak"],
+            ["sudo", "cp", "-n", "--", str(polkit), f"{polkit}.laxland.bak"],
+            ["sudo", "rm", "-f", f"{config}.laxland.bak"],
         ])
         self.assertEqual(config.read_bytes(), b"old config\n")
         self.assertEqual(polkit.read_bytes(), b"old rule\n")
@@ -394,7 +394,7 @@ class TestGreeterInstall(unittest.TestCase):
         self.assertNotEqual(result, 0)
         self.assertEqual(calls, [
             ["sudo", "cat", str(config)],
-            ["sudo", "cp", "-n", "--", str(config), f"{config}.nyxuri.bak"],
+            ["sudo", "cp", "-n", "--", str(config), f"{config}.laxland.bak"],
         ])
 
     def test_state_directory_and_polkit_failures_propagate(self):

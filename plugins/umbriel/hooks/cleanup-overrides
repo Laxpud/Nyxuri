@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""umbriel off-hook: remove the Nyxuri-managed systemd --overrides drop-in."""
+"""umbriel off-hook: remove the Laxland-managed systemd --overrides drop-in."""
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-MARKER = "# Managed by Nyxuri (plugins/umbriel). Enables Umbriel native persisted overrides."
-DROPIN_NAME = "nyxuri-overrides.conf"
+MARKER = "# Managed by Laxland (plugins/umbriel). Enables Umbriel native persisted overrides."
+DROPIN_NAME = "laxland-overrides.conf"
 
 
 def _dropin_path() -> Path:

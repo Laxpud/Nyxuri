@@ -1,5 +1,5 @@
 """
-Nyxuri wallpaper picker backend
+Laxland wallpaper picker backend
 Executes wallpaper switching for static images and live video wallpapers, synchronized with Noctalia & mpvpaper plugin state.
 """
 

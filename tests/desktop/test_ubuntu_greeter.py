@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-from nyxuri.system import greeter
+from laxland.system import greeter
 from tests.desktop.hooks import load_hook
 from tests.utils import TempEnv
 
@@ -81,9 +81,9 @@ class TestUbuntuHooks(unittest.TestCase):
     def setUp(self):
         self.env = self.enterContext(TempEnv())
         self.hook = load_hook("greeter", "ubuntu_greeter.py")
-        self.record = self.env.home / "nyxuri-display-manager"
+        self.record = self.env.home / "laxland-display-manager"
         self.rule = self.env.home / "50-noctalia-greeter.rules"
-        self.backup = Path(f"{self.rule}.nyxuri.bak")
+        self.backup = Path(f"{self.rule}.laxland.bak")
         self.selection = "gdm"
         self.enterContext(patch.object(self.hook, "GREETER_DM_STATE", self.record))
         self.enterContext(patch.object(self.hook, "GREETER_POLKIT_RULE", self.rule))

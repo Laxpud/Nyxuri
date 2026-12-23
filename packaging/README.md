@@ -1,6 +1,6 @@
 # packaging — AUR 上架手册
 
-单包全量 `nyxuri-git`：引擎 + `plugins/` + `shell/` 同船，`.system-install` 标记
+单包全量 `laxland-git`：引擎 + `plugins/` + `shell/` 同船，`.system-install` 标记
 驱动系统包模式（更新交给 pacman，引擎不越权 git pull）。首次克隆由
 `makepkg` 拉取主仓历史（实测 ~161 MiB，仅首次；后续增量仅数 KB），最终
 安装包约 1.9 MiB。
@@ -9,14 +9,14 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `PKGBUILD` | 包配方。`depends` 只有引擎运行时（`python`）；每个插件的包都在 `optdepends`——`nyxuri on <plugin>` 披露并代装，pacman 不强塞桌面 |
+| `PKGBUILD` | 包配方。`depends` 只有引擎运行时（`python`）；每个插件的包都在 `optdepends`——`laxland on <plugin>` 披露并代装，pacman 不强塞桌面 |
 | `gen-deps.py` | 依赖数组自动汇聚：加插件只动 `plugins/*/manifest.toml`，跑 `python3 packaging/gen-deps.py --update` 重写生成块。`ENGINE_OPTDEPENDS` 准入标准：仓库代码直接 spawn 它，或无条件引用它（QML 模块、图标字体） |
-| `nyxuri-git.install` | libalpm 提示钩子：升级只换 `/usr/share/nyxuri` 蓝图，永不自动重部署用户配置 |
+| `laxland-git.install` | libalpm 提示钩子：升级只换 `/usr/share/laxland` 蓝图，永不自动重部署用户配置 |
 
-## 发布流程（nyxuri-git 已上架；以下是元数据同步与复验流程）
+## 发布流程（laxland-git 已上架；以下是元数据同步与复验流程）
 
 **分工契约**：`packaging/` 是唯一真值源，AUR 仓库只收三件套（PKGBUILD、
-.SRCINFO、nyxuri-git.install）。维护者 Yulliil；上游作者 Echoes678 暂无
+.SRCINFO、laxland-git.install）。维护者 Yulliil；上游作者 Echoes678 暂无
 AUR 账号（注册关闭，可在 aur-general 邮件列表申请手动建号；拿到账号后
 由 Yulliil 加 co-maintainer，或 disown/adopt 接管）。
 
@@ -26,23 +26,23 @@ AUR 账号（注册关闭，可在 aur-general 邮件列表申请手动建号；
 钩子、source 地址。漂移自查（在 AUR 克隆内跑）：
 
 ```bash
-diff <(curl -s https://raw.githubusercontent.com/ech678/Nyxuri/main/packaging/PKGBUILD) PKGBUILD
+diff <(curl -s https://raw.githubusercontent.com/Laxpud/laxland/main/packaging/PKGBUILD) PKGBUILD
 ```
 
 **维护交接卡**（同步元数据的机械操作，约 1 分钟；AUR 账号设置页挂 SSH
 key，验证 `ssh aur@aur.archlinux.org` → `HI <user>!`）：
 
 ```bash
-nyx=<Nyxuri 克隆路径> aur=<AUR 克隆路径>
+nyx=<Laxland 克隆路径> aur=<AUR 克隆路径>
 cd "$nyx" && git pull --ff-only
-cp packaging/PKGBUILD packaging/nyxuri-git.install "$aur/"
+cp packaging/PKGBUILD packaging/laxland-git.install "$aur/"
 cd "$aur" && makepkg --printsrcinfo > .SRCINFO
 git add -A && git commit -m "sync: packaging@$(git -C "$nyx" rev-parse --short HEAD)" && git push
 ```
 
 **发布前复验**：`cd packaging && extra-x86_64-build`（devtools），随后
-`namcap nyxuri-git-*.pkg.tar.zst` 对照下方假阳性清单，E 级应只剩已定性
-条目；用户通道冒烟 `paru -S nyxuri-git && HOME=$(mktemp -d) /usr/bin/nyxuri test`。
+`namcap laxland-git-*.pkg.tar.zst` 对照下方假阳性清单，E 级应只剩已定性
+条目；用户通道冒烟 `paru -S laxland-git && HOME=$(mktemp -d) /usr/bin/laxland test`。
 
 **门面**：`README.md` / `README.zh-CN.md` Install 段 AUR 置顶（Git 仓库段
 降级为「开发」），`humans-wiki/Home.md` / `Home-zh.md` 顶部 Install 块，

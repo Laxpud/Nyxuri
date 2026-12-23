@@ -1,5 +1,5 @@
 """
-Single-instance and toggle-close lock for the Nyxuri wallpaper picker.
+Single-instance and toggle-close lock for the Laxland wallpaper picker.
 Ensures atomic single-instance execution. If another instance is running, sends SIGTERM to toggle-close it.
 """
 

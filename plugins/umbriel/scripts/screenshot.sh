@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Nyxuri screenshot helper for Umbriel (region | screen | window).
+# Laxland screenshot helper for Umbriel (region | screen | window).
 set -euo pipefail
 
 mode="${1:-region}"
-out_dir="${NYXURI_SCREENSHOT_DIR:-$HOME/Pictures/Screenshots}"
+out_dir="${LAXLAND_SCREENSHOT_DIR:-$HOME/Pictures/Screenshots}"
 mkdir -p "$out_dir"
 file="$out_dir/Screenshot from $(date '+%Y-%m-%d %H-%M-%S').png"
 

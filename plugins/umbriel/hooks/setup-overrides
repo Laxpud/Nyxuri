@@ -3,7 +3,7 @@
 
 Safety guard: probes `umbriel --help` first. Tagged Umbriel v1.1.0 does not
 support `--overrides`; in that case this hook skips drop-in creation (and
-removes any stale Nyxuri-managed drop-in) so login never breaks.
+removes any stale Laxland-managed drop-in) so login never breaks.
 """
 import os
 import shutil
@@ -12,8 +12,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-MARKER = "# Managed by Nyxuri (plugins/umbriel). Enables Umbriel native persisted overrides."
-DROPIN_NAME = "nyxuri-overrides.conf"
+MARKER = "# Managed by Laxland (plugins/umbriel). Enables Umbriel native persisted overrides."
+DROPIN_NAME = "laxland-overrides.conf"
 
 
 def _dropin_path() -> Path:
@@ -84,7 +84,7 @@ def _write_atomic(path: Path, content: str) -> None:
 
 def main() -> int:
     path = _dropin_path()
-    umbriel_bin = os.environ.get("NYXURI_UMBRIEL_BIN") or shutil.which("umbriel")
+    umbriel_bin = os.environ.get("LAXLAND_UMBRIEL_BIN") or shutil.which("umbriel")
     if not umbriel_bin or not _supports_overrides(umbriel_bin):
         if _remove_managed(path):
             _daemon_reload()
@@ -94,7 +94,7 @@ def main() -> int:
         f"{MARKER}\n"
         "[Service]\n"
         "ExecStart=\n"
-        f"ExecStart={umbriel_bin} --overrides %S/nyxuri/umbriel-overrides.toml\n"
+        f"ExecStart={umbriel_bin} --overrides %S/laxland/umbriel-overrides.toml\n"
     )
     _write_atomic(path, content)
     _daemon_reload()

@@ -1,12 +1,12 @@
 #!/bin/bash
-# Nyxuri EyeCare toggle and startup sync
+# Laxland EyeCare toggle and startup sync
 # The script exits after reconciling effects.kdl and wlsunset.
 #
 # shellcheck disable=SC2317  # commands invoked via ||/&& intentional control flow
 set -uo pipefail
 
 # Serialize rapid toggles and startup sync.
-exec 9> "${XDG_RUNTIME_DIR:-/tmp}/nyxuri-${UID}-eyecare.lock"
+exec 9> "${XDG_RUNTIME_DIR:-/tmp}/laxland-${UID}-eyecare.lock"
 flock -w 5 9 || exit 1
 #
 # On/off state is derived from where effects.kdl points (eyecare target = ON)
@@ -23,7 +23,7 @@ NORMAL_EFFECTS="$NIRI_DIR/effects_normal.kdl"
 EYECARE_EFFECTS="$NIRI_DIR/effects_eyecare.kdl"
 
 # Desired EyeCare warm color temperature (in Kelvin: 5500K for subtle natural warmth)
-EYECARE_TEMP="${NYXURI_EYECARE_TEMP:-5500}"
+EYECARE_TEMP="${LAXLAND_EYECARE_TEMP:-5500}"
 TEMP_FILE="$NIRI_DIR/eyecare_temp"
 if [ -f "$TEMP_FILE" ]; then
     read -r FILE_TEMP < "$TEMP_FILE" 2>/dev/null || true
@@ -33,7 +33,7 @@ if [ -f "$TEMP_FILE" ]; then
 fi
 
 # Log for reload failures / self-healing events (empty on success)
-LOG_FILE="${XDG_RUNTIME_DIR:-/tmp}/nyxuri-eyecare.log"
+LOG_FILE="${XDG_RUNTIME_DIR:-/tmp}/laxland-eyecare.log"
 
 HAS_NOCTALIA=false
 if command -v noctalia >/dev/null 2>&1; then

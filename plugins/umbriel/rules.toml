@@ -16,19 +16,19 @@ modal = false
 # Layer rules
 # ==============================================================================
 
-# Nyxuri Shell bar sits on the wallpaper: keep cheap cached blur.
+# Laxland Shell bar sits on the wallpaper: keep cheap cached blur.
 [[layer_rule]]
-match.namespace = "^nyxuri-shell-bar$"
+match.namespace = "^laxland-shell-bar$"
 blur = true
 blur_ignore_alpha = 0.4
 blur_popups = true
 blur_optimized = true
 
-# Nyxuri Shell overlays open over windows: blur live content behind them.
+# Laxland Shell overlays open over windows: blur live content behind them.
 [[layer_rule]]
 match.namespace = [
-    "^nyxuri-shell-(sidebars|spotlight|notifications|session|clipboard|shortcut-map|bluetooth-pairing)$",
-    "^nyxuri:dock$",
+    "^laxland-shell-(sidebars|spotlight|notifications|session|clipboard|shortcut-map|bluetooth-pairing)$",
+    "^laxland:dock$",
 ]
 blur = true
 blur_ignore_alpha = 0.4
@@ -75,19 +75,19 @@ default_floating = true
 default_floating_size = { width = 0.5, height = 0.45 }
 default_position = { x = 0, y = 40, anchor = "top" }
 
-# Quickshell, Nyxuri Settings, Noctalia, and Umbriel portals
+# Quickshell, Laxland Settings, Noctalia, and Umbriel portals
 [[window_rule]]
 match.app_id = "^org\\.quickshell$"
 default_floating = true
 
 [[window_rule]]
 match.app_id = "^org\\.quickshell$"
-match.title = "^nyxuri-settings"
+match.title = "^laxland-settings"
 default_floating = true
 default_floating_size = { width = 0.65, height = 0.75 }
 
 [[window_rule]]
-match.app_id = ["^dev\\.noctalia\\.Noctalia$", "^org\\.nyxuri\\.Settings$"]
+match.app_id = ["^dev\\.noctalia\\.Noctalia$", "^org\\.laxland\\.Settings$"]
 default_floating = true
 default_floating_size = { width = 0.65, height = 0.75 }
 

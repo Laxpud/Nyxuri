@@ -2,16 +2,16 @@
 # Wallpaper pack installer — clones the external collection into the unit's
 # shared living area (XDG Pictures/Wallpapers, e.g. ~/图片/Wallpapers).
 # Existing files are never overwritten; the pack is user-domain content, not
-# ledger-tracked. The engine passes the resolved area via NYXURI_UNIT_DEST;
+# ledger-tracked. The engine passes the resolved area via LAXLAND_UNIT_DEST;
 # a manual run falls back to the XDG user dir itself.
 #
 # Manual:  units/wallpapers/hooks/install-pack   (or via the deployed copy)
 # Requires: git
 set -euo pipefail
 
-DEST="${NYXURI_UNIT_DEST:-$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Wallpapers}"
+DEST="${LAXLAND_UNIT_DEST:-$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Wallpapers}"
 
-if [ "${NYXURI_TEST_MODE:-0}" = "1" ]; then
+if [ "${LAXLAND_TEST_MODE:-0}" = "1" ]; then
     mkdir -p "$DEST/video"
     touch "$DEST/video/sample.mp4"
     echo "install-pack: test mode, skipped remote clone"

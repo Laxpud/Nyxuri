@@ -6,9 +6,9 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from nyxuri.deploy.hardware import classify_gpu_devices
-from nyxuri.deploy.deploy import deploy_selected_configs, test_deploy
-from nyxuri.system.doctor import generate_bug_report
+from laxland.deploy.hardware import classify_gpu_devices
+from laxland.deploy.deploy import deploy_selected_configs, test_deploy
+from laxland.system.doctor import generate_bug_report
 from tests.utils import TempEnv
 
 # Realistic `LC_ALL=C lspci` snippets. Kernel-driver continuation lines omitted;
@@ -62,7 +62,7 @@ class TestGpuContracts(unittest.TestCase):
         self.ctx = TempEnv()
         self.ctx.__enter__()
         self.addCleanup(self.ctx.__exit__)
-        self.enterContext(patch("nyxuri.system.doctor.hosts.installed_package_names", return_value=set()))
+        self.enterContext(patch("laxland.system.doctor.hosts.installed_package_names", return_value=set()))
         self.output = contextlib.redirect_stdout(io.StringIO())
         self.output.__enter__()
         self.addCleanup(self.output.__exit__, None, None, None)
@@ -95,9 +95,9 @@ class TestGpuContracts(unittest.TestCase):
     def test_default_redeploy_removes_variables_and_preserves_custom(self):
         target = self._old_config()
         custom_pics = self.ctx.home / "media" / "pictures"
-        with patch("nyxuri.deploy.deploy._phase_post_install_services"), \
-             patch("nyxuri.system.env.get_pics_dir", return_value=custom_pics), \
-             patch("nyxuri.deploy.templates.get_pics_dir", return_value=custom_pics), \
+        with patch("laxland.deploy.deploy._phase_post_install_services"), \
+             patch("laxland.system.env.get_pics_dir", return_value=custom_pics), \
+             patch("laxland.deploy.templates.get_pics_dir", return_value=custom_pics), \
              patch("subprocess.run", side_effect=AssertionError("Unexpected external command")):
             self.assertEqual(deploy_selected_configs(items_to_deploy=["niri"]), [])
             first = (target / "config.kdl").read_bytes()
@@ -113,7 +113,7 @@ class TestGpuContracts(unittest.TestCase):
     def test_other_app_deploy_leaves_niri_untouched(self):
         target = self._old_config()
         before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in target.iterdir()}
-        with patch("nyxuri.deploy.deploy._phase_post_install_services"):
+        with patch("laxland.deploy.deploy._phase_post_install_services"):
             self.assertEqual(deploy_selected_configs(items_to_deploy=["kitty"]), [])
         self.assertEqual(
             {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in target.iterdir()}, before,
@@ -121,8 +121,8 @@ class TestGpuContracts(unittest.TestCase):
 
     def test_test_deploy_removes_variables(self):
         target = self._old_config()
-        with patch("nyxuri.deploy.engine.plugin_on", return_value=[]), \
-             patch("nyxuri.deploy.deploy.render_completion_screen"):
+        with patch("laxland.deploy.engine.plugin_on", return_value=[]), \
+             patch("laxland.deploy.deploy.render_completion_screen"):
             self.assertTrue(test_deploy())
         for variable in REMOVED_VARIABLES:
             self.assertNotIn(variable, (target / "config.kdl").read_text())
@@ -144,8 +144,8 @@ class TestGpuContracts(unittest.TestCase):
                     if error:
                         raise error
                     return subprocess.CompletedProcess(argv, code, stdout=stdout, stderr="")
-                with patch("nyxuri.system.doctor.shutil.which", side_effect=lambda name: "/usr/bin/lspci" if name == "lspci" else None), \
-                     patch("nyxuri.system.doctor.subprocess.run", side_effect=fake_run) as run:
+                with patch("laxland.system.doctor.shutil.which", side_effect=lambda name: "/usr/bin/lspci" if name == "lspci" else None), \
+                     patch("laxland.system.doctor.subprocess.run", side_effect=fake_run) as run:
                     report = generate_bug_report().read_text()
                 run.assert_called_once()
                 self.assertEqual(run.call_args.args, (["lspci"],))
@@ -164,8 +164,8 @@ class TestGpuContracts(unittest.TestCase):
         )
 
     def test_report_missing_lspci_is_unknown(self):
-        with patch("nyxuri.system.doctor.shutil.which", return_value=None), \
-             patch("nyxuri.system.doctor.subprocess.run") as run:
+        with patch("laxland.system.doctor.shutil.which", return_value=None), \
+             patch("laxland.system.doctor.subprocess.run") as run:
             report = generate_bug_report().read_text()
         run.assert_not_called()
         self.assertIn("PCI device classification: Unknown", report)

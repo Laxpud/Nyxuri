@@ -1,4 +1,4 @@
-"""Contract tests for Mango WM adaptation in Nyxuri."""
+"""Contract tests for Mango WM adaptation in Laxland."""
 
 import os
 import shutil
@@ -8,9 +8,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from nyxuri.system.env import get_env
-from nyxuri.deploy.manifest import discover_deployable_apps, discover_optional_apps, load_manifest
-from nyxuri.deploy.templates import _phase_render_templates
+from laxland.system.env import get_env
+from laxland.deploy.manifest import discover_deployable_apps, discover_optional_apps, load_manifest
+from laxland.deploy.templates import _phase_render_templates
 from tests.utils import TempEnv
 
 _REPO = Path(__file__).resolve().parents[2]
@@ -79,7 +79,7 @@ class TestMangoAdaptation(unittest.TestCase):
 
     def test_theme_sync_calls_mmsg_reload(self):
         """Theme sync should dispatch mmsg reload_config when mmsg is available."""
-        from nyxuri.system.theme import sync
+        from laxland.system.theme import sync
 
         calls = []
 
@@ -92,8 +92,8 @@ class TestMangoAdaptation(unittest.TestCase):
                 return "/usr/bin/mmsg"
             return None
 
-        with patch("nyxuri.system.theme.timed_run", side_effect=fake_timed_run), \
-             patch("nyxuri.system.theme.shutil.which", side_effect=fake_which), \
+        with patch("laxland.system.theme.timed_run", side_effect=fake_timed_run), \
+             patch("laxland.system.theme.shutil.which", side_effect=fake_which), \
              patch.dict("os.environ", {"XDG_CURRENT_DESKTOP": "mango"}):
             sync("dark")
 
@@ -104,8 +104,8 @@ class TestMangoAdaptation(unittest.TestCase):
         from io import StringIO
         import contextlib
         import os
-        from nyxuri.system import i18n
-        from nyxuri.system.doctor import _check_compositor
+        from laxland.system import i18n
+        from laxland.system.doctor import _check_compositor
 
         i18n.set_lang("zh")  # the assertion matches the zh copy; never ambient LANG
         buf = StringIO()
@@ -115,13 +115,13 @@ class TestMangoAdaptation(unittest.TestCase):
 
         out = buf.getvalue()
         self.assertIn("mango", out)
-        from nyxuri.system.i18n import text
+        from laxland.system.i18n import text
         self.assertIn(text("正在运行", "is running"), out)
 
     def test_detect_preferred_wm(self):
         """detect_preferred_wm returns running desktop or fallback."""
         import os
-        from nyxuri.system.compositors import detect_preferred_wm
+        from laxland.system.compositors import detect_preferred_wm
 
         with patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "mango"}):
             self.assertEqual(detect_preferred_wm(), "mango")
@@ -137,7 +137,7 @@ class TestMangoAdaptation(unittest.TestCase):
         Membership mirrors the compositor blueprints under plugins/.
         """
         import tomllib
-        from nyxuri.system.compositors import (
+        from laxland.system.compositors import (
             COMPOSITORS,
             MAIN_WM,
             get_compositor,
@@ -190,23 +190,23 @@ class TestMangoAdaptation(unittest.TestCase):
         from pathlib import Path
         repo = Path(__file__).resolve().parents[2]
         result = subprocess.run(
-            ["grep", "-rn", "SUPPORTED_WMS", str(repo / "nyxuri")],
+            ["grep", "-rn", "SUPPORTED_WMS", str(repo / "laxland")],
             capture_output=True, text=True,
         )
         self.assertEqual(result.stdout.strip(), "", "SUPPORTED_WMS must stay dead")
 
         # Zero mango hardcoding in templates.py and theme.py
-        templates_src = (repo / "nyxuri" / "deploy" / "templates.py").read_text(encoding="utf-8")
+        templates_src = (repo / "laxland" / "deploy" / "templates.py").read_text(encoding="utf-8")
         self.assertNotIn('"mango"', templates_src, "templates.py must iterate COMPOSITORS polymorphically")
         self.assertNotIn("mango/config.conf", templates_src)
 
-        theme_src = (repo / "nyxuri" / "system" / "theme.py").read_text(encoding="utf-8")
+        theme_src = (repo / "laxland" / "system" / "theme.py").read_text(encoding="utf-8")
         self.assertNotIn('"mmsg"', theme_src, "theme.py must reload compositors via reload_compositor")
 
     def test_checkbox_list_radio_group_mutual_exclusion(self):
         """Line mode has no picker screen: selections resolve to the checked
         defaults, and radio groups contribute exactly one key (ask.checked_keys)."""
-        from nyxuri.system.ask import CheckboxEntry, checked_keys
+        from laxland.system.ask import CheckboxEntry, checked_keys
 
         entries = [
             CheckboxEntry(key="wm_niri", label="Niri", checked=True, radio_group="wm"),
@@ -227,8 +227,8 @@ class TestMangoAdaptation(unittest.TestCase):
 
     def test_run_master_component_menu_uses_radio_for_wms(self):
         """Master component menu creates radio entries for all supported WMs."""
-        from nyxuri.deploy.workflows import run_master_component_menu
-        from nyxuri.system.ask import CheckboxList
+        from laxland.deploy.workflows import run_master_component_menu
+        from laxland.system.ask import CheckboxList
         import os
 
         captured_entries = []

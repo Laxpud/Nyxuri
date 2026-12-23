@@ -8,14 +8,14 @@ layer-rule {
     place-within-backdrop true
 }
 
-// Nyxuri Shell 壁纸与表面层规则
+// Laxland Shell 壁纸与表面层规则
 layer-rule {
-    match namespace="^nyxuri-wallpaper$"
+    match namespace="^laxland-wallpaper$"
     place-within-backdrop true
 }
 
 layer-rule {
-    match namespace="^nyxuri-shell-"
+    match namespace="^laxland-shell-"
     background-effect {
         xray false
     }
@@ -36,7 +36,7 @@ layer-rule {
 // 特定应用规则
 // ==========================================
 
-// Nyxuri Shell 的浮动窗口：设置面板（两种样式）、文件选择器、网络配置等。
+// Laxland Shell 的浮动窗口：设置面板（两种样式）、文件选择器、网络配置等。
 //
 // 这条必须有。Quickshell 的 FloatingWindow 是 xdg-toplevel，而 xdg-shell 协议
 // 里根本没有「我请求以浮动方式打开」这种字段 —— 浮动与否完全由合成器决定。
@@ -50,10 +50,10 @@ window-rule {
     open-floating true
 }
 
-// Shell 设置窗口最佳自适应尺寸规则（精准覆盖 Nyxuri Shell 与 Noctalia 设置面板）
+// Shell 设置窗口最佳自适应尺寸规则（精准覆盖 Laxland Shell 与 Noctalia 设置面板）
 // 采用比例（proportion）自适应屏幕大小，确保在 1080p、2K、4K 及便携屏等所有屏幕下均呈现最佳视觉与排版
 window-rule {
-    match app-id=r"^org\.quickshell$" title=r"^nyxuri-settings"
+    match app-id=r"^org\.quickshell$" title=r"^laxland-settings"
     match app-id=r"^dev\.noctalia\.Noctalia$"
     open-floating true
     default-column-width { proportion 0.65; }

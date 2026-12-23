@@ -9,10 +9,10 @@ the code under test.
 import unittest
 from pathlib import Path
 
-from nyxuri.system.env import get_env
-from nyxuri.state import store
-from nyxuri.deploy import catalog, engine
-from nyxuri.deploy import sources
+from laxland.system.env import get_env
+from laxland.state import store
+from laxland.deploy import catalog, engine
+from laxland.deploy import sources
 from tests.utils import TempEnv
 
 
@@ -244,7 +244,7 @@ class TestUpdate(SourceFixtureMixin, unittest.TestCase):
             steps = engine.plugin_on("io.github.test.cool", install_packages=None)
             self.assertTrue(steps and all(s.ok for s in steps))
             self.assertTrue(steps and all(s.ok for s in steps))
-            from nyxuri.deploy.deploy import config_item_dest
+            from laxland.deploy.deploy import config_item_dest
             living = config_item_dest("io.github.test.cool")
             self.assertTrue(living.is_dir(), "baseline deploy must exist first")
             self._commit_upstream(upstream, "extra.txt", "v2\n")
@@ -309,7 +309,7 @@ class TestCollectionRepoAndPayload(unittest.TestCase):
     """Collection monorepo (#subpath), directory target, and payload whitelist."""
 
     def _make_collection(self, ctx) -> Path:
-        repo = ctx.home / "nyxuri-plugins"
+        repo = ctx.home / "laxland-plugins"
         nvim = repo / "plugins" / "nvim"
         nvim.mkdir(parents=True)
         (nvim / "manifest.toml").write_text(
@@ -336,7 +336,7 @@ class TestCollectionRepoAndPayload(unittest.TestCase):
         )
         (dw / "Host.qml").write_text("import QtQuick\nItem {}\n", encoding="utf-8")
 
-        (repo / "README.md").write_text("# Nyxuri Plugins\n", encoding="utf-8")
+        (repo / "README.md").write_text("# Laxland Plugins\n", encoding="utf-8")
         _git(repo, "init", "-q")
         _git(repo, "config", "user.email", "test@local")
         _git(repo, "config", "user.name", "test")
@@ -368,12 +368,12 @@ class TestCollectionRepoAndPayload(unittest.TestCase):
             self.assertEqual(res_dw["id"], "desktopwidgets")
             self.assertEqual(store.get_source("desktopwidgets")["subpath"], "shell/desktopwidgets")
 
-            # 3. Enable directory-target nvim -> lands at ~/.config/nvim (NOT nyxuri/plugins/nvim)
+            # 3. Enable directory-target nvim -> lands at ~/.config/nvim (NOT laxland/plugins/nvim)
             steps = engine.plugin_on("nvim", install_packages=None)
             self.assertTrue(steps and all(s.ok for s in steps))
             living = ctx.env.config_dir / "nvim"
             self.assertTrue((living / "init.lua").is_file())
-            self.assertFalse((ctx.env.config_dir / "nyxuri" / "plugins" / "nvim").exists())
+            self.assertFalse((ctx.env.config_dir / "laxland" / "plugins" / "nvim").exists())
 
             # 4. User edits preserved file; update affects only subpath diff
             (living / "lazy-lock.json").write_text('{"pinned": true}\n', encoding="utf-8")
@@ -447,7 +447,7 @@ class TestCollectionRepoAndPayload(unittest.TestCase):
             steps = engine.plugin_on("orbit-translate", install_packages=None)
             self.assertTrue(steps and all(s.ok for s in steps))
 
-            dest = ctx.env.config_dir / "nyxuri" / "plugins" / "orbit-translate"
+            dest = ctx.env.config_dir / "laxland" / "plugins" / "orbit-translate"
             self.assertTrue((dest / "orbit-translate.py").is_file())
             self.assertTrue((dest / "orbit_translate" / "__init__.py").is_file())
             self.assertTrue((dest / "config" / "orbit-translate__custom__.toml").is_file())

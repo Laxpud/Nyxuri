@@ -82,9 +82,9 @@ function ask_agy
 end
 
 # ==============================================================================
-# Nyxuri TUI Cheatsheet 助手 (唯一指令: nyxhelp)
+# Laxland TUI Cheatsheet 助手 (唯一指令: laxhelp)
 # ==============================================================================
-function nyxhelp --description "Nyxuri Cheatsheet速查手册"
+function laxhelp --description "Laxland Cheatsheet速查手册"
     set -l section ""
     if test (count $argv) -gt 0
         if test "$argv[1]" = "--section" -a (count $argv) -ge 2
@@ -97,22 +97,22 @@ function nyxhelp --description "Nyxuri Cheatsheet速查手册"
     switch "$section"
         case header
             echo ""
-            set_color -o cyan; echo "  ── Nyxuri Dotfiles 终端与桌面速查手册 ──"; set_color normal
+            set_color -o cyan; echo "  ── Laxland Dotfiles 终端与桌面速查手册 ──"; set_color normal
             echo ""
             return
         case cli
-            set_color -o magenta; echo "  Nyxuri CLI & 配置快照"; set_color normal
-            set_color -o yellow; echo -n "    nyxuri                  "; set_color green; echo "-> 打开控制面板主菜单"; set_color normal
-            set_color -o yellow; echo -n "    nyxuri install config   "; set_color green; echo "-> 只部署配置，不安装依赖或壁纸"; set_color normal
-            set_color -o yellow; echo -n "    nyxuri update           "; set_color green; echo "-> 更新源码并选择是否部署配置"; set_color normal
-            set_color -o yellow; echo -n "    nyxuri doctor           "; set_color green; echo "-> 插件状态校验与系统体检"; set_color normal
-            set_color -o yellow; echo -n "    nyxuri list [插件]      "; set_color green; echo "-> 查看所有插件及其开关状态"; set_color normal
-            set_color -o yellow; echo -n "    nyxuri deps apps        "; set_color green; echo "-> 常用软件菜单：Brave、Steam、微信、QQ 等"; set_color normal
-            set_color -o yellow; echo -n "    nyxuri snapshot [备注]  "; set_color green; echo "-> 创建配置快照"; set_color normal
-            set_color -o yellow; echo -n "    nyxuri snapshot list    "; set_color green; echo "-> 查看所有历史配置快照"; set_color normal
-            set_color -o yellow; echo -n "    nyxuri snapshot delete  "; set_color green; echo "-> 选择并删除一个或多个快照"; set_color normal
-            set_color -o yellow; echo -n "    nyxuri rollback [序号]  "; set_color green; echo "-> 恢复历史配置快照"; set_color normal
-            set_color -o yellow; echo -n "    nyxuri theme status     "; set_color green; echo "-> 查看当前深浅主题状态"; set_color normal
+            set_color -o magenta; echo "  Laxland CLI & 配置快照"; set_color normal
+            set_color -o yellow; echo -n "    laxland                  "; set_color green; echo "-> 打开控制面板主菜单"; set_color normal
+            set_color -o yellow; echo -n "    laxland install config   "; set_color green; echo "-> 只部署配置，不安装依赖或壁纸"; set_color normal
+            set_color -o yellow; echo -n "    laxland update           "; set_color green; echo "-> 更新源码并选择是否部署配置"; set_color normal
+            set_color -o yellow; echo -n "    laxland doctor           "; set_color green; echo "-> 插件状态校验与系统体检"; set_color normal
+            set_color -o yellow; echo -n "    laxland list [插件]      "; set_color green; echo "-> 查看所有插件及其开关状态"; set_color normal
+            set_color -o yellow; echo -n "    laxland deps apps        "; set_color green; echo "-> 常用软件菜单：Brave、Steam、微信、QQ 等"; set_color normal
+            set_color -o yellow; echo -n "    laxland snapshot [备注]  "; set_color green; echo "-> 创建配置快照"; set_color normal
+            set_color -o yellow; echo -n "    laxland snapshot list    "; set_color green; echo "-> 查看所有历史配置快照"; set_color normal
+            set_color -o yellow; echo -n "    laxland snapshot delete  "; set_color green; echo "-> 选择并删除一个或多个快照"; set_color normal
+            set_color -o yellow; echo -n "    laxland rollback [序号]  "; set_color green; echo "-> 恢复历史配置快照"; set_color normal
+            set_color -o yellow; echo -n "    laxland theme status     "; set_color green; echo "-> 查看当前深浅主题状态"; set_color normal
             return
         case proxy
             set_color -o magenta; echo "  网络代理控制"; set_color normal
@@ -158,9 +158,9 @@ function nyxhelp --description "Nyxuri Cheatsheet速查手册"
     end
 
     if test -n "$section"
-        nyxhelp header
+        laxhelp header
         for sec in cli proxy pkg keys shell
-            nyxhelp --section $sec
+            laxhelp --section $sec
             echo ""
         end
         return
@@ -169,7 +169,7 @@ function nyxhelp --description "Nyxuri Cheatsheet速查手册"
     # Interactive TUI mode (when fzf is present & in interactive shell)
     if command -v fzf &>/dev/null; and status is-interactive
         set -l choices \
-            "1. cli    Nyxuri CLI & 配置快照" \
+            "1. cli    Laxland CLI & 配置快照" \
             "2. proxy  网络代理控制 (Proxy)" \
             "3. pkg    包管理与缓存清理 (Shelly)" \
             "4. keys   Niri 桌面核心快捷键" \
@@ -177,17 +177,17 @@ function nyxhelp --description "Nyxuri Cheatsheet速查手册"
             "6. all    显示全量手册 (Full Cheatsheet)"
 
         set -l selection (printf '%s\n' $choices | fzf \
-            --prompt="nyxhelp > " \
-            --header="指令: nyxhelp | [↑/↓] 移动 | [Enter] 选定 | [Esc] 退出" \
+            --prompt="laxhelp > " \
+            --header="指令: laxhelp | [↑/↓] 移动 | [Enter] 选定 | [Esc] 退出" \
             --preview-window="right:65%:wrap" \
-            --preview="fish -c 'nyxhelp --section {2}'"
+            --preview="fish -c 'laxhelp --section {2}'"
         )
         if test -n "$selection"
             set -l fields (string split -n ' ' -- $selection)
-            nyxhelp --section $fields[2]
+            laxhelp --section $fields[2]
         end
     else
-        nyxhelp --section all
+        laxhelp --section all
     end
 end
 
@@ -226,7 +226,7 @@ if status is-interactive
     alias claer "printf '\033[2J\033[3J\033[1;1H'"
 
     function up --description "一键系统与软件包更新 (Arch / CachyOS)"
-        nyxuri pkg upgrade $argv
+        laxland pkg upgrade $argv
     end
     alias update='up'
 
@@ -234,16 +234,16 @@ if status is-interactive
         if test (count $argv) -eq 0
             se
         else
-            nyxuri pkg install $argv
+            laxland pkg install $argv
         end
     end
 
-    alias clean='nyxuri clean'
+    alias clean='laxland clean'
 
     # se：模糊搜索软件包 (支持 aur <kw> / pac <kw> 前缀) 并用 fzf 交互安装 (无 fzf 时自动降级)
     function se --description "Fuzzy search & install packages (aur/pac prefix)"
         if not command -v fzf &>/dev/null
-            nyxuri pkg search $argv
+            laxland pkg search $argv
             return
         end
 
@@ -253,14 +253,14 @@ if status is-interactive
             set fzf_query "$argv"
         end
 
-        set -l preview_cmd "nyxuri pkg info {2}"
+        set -l preview_cmd "laxland pkg info {2}"
 
         set -l header_str "aur <kw> → AUR | pac <kw> → repo | [Tab] multi-select"
 
-        set -l pkgs (nyxuri pkg search "$fzf_query" | fzf --multi --disabled --prompt='search > ' \
+        set -l pkgs (laxland pkg search "$fzf_query" | fzf --multi --disabled --prompt='search > ' \
             --header="$header_str" \
             --query="$fzf_query" \
-            --bind 'change:reload(nyxuri pkg search {q})' \
+            --bind 'change:reload(laxland pkg search {q})' \
             --preview "$preview_cmd" --preview-window 'right:60%:wrap')
 
         if test -n "$pkgs"
@@ -283,7 +283,7 @@ if status is-interactive
     function un --description "Fuzzy search & remove installed packages"
         if not command -v fzf &>/dev/null
             set_color yellow; echo "[!] fzf not found, falling back to installed list"; set_color normal
-            nyxuri pkg installed $argv
+            laxland pkg installed $argv
             return
         end
 
@@ -292,13 +292,13 @@ if status is-interactive
             set fzf_query "$argv"
         end
 
-        set -l pkgs (nyxuri pkg installed | fzf --multi --prompt='remove > ' \
+        set -l pkgs (laxland pkg installed | fzf --multi --prompt='remove > ' \
             --header='[Tab] multi-select | [Enter] remove | [Esc] cancel' \
             --query="$fzf_query" \
-            --preview 'nyxuri pkg info {1}' --preview-window 'right:60%:wrap')
+            --preview 'laxland pkg info {1}' --preview-window 'right:60%:wrap')
 
         if test -n "$pkgs"
-            nyxuri pkg remove $pkgs
+            laxland pkg remove $pkgs
         end
     end
     

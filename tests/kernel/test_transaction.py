@@ -12,8 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from nyxuri.state import store
-from nyxuri.deploy import catalog, engine
+from laxland.state import store
+from laxland.deploy import catalog, engine
 from tests.utils import TempEnv
 # Imports consolidated from the dissolved bugfix store.
 import os
@@ -69,7 +69,7 @@ class TestSafeLifecycle(unittest.TestCase):
             self.assertEqual(store.get_plugin("base")["state"], "disabled")
 
     def test_update_orders_enabled_plugins_and_skips_unrecorded_configs(self):
-        from nyxuri.deploy import workflows
+        from laxland.deploy import workflows
         with TempEnv() as ctx:
             _stage(ctx, {"a": {"manifest": 'dependencies = ["z"]\npackages = []', "files": {"a": "v2"}},
                          "z": {"manifest": "packages = []", "files": {"z": "v2"}},
@@ -123,7 +123,7 @@ class TestSafeLifecycle(unittest.TestCase):
                                   "files": {"a": "a"}}})
             hook = ctx.env.plugins_src / "demo/hooks/seed"
             hook.parent.mkdir()
-            hook.write_text("#!/usr/bin/env python3\nfrom nyxuri.state.store import update_state\nupdate_state(from_hook=True)\n")
+            hook.write_text("#!/usr/bin/env python3\nfrom laxland.state.store import update_state\nupdate_state(from_hook=True)\n")
             hook.chmod(0o755)
             with mock.patch.dict(os.environ, {"PYTHONPATH": str(ctx.env.repo_dir)}):
                 self.assertTrue(engine.plugin_on("demo")[0].ok)
@@ -318,7 +318,7 @@ class TestPluginOff(unittest.TestCase):
             steps = engine.plugin_off("niri")
             self.assertTrue(steps[0].ok, str(steps))
             self.assertFalse(dest.exists(), "enabled area must be wiped to white paper")
-            vault = ctx.home / ".local/state/nyxuri/vault/niri"
+            vault = ctx.home / ".local/state/laxland/vault/niri"
             self.assertEqual((vault / "theme__custom__.conf").read_text(), "my own\n")
             self.assertEqual((vault / "monitor.kdl").read_text(), "output eDP-1 position 0 0\n")
             rec = store.get_plugin("niri")
@@ -422,7 +422,7 @@ class TestPluginOff(unittest.TestCase):
 
             steps = engine.plugin_off("fish")
             self.assertTrue(steps[0].ok, str(steps))
-            vault = ctx.home / ".local/state/nyxuri/vault/fish"
+            vault = ctx.home / ".local/state/laxland/vault/fish"
             self.assertEqual((vault / "functions/fisher.fish").read_text(), "plugin\n")
             self.assertFalse(dest.exists())
 
@@ -441,7 +441,7 @@ class TestPluginOff(unittest.TestCase):
             steps = engine.plugin_on("kitty")
             self.assertTrue(steps[0].ok, str(steps))
             self.assertEqual((dest / "theme__custom__.conf").read_text(), "v1\n")
-            vault = ctx.home / ".local/state/nyxuri/vault/kitty"
+            vault = ctx.home / ".local/state/laxland/vault/kitty"
             self.assertFalse(vault.exists(), "archive must be consumed on restore")
             rec = store.get_plugin("kitty")
             self.assertEqual(rec["state"], "enabled")
@@ -508,7 +508,7 @@ class TestOwnershipCarryLedger(unittest.TestCase):
             self.assertEqual(engine.audit_plugins("app"), {"app": "Synced"})
 
     def test_update_carry_then_resnapshot_rebaselines_laid_only(self):
-        from nyxuri.deploy.atomic import CarryPolicy
+        from laxland.deploy.atomic import CarryPolicy
 
         with TempEnv() as ctx:
             _stage(ctx, {"app": {"files": {"a.conf": "v1\n"}}})
@@ -556,7 +556,7 @@ class TestOwnershipCarryLedger(unittest.TestCase):
                                  "files": {"a.conf": "v1\n"}}})
             self._make_hook(
                 ctx.env.plugins_src / "app", "seed",
-                'printf "hooked\\n" > "$NYXURI_UNIT_DEST/hooked.conf"',
+                'printf "hooked\\n" > "$LAXLAND_UNIT_DEST/hooked.conf"',
             )
             self.assertTrue(engine.plugin_on("app")[0].ok)
             dest = ctx.home / ".config/app"
@@ -564,7 +564,7 @@ class TestOwnershipCarryLedger(unittest.TestCase):
 
             # Template moves on; the payload still has no hooked.conf.
             (ctx.env.plugins_src / "app" / "a.conf").write_text("v2\n", encoding="utf-8")
-            from nyxuri.deploy.atomic import CarryPolicy
+            from laxland.deploy.atomic import CarryPolicy
             policy = CarryPolicy(
                 baselines=engine.carry_baselines(["app"]), unknown=True
             )
@@ -582,7 +582,7 @@ class TestOwnershipCarryLedger(unittest.TestCase):
 
     def test_preset_switch_on_enabled_unit_respects_baseline(self):
         """A re-deploy over an enabled plugin carries edits made after `on`."""
-        from nyxuri.deploy.atomic import CarryPolicy
+        from laxland.deploy.atomic import CarryPolicy
 
         with TempEnv() as ctx:
             _stage(ctx, {"app": {"files": {"a.conf": "v1\n"}}})
@@ -647,7 +647,7 @@ class TestAudit(unittest.TestCase):
         with TempEnv() as ctx:
             _stage(ctx, {"kitty": {"files": {"k.conf": "x"}}})
             engine.plugin_on("kitty")
-            state_path = ctx.home / ".local/state/nyxuri/state.json"
+            state_path = ctx.home / ".local/state/laxland/state.json"
             before = state_path.read_text()
             engine.audit_plugins()
             self.assertEqual(state_path.read_text(), before)
@@ -717,13 +717,13 @@ class TestKernelLayering(unittest.TestCase):
     """The P4 prose architecture layering holds on every commit."""
 
     def _source(self, rel: str) -> str:
-        nyx = Path(importlib.import_module("nyxuri").__file__).parent
+        nyx = Path(importlib.import_module("laxland").__file__).parent
         return (nyx / rel).read_text(encoding="utf-8")
 
     def test_kernel_package_liquidated_into_clean_domains(self):
-        """P4: nyxuri/kernel/ is liquidated; store lives in state/, engine & catalog in deploy/."""
-        nyx = Path(importlib.import_module("nyxuri").__file__).parent
-        self.assertFalse((nyx / "kernel").exists(), "nyxuri/kernel must be physically removed")
+        """P4: laxland/kernel/ is liquidated; store lives in state/, engine & catalog in deploy/."""
+        nyx = Path(importlib.import_module("laxland").__file__).parent
+        self.assertFalse((nyx / "kernel").exists(), "laxland/kernel must be physically removed")
         self.assertTrue((nyx / "state" / "store.py").is_file())
         self.assertTrue((nyx / "deploy" / "engine.py").is_file())
         self.assertTrue((nyx / "deploy" / "catalog.py").is_file())
@@ -787,7 +787,7 @@ class TestPluginHooks(unittest.TestCase):
             }})
             self._make_hook(
                 ctx.env.plugins_src / "app", "seed",
-                'printf "hooked\\n" > "$NYXURI_UNIT_DEST/hooked.conf"',
+                'printf "hooked\\n" > "$LAXLAND_UNIT_DEST/hooked.conf"',
             )
             steps = engine.plugin_on("app")
             self.assertTrue(steps[0].ok, str(steps))
@@ -833,17 +833,17 @@ class TestPluginHooks(unittest.TestCase):
             marker = ctx.home / "hook-env.txt"
             self._make_hook(
                 ctx.env.plugins_src / "app", "identity",
-                f'env | grep -E "^NYXURI_UNIT" > "{marker}"',
+                f'env | grep -E "^LAXLAND_UNIT" > "{marker}"',
             )
             steps = engine.plugin_on("app")
             self.assertTrue(steps[0].ok, str(steps))
             content = marker.read_text(encoding="utf-8")
-            self.assertIn("NYXURI_UNIT=app", content)
-            self.assertIn("NYXURI_UNIT_SRC=", content)
-            self.assertIn("NYXURI_UNIT_DEST=", content)
+            self.assertIn("LAXLAND_UNIT=app", content)
+            self.assertIn("LAXLAND_UNIT_SRC=", content)
+            self.assertIn("LAXLAND_UNIT_DEST=", content)
 
     def test_hooks_never_count_as_deployable_config(self):
-        from nyxuri.deploy.manifest import load_manifest
+        from laxland.deploy.manifest import load_manifest
 
         with TempEnv() as ctx:
             _stage(ctx, {"ghost-plugin": {"manifest": 'packages = ["x"]\n'}})
@@ -900,7 +900,7 @@ class TestDeclarationOnlyUnits(unittest.TestCase):
             m = catalog.load_plugin("declunit")
             self.assertTrue(m.is_deployable,
                             "a real file makes the unit deployable — the veto key is gone")
-            from nyxuri.deploy.manifest import discover_deployable_apps
+            from laxland.deploy.manifest import discover_deployable_apps
             self.assertIn("declunit", discover_deployable_apps())
 
     def test_deleted_plugin_ledger_record_audits_ghost(self):
@@ -917,14 +917,14 @@ class TestDeclarationOnlyUnits(unittest.TestCase):
 class TestLedgerResilience(unittest.TestCase):
 
     def test_unhashable_active_shell_falls_back_to_default(self):
-        from nyxuri.state import store
+        from laxland.state import store
         with TempEnv():
             for bad in ([], {}, ["a"], 5, None, "weird"):
                 store.update_state(active_shell=bad)
                 self.assertEqual(store.active_shell(), "noctalia")
 
     def test_concurrent_updates_do_not_lose_keys(self):
-        from nyxuri.state import store
+        from laxland.state import store
         with TempEnv():
             store.update_state(seed="x")
             read_fd, write_fd = os.pipe()
@@ -957,7 +957,7 @@ class TestR03ActivationPipeline(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_on_renders_templates_into_transaction_issue_143(self):
-        """Issue #143: nyxuri on replaces /home/user templates and snapshots rendered content."""
+        """Issue #143: laxland on replaces /home/user templates and snapshots rendered content."""
         with TempEnv() as ctx:
             _stage(ctx, {
                 "noctalia": {
@@ -995,14 +995,14 @@ class TestR03ActivationPipeline(unittest.TestCase):
 
     def test_wallpapers_video_pack_is_manual(self):
         """The bundled fallback does not trigger the optional network pack."""
-        from nyxuri.deploy import catalog
+        from laxland.deploy import catalog
         m = catalog.load_plugin("wallpapers")
         self.assertFalse(m.post_install)
         self.assertTrue((catalog.plugin_dir("wallpapers") / "hooks/install-pack").is_file())
 
     def test_installer_workflow_dispatches_transactions_issue_149(self):
         """Issue #149: installer component selection dispatches engine.plugin_on."""
-        from nyxuri.deploy.workflows import install_configs_workflow
+        from laxland.deploy.workflows import install_configs_workflow
         with TempEnv() as ctx:
             _stage(ctx, {
                 "demo_app": {
@@ -1015,10 +1015,10 @@ class TestR03ActivationPipeline(unittest.TestCase):
                 installed_packages.append((uid, pkgs))
                 return True
 
-            with mock.patch("nyxuri.deploy.workflows.run_master_component_menu",
+            with mock.patch("laxland.deploy.workflows.run_master_component_menu",
                             return_value={"configs": ["demo_app"], "wallpapers": False, "backup": False}), \
-                 mock.patch("nyxuri.deploy.workflows._finish_successful_deploy"), \
-                 mock.patch("nyxuri.deploy.workflows.plugin_package_installer", side_effect=fake_installer), \
+                 mock.patch("laxland.deploy.workflows._finish_successful_deploy"), \
+                 mock.patch("laxland.deploy.workflows.plugin_package_installer", side_effect=fake_installer), \
                  mock.patch.object(engine, "missing_packages", side_effect=lambda m: ["demo-pkg"] if m.id == "demo_app" and not installed_packages else []):
                 ok = install_configs_workflow(mode="config")
             self.assertTrue(ok)
@@ -1034,14 +1034,14 @@ class TestR03ActivationPipeline(unittest.TestCase):
         heard of; dispatching it used to raise KeyError mid-install, after the
         configs were already deployed.
         """
-        from nyxuri.deploy.workflows import install_configs_workflow
+        from laxland.deploy.workflows import install_configs_workflow
         with TempEnv() as ctx:
             _stage(ctx, {"demo_app": {"manifest": "", "files": {"demo.conf": "hello = 1\n"}}})
             self.assertNotIn("wallpapers", catalog.plugin_ids())
 
             with mock.patch("sys.stdin.isatty", return_value=False), \
-                 mock.patch("nyxuri.deploy.workflows.wallpapers_pack_present", return_value=False), \
-                 mock.patch("nyxuri.deploy.workflows._finish_successful_deploy"), \
+                 mock.patch("laxland.deploy.workflows.wallpapers_pack_present", return_value=False), \
+                 mock.patch("laxland.deploy.workflows._finish_successful_deploy"), \
                  mock.patch.object(engine, "missing_packages", return_value=[]):
                 ok = install_configs_workflow(mode="config")
 
@@ -1053,47 +1053,47 @@ class TestR03ActivationPipeline(unittest.TestCase):
         """A fresh install must leave the gateway scripts on disk.
 
         The compositor templates start the shell through
-        ``~/.config/nyxuri/scripts/session-shell.sh`` and route every shell
+        ``~/.config/laxland/scripts/session-shell.sh`` and route every shell
         keybind through ``shell-action.sh``. No plugin payload carries them,
         so an install that only dispatches ``plugin_on`` reports success and
         then boots into a bare compositor: no bar, no wallpaper, dead binds.
         """
-        from nyxuri.deploy.workflows import install_configs_workflow
+        from laxland.deploy.workflows import install_configs_workflow
         with TempEnv() as ctx:
             _stage(ctx, {"demo_app": {"manifest": "", "files": {"demo.conf": "hello = 1\n"}}})
 
             with mock.patch("sys.stdin.isatty", return_value=False), \
-                 mock.patch("nyxuri.deploy.workflows.wallpapers_pack_present", return_value=True), \
-                 mock.patch("nyxuri.deploy.workflows._finish_successful_deploy"), \
+                 mock.patch("laxland.deploy.workflows.wallpapers_pack_present", return_value=True), \
+                 mock.patch("laxland.deploy.workflows._finish_successful_deploy"), \
                  mock.patch.object(engine, "missing_packages", return_value=[]):
                 ok = install_configs_workflow(mode="config")
 
             self.assertTrue(ok)
-            scripts = ctx.home / ".config" / "nyxuri" / "scripts"
+            scripts = ctx.home / ".config" / "laxland" / "scripts"
             for name in ("session-shell.sh", "shell-action.sh"):
                 self.assertTrue(os.access(scripts / name, os.X_OK), name)
 
     def test_installer_deploys_gateway_scripts_when_a_plugin_fails(self):
         """Plugins that did enable still reference the gateway scripts, so a
         partial failure must not skip the sync."""
-        from nyxuri.deploy.workflows import install_configs_workflow
+        from laxland.deploy.workflows import install_configs_workflow
         with TempEnv() as ctx:
             _stage(ctx, {"demo_app": {"manifest": "", "files": {"demo.conf": "hello = 1\n"}}})
 
             with mock.patch("sys.stdin.isatty", return_value=False), \
-                 mock.patch("nyxuri.deploy.workflows.wallpapers_pack_present", return_value=True), \
-                 mock.patch("nyxuri.deploy.workflows.render_completion_screen"), \
+                 mock.patch("laxland.deploy.workflows.wallpapers_pack_present", return_value=True), \
+                 mock.patch("laxland.deploy.workflows.render_completion_screen"), \
                  mock.patch.object(engine, "plugin_on", return_value=[]):
                 ok = install_configs_workflow(mode="config")
 
             self.assertFalse(ok)
-            scripts = ctx.home / ".config" / "nyxuri" / "scripts"
+            scripts = ctx.home / ".config" / "laxland" / "scripts"
             for name in ("session-shell.sh", "shell-action.sh"):
                 self.assertTrue(os.access(scripts / name, os.X_OK), name)
 
     def test_registry_and_vault_reject_unsafe_ids_r0_4(self):
         """R0-4: catalog and engine reject traversal or unsafe plugin ids (#48 lesson)."""
-        from nyxuri.deploy import catalog
+        from laxland.deploy import catalog
         with TempEnv() as ctx:
             _stage(ctx, {"valid": {"files": {"v.conf": "1"}}})
             self.assertIsNone(catalog.plugin_dir(".."))

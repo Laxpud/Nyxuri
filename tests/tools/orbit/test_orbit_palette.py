@@ -1,6 +1,6 @@
 """Behavior contract tests for Orbit Launcher palette loading.
 
-Verifies priority loading of native M3 ~/.cache/nyxuri/palette.toml,
+Verifies priority loading of native M3 ~/.cache/laxland/palette.toml,
 fallback to Noctalia starship palette cache, and final static default fallback.
 """
 
@@ -50,7 +50,7 @@ class TestOrbitPalette(unittest.TestCase):
             m3_path = f1.name
 
         try:
-            with patch.object(self.orbit_palette, "NYXURI_PALETTE_PATH", m3_path):
+            with patch.object(self.orbit_palette, "LAXLAND_PALETTE_PATH", m3_path):
                 palette = self.orbit_palette.load_material_palette()
                 self.assertEqual(palette["primary"], self.orbit_palette.hex_to_rgb("#123456"))
                 self.assertEqual(palette["secondary"], self.orbit_palette.hex_to_rgb("#654321"))
@@ -63,7 +63,7 @@ class TestOrbitPalette(unittest.TestCase):
 
     def test_fallback_to_defaults_when_absent(self):
         """When no palette exists, return static fallback values."""
-        with patch.object(self.orbit_palette, "NYXURI_PALETTE_PATH", "/nonexistent/palette.toml"):
+        with patch.object(self.orbit_palette, "LAXLAND_PALETTE_PATH", "/nonexistent/palette.toml"):
             palette = self.orbit_palette.load_material_palette()
             self.assertEqual(palette["primary"], (0.42, 0.70, 1.00))
             self.assertEqual(palette["surface"], (0.12, 0.13, 0.18))

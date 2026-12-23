@@ -139,8 +139,8 @@ class TestNoctalia(unittest.TestCase):
 
 class TestDesktopBlueprints(unittest.TestCase):
     def test_shared_targets_only_seed_missing_files(self):
-        from nyxuri.deploy.deploy import merge_deploy_plugin
-        from nyxuri.deploy.manifest import living_path, load_manifest
+        from laxland.deploy.deploy import merge_deploy_plugin
+        from laxland.deploy.manifest import living_path, load_manifest
         with TempEnv() as env:
             for name, target, foreign, seeded in (
                 ("fcitx5-rime", "fcitx5", "profile", "conf/classicui.conf"),

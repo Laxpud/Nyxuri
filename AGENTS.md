@@ -1,6 +1,6 @@
 # AGENTS.md (这个是给AI开发看的,当然你也可以看一下)
 
-> 本 fork（`Laxpud/Nyxuri`）的个人协作规则（分支职责、代码/注释风格对齐与 PR 边界）见 [llms-wiki/fork-rules.md](llms-wiki/fork-rules.md)。
+> 本 fork（`Laxpud/Laxland`）的个人协作规则（分支职责、代码/注释风格对齐与 PR 边界）见 [llms-wiki/fork-rules.md](llms-wiki/fork-rules.md)。
 
 ## 0. 关于作者 / 协作原则
 
@@ -19,19 +19,19 @@
 
 ## 1. 真值体系与改动路由 (Task Routing)
 
-- **真值分工 (Source of Truth)**：运行时行为与实现细节以**源码（`plugins/` + `nyxuri/`）与契约测试（`tests/`）**为准；架构契约、设计决策与原因意图以 [llms-wiki/llms.txt](llms-wiki/llms.txt) 为准。
+- **真值分工 (Source of Truth)**：运行时行为与实现细节以**源码（`plugins/` + `laxland/`）与契约测试（`tests/`）**为准；架构契约、设计决策与原因意图以 [llms-wiki/llms.txt](llms-wiki/llms.txt) 为准。
 - **改动范围 ➔ 必读 Wiki 契约**：拒绝盲目全库勘探，按改动范围查阅对应契约：
 
-| 部署引擎 / 插件模型 (`nyxuri/deploy/`, `plugins/`) | `overview.md`, `plugin-model.md`, `file-preservation.md` | `python3 -m unittest tests/deploy/test_deploy.py tests/test_plugin_model.py` + 沙箱部署 |
-| 部署执行 / 状态校验 (`nyxuri/deploy/engine.py`, `nyxuri/state/`) | `plugin-model.md` | `python3 -m unittest tests/kernel/test_transaction.py` |
-| 环境与系统供给 (`nyxuri/system/`, plugins-only 声明) | `manifest-schema.md`, `overview.md` | `python3 -m unittest tests/pkg/` |
-| 状态与快照 (`nyxuri/state/`) | `state-ops.md` | `python3 -m unittest tests/state/` |
-| CLI 入口与编排 (`nyxuri/cli.py`, `nyxuri/deploy/workflows.py`) | `operation-map.md`, `manifest-schema.md` | `python3 -m unittest tests/test_cli.py tests/test_ai_specs.py` |
-| 终端 UI 与交互 (`nyxuri/tui/` 面板，`nyxuri/system/ask.py` 行式回退) | `tui-charter.md`, `tui-design-system.md` | `python3 -m unittest tests/tui/` + 交互冒烟，检查退出 trap |
-| 形态机制 (`nyxuri/deploy/forms.py`) | `forms.md`, `plugin-model.md` | `python3 -m unittest tests/deploy/test_forms.py tests/kernel/test_transaction.py` |
-| 双语文案 / 提示信息 (`translations.toml`, `nyxuri/system/i18n.py`) | `i18n.md`, `writing-voice.md` | `python3 -m unittest tests/test_i18n.py` |
+| 部署引擎 / 插件模型 (`laxland/deploy/`, `plugins/`) | `overview.md`, `plugin-model.md`, `file-preservation.md` | `python3 -m unittest tests/deploy/test_deploy.py tests/test_plugin_model.py` + 沙箱部署 |
+| 部署执行 / 状态校验 (`laxland/deploy/engine.py`, `laxland/state/`) | `plugin-model.md` | `python3 -m unittest tests/kernel/test_transaction.py` |
+| 环境与系统供给 (`laxland/system/`, plugins-only 声明) | `manifest-schema.md`, `overview.md` | `python3 -m unittest tests/pkg/` |
+| 状态与快照 (`laxland/state/`) | `state-ops.md` | `python3 -m unittest tests/state/` |
+| CLI 入口与编排 (`laxland/cli.py`, `laxland/deploy/workflows.py`) | `operation-map.md`, `manifest-schema.md` | `python3 -m unittest tests/test_cli.py tests/test_ai_specs.py` |
+| 终端 UI 与交互 (`laxland/tui/` 面板，`laxland/system/ask.py` 行式回退) | `tui-charter.md`, `tui-design-system.md` | `python3 -m unittest tests/tui/` + 交互冒烟，检查退出 trap |
+| 形态机制 (`laxland/deploy/forms.py`) | `forms.md`, `plugin-model.md` | `python3 -m unittest tests/deploy/test_forms.py tests/kernel/test_transaction.py` |
+| 双语文案 / 提示信息 (`translations.toml`, `laxland/system/i18n.py`) | `i18n.md`, `writing-voice.md` | `python3 -m unittest tests/test_i18n.py` |
 | 文档体系 (`llms-wiki/`, `notes/`, `ROADMAP*`) | `docs-charter.md` | `python3 -m unittest tests/test_ai_specs.py` |
-| Nyxuri Shell (`shell/`) | `shell-rules` (`shell/AGENTS.md`), `ROADMAP.md`, `llms-wiki/shell/` | `python3 -m unittest tests/shell/` + `compileall` |
+| Laxland Shell (`shell/`) | `shell-rules` (`shell/AGENTS.md`), `ROADMAP.md`, `llms-wiki/shell/` | `python3 -m unittest tests/shell/` + `compileall` |
 | AUR 打包 (`packaging/`) | `overview.md`（仓库地图） | `python3 -m unittest tests/pkg/test_packaging.py` |
 | 版本发布 / 变更记录 (`CHANGELOG.md`) | `changelog-spec.md` | `git log <last-release-tag>..HEAD` 对齐净变更 |
 
@@ -39,10 +39,10 @@
 
 ## 2. 核心架构不变量 (Invariants)
 
-1. **物理隔离**：仓库源码与 `~/.config/` 物理隔离，只能走 `nyxuri.deploy.atomic` 的 `atomic_replace_item` 机制原子复制，严禁 `ln -s` 软链接进 `~/.config/`。
+1. **物理隔离**：仓库源码与 `~/.config/` 物理隔离，只能走 `laxland.deploy.atomic` 的 `atomic_replace_item` 机制原子复制，严禁 `ln -s` 软链接进 `~/.config/`。
 2. **Dunder 保留协议**：文件或目录名含 `__custom__`（如 `__custom__.kdl`）在更新/预设切换时必须保留；`monitor.kdl` 等按名引用走 manifest `preserve`。
-3. **纯标库与无未声明依赖**：`nyxuri/` 引擎坚守 Python 纯标准库（零 pip 依赖，需 3.11+ 因 `tomllib`）。
-4. **权限防御**：`install.sh` / `nyxuri` 严禁以 root 权限运行（`id -u == 0` 直接拒绝，系统级维护除外）。
+3. **纯标库与无未声明依赖**：`laxland/` 引擎坚守 Python 纯标准库（零 pip 依赖，需 3.11+ 因 `tomllib`）。
+4. **权限防御**：`install.sh` / `laxland` 严禁以 root 权限运行（`id -u == 0` 直接拒绝，系统级维护除外）。
 5. **模板占位符**：`plugins/` 模板里的 `/home/user` 必须由部署引擎替换为目标 `$HOME`，禁止硬编码。
 6. **硬件中立**：默认配置不指定特定 GPU 驱动变量，部署不按 PCI 设备改写驱动（历史案卷见 `llms-wiki/archive/nvidia-patch.md`）。
 7. **配置边界**：不解析改写用户手写配置、禁 QML 直写外部配置，优先静态蓝图/原生协议/单用途生成物（详规见 [config-boundary](llms-wiki/config-boundary.md)）。
@@ -64,7 +64,7 @@
 - **全量回归与沙箱部署**（仅在重大核心重构或用户明确要求全量验收时才跑）：
   ```bash
   python3 -m unittest discover -s tests -q     # 全量回归
-  HOME=$(mktemp -d) python3 -m nyxuri test     # 沙箱部署
+  HOME=$(mktemp -d) python3 -m laxland test     # 沙箱部署
   ```
 
 ---

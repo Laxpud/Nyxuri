@@ -3,9 +3,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from nyxuri.system.env import GREETER_DM_STATE, GREETER_POLKIT_RULE
-from nyxuri.system.greeter import read_root_file, ubuntu_display_manager, ubuntu_greeter_error
-from nyxuri.system.i18n import msg
+from laxland.system.env import GREETER_DM_STATE, GREETER_POLKIT_RULE
+from laxland.system.greeter import read_root_file, ubuntu_display_manager, ubuntu_greeter_error
+from laxland.system.i18n import msg
 
 MANAGERS = {"greetd", "gdm3", "gdm", "sddm", "lightdm", "ly"}
 RULE = '''polkit.addRule(function(action, subject) {
@@ -70,7 +70,7 @@ def activate(write_file):
             return 1
         before, recorded = _selected(), _origin()
         rule = _read(GREETER_POLKIT_RULE)
-        backup = Path(f"{GREETER_POLKIT_RULE}.nyxuri.bak")
+        backup = Path(f"{GREETER_POLKIT_RULE}.laxland.bak")
         saved = _read(backup)
         if recorded is not None:
             if rule == RULE and before == "greetd":
@@ -111,7 +111,7 @@ def deactivate():
         recorded, before = _origin(), _selected()
         if recorded is None or before not in {recorded, "greetd", "none"}:
             raise ValueError(msg("greeter_dm_record_invalid"))
-        backup = Path(f"{GREETER_POLKIT_RULE}.nyxuri.bak")
+        backup = Path(f"{GREETER_POLKIT_RULE}.laxland.bak")
         rule, saved = _read(GREETER_POLKIT_RULE), _read(backup)
         if rule != RULE:
             if before == recorded and saved is None:

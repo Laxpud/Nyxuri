@@ -1,4 +1,4 @@
-# Nyxuri Git Ignore Rules
+# Laxland Git Ignore Rules
 
 # Agent instructions & development notes
 notes/
@@ -32,7 +32,7 @@ local/
 # devtools chroot 构建产物（build 在 packaging/ 内进行）
 packaging/*.log
 packaging/*.pkg.tar.zst
-packaging/nyxuri-git/
+packaging/laxland-git/
 # makepkg 本地构建残留（镜像克隆与 fakeroot 拷贝）
 packaging/src/
 packaging/pkg/

@@ -26,7 +26,7 @@ class TestMpvpaperDetection(unittest.TestCase):
 
     def test_uses_pacman_qi_not_binary_version(self):
         """check_mpvpaper_leak should use pacman -Qi, not mpvpaper --version."""
-        from nyxuri.system.pkg import check_mpvpaper_leak
+        from laxland.system.pkg import check_mpvpaper_leak
 
         captured_cmds = []
 
@@ -45,7 +45,7 @@ class TestMpvpaperDetection(unittest.TestCase):
 
         with patch("shutil.which", side_effect=lambda x: f"/usr/bin/{x}" if x in ("pacman", "mpvpaper") else None):
             with patch("subprocess.run", side_effect=fake_run):
-                with patch("nyxuri.system.pkg.prompt_confirm", return_value=False):
+                with patch("laxland.system.pkg.prompt_confirm", return_value=False):
                     with patch("builtins.print"):
                         check_mpvpaper_leak()
 
@@ -61,7 +61,7 @@ class TestMpvpaperDetection(unittest.TestCase):
 
     def test_git_version_short_circuits(self):
         """If mpvpaper-git is installed, should report OK and not check regular version."""
-        from nyxuri.system.pkg import check_mpvpaper_leak
+        from laxland.system.pkg import check_mpvpaper_leak
 
         captured_cmds = []
 
@@ -110,8 +110,8 @@ class TestFlatpakApps(unittest.TestCase):
 
     def test_flatpak_ids_never_leak_into_pacman(self):
         """pacman gets only 'flatpak'; the ID goes to the flatpak CLI."""
-        from nyxuri.system.pkg import FLATHUB_REMOTE_URL
-        from nyxuri.system.pkg import plugin_package_installer
+        from laxland.system.pkg import FLATHUB_REMOTE_URL
+        from laxland.system.pkg import plugin_package_installer
 
         captured_cmds = []
 
@@ -120,9 +120,9 @@ class TestFlatpakApps(unittest.TestCase):
             return MagicMock(returncode=0)
 
         with patch("subprocess.run", side_effect=fake_run):
-            with patch("nyxuri.system.pkg.preferred_manager", return_value="pacman"):
-                with patch("nyxuri.system.pkg.aur_helper_usable", return_value=None):
-                    with patch("nyxuri.system.pkg.ensure_aur_helper", return_value=None):
+            with patch("laxland.system.pkg.preferred_manager", return_value="pacman"):
+                with patch("laxland.system.pkg.aur_helper_usable", return_value=None):
+                    with patch("laxland.system.pkg.ensure_aur_helper", return_value=None):
                         with patch("shutil.which", side_effect=lambda x: "/usr/bin/flatpak" if x == "flatpak" else None):
                             with patch("builtins.print"):
                                 plugin_package_installer("someflatpak", ["com.example.App"])
@@ -144,12 +144,12 @@ class TestFlatpakApps(unittest.TestCase):
             [["flatpak", "install", "--system", "--noninteractive", "flathub", "com.example.App"]],
         )
 
-        import nyxuri.system.pkg as pkg_mod
+        import laxland.system.pkg as pkg_mod
         self.assertFalse(hasattr(pkg_mod, "_FLATPAK_LIST_CACHE"))
 
     def test_missing_flatpak_binary_skips_flatpak_cli(self):
         """Without the flatpak binary the runtime is still provisioned, but no CLI call."""
-        from nyxuri.system.pkg import plugin_package_installer
+        from laxland.system.pkg import plugin_package_installer
 
         captured_cmds = []
 
@@ -158,9 +158,9 @@ class TestFlatpakApps(unittest.TestCase):
             return MagicMock(returncode=0)
 
         with patch("subprocess.run", side_effect=fake_run):
-            with patch("nyxuri.system.pkg.preferred_manager", return_value="pacman"):
-                with patch("nyxuri.system.pkg.aur_helper_usable", return_value=None):
-                    with patch("nyxuri.system.pkg.ensure_aur_helper", return_value=None):
+            with patch("laxland.system.pkg.preferred_manager", return_value="pacman"):
+                with patch("laxland.system.pkg.aur_helper_usable", return_value=None):
+                    with patch("laxland.system.pkg.ensure_aur_helper", return_value=None):
                         with patch("shutil.which", return_value=None):
                             with patch("builtins.print"):
                                 plugin_package_installer("someflatpak", ["com.example.App"])
@@ -174,7 +174,7 @@ class TestFlatpakApps(unittest.TestCase):
 
     def test_flatpak_detection_uses_list_columns(self):
         """Detection probes `flatpak list --system --app --columns=application` with LC_ALL=C."""
-        from nyxuri.system.pkg import DependencyProbe
+        from laxland.system.pkg import DependencyProbe
         probe = DependencyProbe()
 
         captured_cmds = []
@@ -186,7 +186,7 @@ class TestFlatpakApps(unittest.TestCase):
             return result
 
         with patch("shutil.which", return_value="/usr/bin/flatpak"):
-            with patch("nyxuri.system.pkg.timed_run", side_effect=fake_timed_run):
+            with patch("laxland.system.pkg.timed_run", side_effect=fake_timed_run):
                 self.assertTrue("com.qq.QQ" in probe.flatpaks)
                 self.assertFalse("com.tencent.WeChat" in probe.flatpaks)
 
@@ -207,7 +207,7 @@ class TestAurBootstrapFailsClosed(unittest.TestCase):
         self._ctx.__exit__()
 
     def test_missing_repo_package_never_builds_from_aur(self):
-        from nyxuri.system.pkg import ensure_aur_helper
+        from laxland.system.pkg import ensure_aur_helper
 
         commands = []
 
@@ -219,8 +219,8 @@ class TestAurBootstrapFailsClosed(unittest.TestCase):
             return result
 
         with patch("subprocess.run", side_effect=fake_run), \
-             patch("nyxuri.system.pkg.aur_helper_usable", return_value=None), \
-             patch("nyxuri.system.pkg.prompt_confirm", return_value=True), \
+             patch("laxland.system.pkg.aur_helper_usable", return_value=None), \
+             patch("laxland.system.pkg.prompt_confirm", return_value=True), \
              patch("shutil.which", side_effect=lambda name: "/usr/bin/pacman" if name == "pacman" else None), \
              patch("builtins.print"):
             self.assertIsNone(ensure_aur_helper())
@@ -237,15 +237,15 @@ class TestAurHelperCacheInvalidation(unittest.TestCase):
     def setUp(self):
         self._ctx = TempEnv()
         self._ctx.__enter__()
-        import nyxuri.system.pkg as deps_mod
+        import laxland.system.pkg as deps_mod
 
     def tearDown(self):
-        import nyxuri.system.pkg as deps_mod
+        import laxland.system.pkg as deps_mod
         self._ctx.__exit__()
 
     def test_freshly_installed_paru_is_rediscovered_not_uninstalled(self):
-        import nyxuri.system.pkg as deps_mod
-        from nyxuri.system.pkg import ensure_aur_helper
+        import laxland.system.pkg as deps_mod
+        from laxland.system.pkg import ensure_aur_helper
 
         state = {"installed": False}
         removed = []
@@ -271,8 +271,8 @@ class TestAurHelperCacheInvalidation(unittest.TestCase):
             return result
 
         with patch("shutil.which", side_effect=fake_which), \
-             patch("nyxuri.system.pkg.subprocess.run", side_effect=fake_run), \
-             patch("nyxuri.system.pkg.prompt_confirm", return_value=True), \
+             patch("laxland.system.pkg.subprocess.run", side_effect=fake_run), \
+             patch("laxland.system.pkg.prompt_confirm", return_value=True), \
              patch("builtins.print"):
             self.assertEqual(ensure_aur_helper(), "paru")
 
@@ -291,7 +291,7 @@ def _quiet(fn, *args, **kwargs):
 class TestDepsMenuReportsFailure(unittest.TestCase):
 
     def test_failed_install_propagates(self):
-        import nyxuri.system.pkg as deps
+        import laxland.system.pkg as deps
         with TempEnv():
             with patch.object(deps.CheckboxList, "run", return_value=["fish"]), \
                  patch.object(deps, "install_selected_deps", return_value=False), \
@@ -299,7 +299,7 @@ class TestDepsMenuReportsFailure(unittest.TestCase):
                 self.assertFalse(_quiet(deps.run_dep_menu_loop))
 
     def test_empty_selection_is_success(self):
-        import nyxuri.system.pkg as deps
+        import laxland.system.pkg as deps
         with TempEnv():
             with patch.object(deps.CheckboxList, "run", return_value=[]), \
                  patch.object(deps.sys.stdin, "isatty", return_value=True):
@@ -308,8 +308,8 @@ class TestDepsMenuReportsFailure(unittest.TestCase):
 
 class TestPluginSupply(unittest.TestCase):
     def test_fedora_missing_manual_or_unsupported_never_runs_installer(self):
-        from nyxuri.deploy import catalog, engine
-        from nyxuri.system import platform
+        from laxland.deploy import catalog, engine
+        from laxland.system import platform
 
         with TempEnv() as ctx, patch.object(platform, "_immutable_fedora", return_value=False), \
              patch.object(platform, "installed_package_names", return_value={"zed"}), \
@@ -325,7 +325,7 @@ class TestPluginSupply(unittest.TestCase):
             installer.assert_not_called()
 
     def test_ubuntu_plugin_routes_native_and_system_flatpak_separately(self):
-        from nyxuri.system import pkg
+        from laxland.system import pkg
 
         with TempEnv() as ctx, patch.object(pkg, "install", return_value=True) as native, \
              patch("shutil.which", return_value="/usr/bin/flatpak"), patch.object(pkg, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
@@ -341,7 +341,7 @@ class TestPluginSupply(unittest.TestCase):
             self.assertEqual(run.call_args.args[0], ["flatpak", "install", "--system", "--noninteractive", "flathub", "org.example.App"])
 
     def test_orbit_checks_gi_cairo_on_fedora(self):
-        from nyxuri.system import doctor
+        from laxland.system import doctor
 
         with TempEnv() as ctx, patch.object(doctor.hosts, "_immutable_fedora", return_value=False):
             ctx.release.write_text("ID=fedora\nVERSION_ID=44\n")

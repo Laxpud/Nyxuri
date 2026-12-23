@@ -16,10 +16,10 @@ from tests.utils import TempEnv
 
 _REPO = Path(__file__).resolve().parents[2]
 _TOGGLE = _REPO / "plugins" / "niri" / "scripts" / "niri-scratch-toggle.sh"
-_CLEAN_CACHE = _REPO / "nyxuri" / "system" / "clean.py"
-_START_NOCTALIA = _REPO / "nyxuri" / "data" / "scripts" / "session-shell.sh"
-_SESSION_SHELL = _REPO / "nyxuri" / "data" / "scripts" / "session-shell.sh"
-_SHELL_ACTION = _REPO / "nyxuri" / "data" / "scripts" / "shell-action.sh"
+_CLEAN_CACHE = _REPO / "laxland" / "system" / "clean.py"
+_START_NOCTALIA = _REPO / "laxland" / "data" / "scripts" / "session-shell.sh"
+_SESSION_SHELL = _REPO / "laxland" / "data" / "scripts" / "session-shell.sh"
+_SHELL_ACTION = _REPO / "laxland" / "data" / "scripts" / "shell-action.sh"
 _BRIGHTNESS = _REPO / "plugins" / "niri" / "scripts" / "niri-brightness.sh"
 
 
@@ -178,7 +178,7 @@ class TestScratchToggle(unittest.TestCase):
                 result = subprocess.run(["bash", str(_TOGGLE), target], capture_output=True, text=True,
                                         env={**os.environ, "PATH": f"{bindir}:/usr/bin:/bin", "CALLS": str(calls), "XDG_RUNTIME_DIR": str(env.home)})
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(calls.read_text().splitlines(), ["msg", "action", "spawn", "--", "kitty", "--app-id", "scratchpad", "-e", "nyxuri", "clean"])
+                self.assertEqual(calls.read_text().splitlines(), ["msg", "action", "spawn", "--", "kitty", "--app-id", "scratchpad", "-e", "laxland", "clean"])
 
     def test_translate_opens_settings_in_scratchpad_kitty(self):
         with TempEnv() as env:
@@ -224,7 +224,7 @@ class TestScratchToggle(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn("未安装", result.stderr)
             self.assertEqual(calls.read_text().splitlines(), [
-                "-a", "Nyxuri", "Mission Center", "Mission Center 未安装 / Not installed (sudo pacman -S mission-center)",
+                "-a", "Laxland", "Mission Center", "Mission Center 未安装 / Not installed (sudo pacman -S mission-center)",
             ])
 
     def test_missioncenter_present_spawns(self):
@@ -328,8 +328,8 @@ class TestCleanCache(unittest.TestCase):
     def _run(self, *args):
         return subprocess.run(
             # Child processes do not inherit TempEnv's patched os-release path.
-            [sys.executable, "-c", "import sys; from pathlib import Path; from nyxuri.system import platform; "
-             "platform._OS_RELEASE = Path(sys.argv.pop(1)); from nyxuri.system.clean import main; "
+            [sys.executable, "-c", "import sys; from pathlib import Path; from laxland.system import platform; "
+             "platform._OS_RELEASE = Path(sys.argv.pop(1)); from laxland.system.clean import main; "
              "sys.exit(main(sys.argv[1:]))", str(self.ctx.release), *args],
             capture_output=True, text=True, timeout=120,
             env=self._env(), stdin=subprocess.DEVNULL, cwd=_REPO,
@@ -548,7 +548,7 @@ class TestCleanCache(unittest.TestCase):
     def test_scc_skips_download_cleanup_when_locked(self):
         """当 db.lck 存在（pacman 正在运行）时，跳过 download-* 目录清理。(#141)"""
         from unittest.mock import patch
-        import nyxuri.system.clean as clean
+        import laxland.system.clean as clean
 
         called_cmds = []
         with patch.object(clean, "act", side_effect=lambda cmd, **kw: called_cmds.append((cmd, kw))):
@@ -565,7 +565,7 @@ class TestCleanCache(unittest.TestCase):
     def test_scc_runs_download_cleanup_when_unlocked(self):
         """当 db.lck 不存在时，先 find 清理 download-* 再调用 pacman -Scc。(#141)"""
         from unittest.mock import patch
-        import nyxuri.system.clean as clean
+        import laxland.system.clean as clean
 
         called_cmds = []
         with patch.object(clean, "act", side_effect=lambda cmd, **kw: called_cmds.append((cmd, kw))):
@@ -624,7 +624,7 @@ class TestBrightnessKeys(unittest.TestCase):
             "HOME": str(self.home),
             "CALLS": str(self.calls),
             "FOCUSED_OUTPUT": focused,
-            "NYXURI_BACKLIGHT_DIR": str(self.backlight),
+            "LAXLAND_BACKLIGHT_DIR": str(self.backlight),
         }
         return subprocess.run(
             ["/bin/bash", str(_BRIGHTNESS), *args],

@@ -27,7 +27,7 @@ for o in items:
 ' || true)"
 fi
 
-backlight_dir="${NYXURI_BACKLIGHT_DIR:-/sys/class/backlight}"
+backlight_dir="${LAXLAND_BACKLIGHT_DIR:-/sys/class/backlight}"
 has_backlight=false
 if [ -d "$backlight_dir" ]; then
     for dev in "$backlight_dir"/*; do

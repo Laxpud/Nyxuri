@@ -14,7 +14,7 @@ ASSETS = (PATCH, *(THEME / "templates" / name for name in SKIN))
 
 def paths():
     data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "fcitx5"
-    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "nyxuri"
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "laxland"
     return data, state / OWNED_MARKER
 
 

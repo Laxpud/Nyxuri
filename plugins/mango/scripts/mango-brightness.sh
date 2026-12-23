@@ -27,7 +27,7 @@ if command -v mmsg >/dev/null 2>&1; then
     connector="$(mmsg get cursorpos 2>/dev/null | jq -r '.monitor' 2>/dev/null || true)"
 fi
 
-backlight_dir="${NYXURI_BACKLIGHT_DIR:-/sys/class/backlight}"
+backlight_dir="${LAXLAND_BACKLIGHT_DIR:-/sys/class/backlight}"
 has_backlight=false
 if [ -d "$backlight_dir" ]; then
     for dev in "$backlight_dir"/*; do
@@ -52,7 +52,7 @@ esac
 
 if [ "$is_internal" = true ]; then
     if [ "$noctalia_ok" = false ] && command -v brightnessctl >/dev/null 2>&1; then
-        step="${NYXURI_BRIGHTNESS_STEP:-5%}"
+        step="${LAXLAND_BRIGHTNESS_STEP:-5%}"
         if [ "$dir" = "up" ]; then
             brightnessctl -q set "+${step}" 2>/dev/null || true
         else
@@ -82,7 +82,7 @@ if ! command -v ddcutil >/dev/null 2>&1; then
     exit 0
 fi
 
-ddc_step="${NYXURI_DDC_STEP:-10}"
+ddc_step="${LAXLAND_DDC_STEP:-10}"
 op="+"
 [ "$dir" = "down" ] && op="-"
 ddcutil --noverify setvcp 10 "${op}${ddc_step}" 2>/dev/null || true

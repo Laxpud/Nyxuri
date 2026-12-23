@@ -1,6 +1,6 @@
 """
 Orbit Launcher Palette Engine
-Load Nyxuri's shared Material 3 palette, with static fallbacks.
+Load Laxland's shared Material 3 palette, with static fallbacks.
 """
 
 import os
@@ -17,8 +17,8 @@ def hex_to_rgb(hex_str: str, default=(0.5, 0.5, 0.5)):
     return default
 
 
-PALETTE_PATH = "~/.cache/nyxuri/palette.toml"
-NYXURI_PALETTE_PATH = PALETTE_PATH  # patch seam for tests
+PALETTE_PATH = "~/.cache/laxland/palette.toml"
+LAXLAND_PALETTE_PATH = PALETTE_PATH  # patch seam for tests
 
 
 def _parse_toml_colors(path: str) -> dict:
@@ -41,7 +41,7 @@ def _parse_toml_colors(path: str) -> dict:
 
 
 def load_material_palette(path: str = None) -> dict:
-    """Load dynamic palette prioritizing native M3 cache (~/.cache/nyxuri/palette.toml) with graceful fallback."""
+    """Load dynamic palette prioritizing native M3 cache (~/.cache/laxland/palette.toml) with graceful fallback."""
     palette = {
         "primary": (0.42, 0.70, 1.00),
         "secondary": (0.38, 0.85, 0.65),
@@ -54,8 +54,8 @@ def load_material_palette(path: str = None) -> dict:
         "is_dark": True,
     }
 
-    # 1. Primary: Native Nyxuri M3 palette
-    target_path = path or NYXURI_PALETTE_PATH
+    # 1. Primary: Native Laxland M3 palette
+    target_path = path or LAXLAND_PALETTE_PATH
     expanded = os.path.expanduser(target_path)
     m3_colors = _parse_toml_colors(expanded)
     if m3_colors and "primary" in m3_colors and "surface" in m3_colors:

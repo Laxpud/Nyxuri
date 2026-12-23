@@ -4,9 +4,9 @@
 
 ## 验证
 
-- [ ] `python3 -m compileall nyxuri` + `shellcheck install.sh`
+- [ ] `python3 -m compileall laxland` + `shellcheck install.sh`
 - [ ] `python3 -m unittest discover -s tests -q`
-- [ ] 涉及部署流程：`HOME=$(mktemp -d) python3 -m nyxuri test`
+- [ ] 涉及部署流程：`HOME=$(mktemp -d) python3 -m laxland test`
 
 ## 注意
 

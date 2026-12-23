@@ -1,0 +1,18 @@
+# Personal GTK3/GTK4 Material You color-only templates; hooks manage Noctalia drop-in and re-render.
+schemaVersion = 1
+id = "gtk-theme"
+kinds = ["config"]
+target = "~/.config/laxland/templates/gtk-theme"
+morphology = "merge"
+optional = true
+packages = []
+label = "GTK Theme"
+category = "system"
+post_install = "activate"
+post_remove = "deactivate"
+
+[platforms.ubuntu]
+packages = []
+
+[platforms.fedora]
+packages = []

@@ -1,7 +1,7 @@
 ---
 name: fork-and-trim
 description: >-
-  Port or rewrite Nyxuri Shell widgets, services, or plugins from upstream
+  Port or rewrite Laxland Shell widgets, services, or plugins from upstream
   reference trees (references/iNiR, Noctalia, end4, Clavis, Caelestia). Use
   whenever adapting mature upstream QML/JS code instead of writing from scratch.
 ---

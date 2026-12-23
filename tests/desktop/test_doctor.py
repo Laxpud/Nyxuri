@@ -18,7 +18,7 @@ class TestFormDrift(unittest.TestCase):
         self._ctx.__exit__()
 
     def _run_drift(self):
-        from nyxuri.system.doctor import _check_form_drift
+        from laxland.system.doctor import _check_form_drift
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             _check_form_drift(self._ctx.env)
@@ -29,13 +29,13 @@ class TestFormDrift(unittest.TestCase):
         self.assertNotIn("已不在仓库", self._run_drift())
 
     def test_active_existing_form_no_warn(self):
-        from nyxuri.deploy.forms import write_active_form
+        from laxland.deploy.forms import write_active_form
         # 'transparent' exists in the shipped kitty __forms__ → no drift.
         write_active_form("kitty", "transparent")
         self.assertNotIn("已不在仓库", self._run_drift())
 
     def test_active_missing_form_warns(self):
-        from nyxuri.deploy.forms import write_active_form
+        from laxland.deploy.forms import write_active_form
         write_active_form("kitty", "ghost")  # not in repo or user forms
         out = self._run_drift()
         self.assertIn("kitty", out)

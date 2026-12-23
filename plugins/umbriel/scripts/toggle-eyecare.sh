@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# Nyxuri EyeCare toggle and startup sync for Umbriel.
+# Laxland EyeCare toggle and startup sync for Umbriel.
 # Writes ~/.config/umbriel/eyecare.toml (no symlinks) and reconciles wlsunset.
 #
 # shellcheck disable=SC2317
 set -uo pipefail
 
-exec 9>"${XDG_RUNTIME_DIR:-/tmp}/nyxuri-${UID}-umbriel-eyecare.lock"
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/laxland-${UID}-umbriel-eyecare.lock"
 flock -w 5 9 || exit 1
 
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/umbriel"
-STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/nyxuri"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/laxland"
 EYECARE_FILE="$CONFIG_DIR/eyecare.toml"
 TEMP_FILE="$STATE_DIR/eyecare_temp"
 NIRI_TEMP_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/niri/eyecare_temp"
-LOG_FILE="${XDG_RUNTIME_DIR:-/tmp}/nyxuri-eyecare.log"
+LOG_FILE="${XDG_RUNTIME_DIR:-/tmp}/laxland-eyecare.log"
 
 mkdir -p "$CONFIG_DIR" "$STATE_DIR" 2>/dev/null || true
 
-EYECARE_TEMP="${NYXURI_EYECARE_TEMP:-5500}"
+EYECARE_TEMP="${LAXLAND_EYECARE_TEMP:-5500}"
 if [ -f "$TEMP_FILE" ]; then
     read -r file_temp <"$TEMP_FILE" 2>/dev/null || true
     if [[ "${file_temp:-}" =~ ^[0-9]+$ ]]; then

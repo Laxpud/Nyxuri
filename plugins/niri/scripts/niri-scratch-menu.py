@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Nyxuri Orbit launcher compatibility wrapper.
+Laxland Orbit launcher compatibility wrapper.
 Forwards execution to the Noctalia companion tool.
 """
 

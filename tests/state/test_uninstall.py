@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
-from nyxuri.deploy.engine import Step
-from nyxuri.state import backup, store, uninstall
+from laxland.deploy.engine import Step
+from laxland.state import backup, store, uninstall
 from tests.utils import TempEnv
 
 REPO = Path(__file__).resolve().parents[2]
@@ -48,7 +48,7 @@ class TestUninstallRecovery(unittest.TestCase):
         return dest
 
     def test_dynamic_selection_includes_optional_and_partial_records(self):
-        self.plugin('laxpud-icons', extra='optional=true')
+        self.plugin('icons', extra='optional=true')
         self.plugin('partial', state='disabled')
         self.plugin('not-enabled', state='disabled')
         store.set_plugin('not-enabled', state='disabled', files={})
@@ -62,13 +62,13 @@ class TestUninstallRecovery(unittest.TestCase):
             calls.append((uid, cascade))
             return [Step(uid, True, 'disabled')]
 
-        with patch('nyxuri.deploy.engine.plugin_off', side_effect=off):
-            self.assertTrue(uninstall.uninstall_nyxuri('safe'))
-        self.assertEqual(calls, [('laxpud-icons', True), ('partial', True)])
+        with patch('laxland.deploy.engine.plugin_off', side_effect=off):
+            self.assertTrue(uninstall.uninstall_laxland('safe'))
+        self.assertEqual(calls, [('icons', True), ('partial', True)])
 
     def test_purge_retains_foreign_leaves_and_restorable_protected_copy(self):
         shared = self.env.nyx_dir / 'templates'
-        self.plugin('theme', shared, extra='target="~/.config/nyxuri/templates"\nmorphology="merge"')
+        self.plugin('theme', shared, extra='target="~/.config/laxland/templates"\nmorphology="merge"')
         regular = self.plugin('demo')
         store.update_state(active_shell='noctalia', remember='global preference')
         store.set_source('not-enabled', url='source', ref='main', commit='revision')
@@ -77,7 +77,7 @@ class TestUninstallRecovery(unittest.TestCase):
         hooks = self.env.hooks_dir
         hooks.mkdir()
         (hooks / 'custom').write_bytes(b'user hook')
-        self.assertTrue(uninstall.uninstall_nyxuri('--purge'))
+        self.assertTrue(uninstall.uninstall_laxland('--purge'))
         self.assertFalse(old_archive.exists())
         self.assertFalse(hooks.exists())
         self.assertFalse(store.store_path().exists())
@@ -105,20 +105,20 @@ class TestUninstallRecovery(unittest.TestCase):
         (dest / 'kitty.conf').write_bytes(b'never managed')
         self.env.hooks_dir.mkdir(parents=True)
         (self.env.hooks_dir / 'custom').touch()
-        with patch('nyxuri.deploy.engine.plugin_off') as off:
-            self.assertTrue(uninstall.uninstall_nyxuri())
+        with patch('laxland.deploy.engine.plugin_off') as off:
+            self.assertTrue(uninstall.uninstall_laxland())
             off.assert_not_called()
         self.assertEqual((dest / 'kitty.conf').read_bytes(), b'never managed')
         self.assertTrue((self.env.hooks_dir / 'custom').exists())
 
     def test_failure_to_create_either_backup_aborts_before_off(self):
         dest = self.plugin('demo')
-        with patch('nyxuri.deploy.engine.plugin_off') as off:
+        with patch('laxland.deploy.engine.plugin_off') as off:
             with patch.object(uninstall, 'backup_configs', return_value=None):
-                self.assertFalse(uninstall.uninstall_nyxuri('all'))
+                self.assertFalse(uninstall.uninstall_laxland('all'))
             # A copier may return success with an incomplete or corrupt tree.
             with patch.object(uninstall, 'copy_path'):
-                self.assertFalse(uninstall.uninstall_nyxuri('all'))
+                self.assertFalse(uninstall.uninstall_laxland('all'))
             off.assert_not_called()
         self.assertEqual((dest / 'owned').read_bytes(), b'original')
         self.assertEqual(store.get_plugin('demo')['state'], 'enabled')
@@ -128,24 +128,24 @@ class TestUninstallRecovery(unittest.TestCase):
     def test_off_failure_or_missing_step_keeps_state_cli_and_both_backups(self):
         dest = self.plugin('demo')
         for report in ([], [Step('demo', False, 'failed')], [Step('demo', True, 'hook-failed: cleanup')]):
-            with self.subTest(report=report), patch('nyxuri.deploy.engine.plugin_off', return_value=report):
-                self.assertFalse(uninstall.uninstall_nyxuri('3'))
+            with self.subTest(report=report), patch('laxland.deploy.engine.plugin_off', return_value=report):
+                self.assertFalse(uninstall.uninstall_laxland('3'))
                 self.assertEqual(store.get_plugin('demo')['state'], 'enabled')
                 self.assertEqual((dest / 'owned').read_bytes(), b'original')
         self.assertEqual(len(list((self.env.state_dir / 'uninstall-backups').glob('snapshot_*'))), 3)
         self.assertEqual(len(list(backup.get_backup_base_dir().glob('snapshot_*'))), 3)
 
     def test_old_protected_backups_survive_subsequent_purges(self):
-        self.assertTrue(uninstall.uninstall_nyxuri('3'))
+        self.assertTrue(uninstall.uninstall_laxland('3'))
         original, = backup.get_all_backups()
-        self.assertTrue(uninstall.uninstall_nyxuri('3'))
+        self.assertTrue(uninstall.uninstall_laxland('3'))
         self.assertIn(original, backup.get_all_backups())
         self.assertEqual(len(backup.get_all_backups()), 2)
 
     def test_restore_alias_returns_actual_result(self):
         snap = backup.backup_configs(interactive=False)
         with patch.object(uninstall, 'rollback_configs', return_value=False) as restore:
-            self.assertFalse(uninstall.uninstall_nyxuri('restore'))
+            self.assertFalse(uninstall.uninstall_laxland('restore'))
             restore.assert_called_once_with(str(snap))
 
     def test_failed_removal_is_not_reported_as_success(self):
@@ -154,13 +154,13 @@ class TestUninstallRecovery(unittest.TestCase):
         with patch('sys.stdin.isatty', return_value=True), patch.object(uninstall, 'CheckboxList') as check, \
              patch.object(uninstall, 'remove_path'):
             check.return_value.run.return_value = ['archives']
-            self.assertFalse(uninstall.uninstall_nyxuri())
+            self.assertFalse(uninstall.uninstall_laxland())
         self.assertTrue(old.exists())
 
     def test_tty_purge_needs_destructive_confirmation_before_backup(self):
         with patch('sys.stdin.isatty', return_value=True), patch.object(uninstall, 'prompt_confirm', return_value=False) as ask, \
              patch.object(uninstall, 'backup_configs') as create:
-            self.assertFalse(uninstall.uninstall_nyxuri('all'))
+            self.assertFalse(uninstall.uninstall_laxland('all'))
             ask.assert_called_once_with('purge_prompt', 'n', destructive=True)
             create.assert_not_called()
 
@@ -169,10 +169,10 @@ class TestUninstallRecovery(unittest.TestCase):
         for distro in ('arch', 'ubuntu', 'fedora'):
             release = 'ID=fedora\nVERSION_ID=45' if distro == 'fedora' else f'ID={distro}'
             self.ctx.release.write_text(release)
-            with self.subTest(distro=distro), patch('nyxuri.system.platform._immutable_fedora', return_value=False), \
+            with self.subTest(distro=distro), patch('laxland.system.platform._immutable_fedora', return_value=False), \
                  patch.object(uninstall, 'msg', side_effect=lambda key, *args: key):
                 self.output.reset_mock()
-                self.assertTrue(uninstall.uninstall_nyxuri('safe'))
+                self.assertTrue(uninstall.uninstall_laxland('safe'))
                 self.output.assert_any_call('uninstall_system_hint' if distro == 'arch' else 'uninstall_system_package_generic')
 
 

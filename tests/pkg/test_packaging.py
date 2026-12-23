@@ -7,7 +7,7 @@ The AUR package is a toolbox, not a desktop:
   optdepends = every plugin's manifest packages (deployable + optional,
                labeled by plugin) ∪ CORE_DEPS ∪ AUR_DEPS ∪ ENGINE_OPTDEPENDS
   catalog.toml never reaches the PKGBUILD — it only feeds the
-  `nyxuri deps apps` menu of recommended install shortcuts.
+  `laxland deps apps` menu of recommended install shortcuts.
 """
 
 import importlib.util
@@ -48,7 +48,7 @@ class TestGenDeps(unittest.TestCase):
 
     def test_depends_is_engine_runtime_only(self):
         # The whole tree is pure Python + QML + scripts: pacman installs the
-        # toolbox, the desktop is assembled later via `nyxuri on <plugin>`.
+        # toolbox, the desktop is assembled later via `laxland on <plugin>`.
         self.assertEqual(self.depends, ["python"])
 
     def test_unit_packages_land_in_optdepends_labeled_by_unit(self):

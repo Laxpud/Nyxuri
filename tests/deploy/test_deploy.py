@@ -23,8 +23,8 @@ import time
 
 class TestOwnedTemplatePostconditions(unittest.TestCase):
     def test_only_an_owned_successful_niri_deploy_prepares_screenshots(self):
-        from nyxuri.deploy import engine
-        from nyxuri.deploy.templates import _phase_render_templates
+        from laxland.deploy import engine
+        from laxland.deploy.templates import _phase_render_templates
         with TempEnv() as ctx:
             ctx.env.plugins_src = ctx.home / "source"
             source = ctx.env.plugins_src / "niri"
@@ -33,7 +33,7 @@ class TestOwnedTemplatePostconditions(unittest.TestCase):
             (source / "config.kdl").write_text(template)
             (source / "manifest.toml").write_text('schemaVersion = 1\nid = "niri"\nkinds = ["config"]\ncategory = "compositor"\n')
             pictures = ctx.home / "My Pictures"
-            with patch("nyxuri.deploy.templates.get_pics_dir", return_value=pictures):
+            with patch("laxland.deploy.templates.get_pics_dir", return_value=pictures):
                 _phase_render_templates(only_app="niri")
                 self.assertFalse(pictures.exists())
                 self.assertTrue(engine.plugin_on("niri", config_only=True)[0].ok)
@@ -49,7 +49,7 @@ class TestOwnedTemplatePostconditions(unittest.TestCase):
 
     def test_forced_swap_keeps_multiline_builtin_ids(self):
         import tomllib
-        from nyxuri.deploy.atomic import atomic_replace_item
+        from laxland.deploy.atomic import atomic_replace_item
         with TempEnv() as ctx:
             dest, source = ctx.env.config_dir / "app", ctx.home / "source"
             for root in (dest, source):
@@ -61,7 +61,7 @@ class TestOwnedTemplatePostconditions(unittest.TestCase):
                              {"builtin_ids": ["qt", "custom"], "other": 2})
 
     def test_symlinked_destination_parent_is_never_written(self):
-        from nyxuri.deploy.atomic import atomic_replace_item
+        from laxland.deploy.atomic import atomic_replace_item
         with TempEnv() as ctx:
             outside = ctx.home / "foreign"
             outside.mkdir()
@@ -85,7 +85,7 @@ class TestAtomicReplaceFileRollback(unittest.TestCase):
 
     def test_file_replace_rollback_on_second_rename_failure(self):
         """If tmp_file.rename(dest) fails, dest must be restored from old_dest."""
-        from nyxuri.deploy.atomic import atomic_replace_item
+        from laxland.deploy.atomic import atomic_replace_item
 
         with tempfile.TemporaryDirectory() as workdir:
             workdir = Path(workdir)
@@ -111,7 +111,7 @@ class TestAtomicReplaceFileRollback(unittest.TestCase):
 
     def test_file_replace_normal_success(self):
         """Normal file replace should succeed."""
-        from nyxuri.deploy.atomic import atomic_replace_item
+        from laxland.deploy.atomic import atomic_replace_item
 
         with tempfile.TemporaryDirectory() as workdir:
             workdir = Path(workdir)
@@ -137,7 +137,7 @@ class TestAtomicReplaceDirRollback(unittest.TestCase):
 
     def test_dir_replace_rollback_on_rename_failure(self):
         """If tmp_new.rename(dest) fails, dest must be restored from old_dest."""
-        from nyxuri.deploy.atomic import atomic_replace_item
+        from laxland.deploy.atomic import atomic_replace_item
 
         with tempfile.TemporaryDirectory() as workdir:
             workdir = Path(workdir)
@@ -212,7 +212,7 @@ class TestPreserveInjectionBeforeSwap(unittest.TestCase):
 
     def test_preserve_file_survives_swap_with_user_content(self):
         """preserve=["monitor.kdl"] → dest/monitor.kdl keeps user's content, not repo's."""
-        from nyxuri.deploy.atomic import atomic_replace_item
+        from laxland.deploy.atomic import atomic_replace_item
 
         with tempfile.TemporaryDirectory() as workdir:
             workdir = Path(workdir)
@@ -235,7 +235,7 @@ class TestPreserveInjectionBeforeSwap(unittest.TestCase):
 
     def test_preserve_skipped_when_dest_file_missing(self):
         """preserve on a non-existent file is a no-op, swap still succeeds."""
-        from nyxuri.deploy.atomic import atomic_replace_item
+        from laxland.deploy.atomic import atomic_replace_item
 
         with tempfile.TemporaryDirectory() as workdir:
             workdir = Path(workdir)
@@ -265,7 +265,7 @@ class TestPreserveValuesAcrossSwap(unittest.TestCase):
         self._ctx.__exit__()
 
     def _swap(self, src_text, dest_text, keys, rel="app-config.toml"):
-        from nyxuri.deploy.atomic import atomic_replace_item
+        from laxland.deploy.atomic import atomic_replace_item
 
         workdir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, workdir, True)
@@ -350,7 +350,7 @@ class TestPreserveValuesAcrossSwap(unittest.TestCase):
 
     def test_declared_target_absent_from_staged_tree_is_skipped(self):
         """A declared path that the shipped tree does not contain is ignored."""
-        from nyxuri.deploy.atomic import atomic_replace_item
+        from laxland.deploy.atomic import atomic_replace_item
 
         workdir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, workdir, True)
@@ -370,7 +370,7 @@ class TestPreserveValuesAcrossSwap(unittest.TestCase):
 
     def test_declared_target_cannot_escape_the_staged_tree(self):
         """A traversal path must be refused rather than read from outside."""
-        from nyxuri.deploy.atomic import atomic_replace_item
+        from laxland.deploy.atomic import atomic_replace_item
 
         workdir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, workdir, True)
@@ -430,9 +430,9 @@ class TestNiriRequiredIncludes(unittest.TestCase):
         self.assertTrue(link.exists(), "symlink must resolve to a shipped file")
 
     def test_required_includes_survive_fresh_deploy(self):
-        from nyxuri.deploy.deploy import deploy_selected_configs
+        from laxland.deploy.deploy import deploy_selected_configs
 
-        with patch("nyxuri.deploy.deploy._phase_post_install_services"), \
+        with patch("laxland.deploy.deploy._phase_post_install_services"), \
              patch("builtins.print"):
             deploy_selected_configs(do_backup=False, items_to_deploy=["niri"])
 
@@ -466,8 +466,8 @@ class TestWallpapersUnit(unittest.TestCase):
         return self.env.home / "Pictures" / "Wallpapers"
 
     def test_on_lays_fallback_and_records_state(self):
-        from nyxuri.state import store
-        from nyxuri.deploy import engine
+        from laxland.state import store
+        from laxland.deploy import engine
 
         steps = engine.plugin_on("wallpapers")
         self.assertTrue(all(s.ok for s in steps), steps)
@@ -478,8 +478,8 @@ class TestWallpapersUnit(unittest.TestCase):
         self.assertIn("lawson_fuji.webp", rec["files"])
 
     def test_on_never_clobbers_user_content(self):
-        from nyxuri.state import store
-        from nyxuri.deploy import engine
+        from laxland.state import store
+        from laxland.deploy import engine
 
         dest = self._wp_dest()
         dest.mkdir(parents=True, exist_ok=True)
@@ -494,7 +494,7 @@ class TestWallpapersUnit(unittest.TestCase):
         self.assertNotIn("lawson_fuji.webp", store.get_plugin("wallpapers")["files"])
 
     def test_off_withdraws_only_laid_files(self):
-        from nyxuri.deploy import engine
+        from laxland.deploy import engine
 
         dest = self._wp_dest()
         dest.mkdir(parents=True, exist_ok=True)
@@ -513,7 +513,7 @@ class TestWallpapersUnit(unittest.TestCase):
                       "foreign survivors must be reported")
 
     def test_disabled_shared_area_is_not_ghost(self):
-        from nyxuri.deploy import engine
+        from laxland.deploy import engine
 
         dest = self._wp_dest()
         dest.mkdir(parents=True, exist_ok=True)
@@ -526,7 +526,7 @@ class TestWallpapersUnit(unittest.TestCase):
                          "user content in a shared area is not residue")
 
     def test_blueprint_named_residue_is_ghost(self):
-        from nyxuri.deploy import engine
+        from laxland.deploy import engine
 
         dest = self._wp_dest()
         dest.mkdir(parents=True, exist_ok=True)
@@ -546,7 +546,7 @@ class TestOwnershipCarry(unittest.TestCase):
     """
 
     def setUp(self):
-        from nyxuri.deploy.atomic import atomic_replace_item
+        from laxland.deploy.atomic import atomic_replace_item
         self._replace = staticmethod(atomic_replace_item)
 
     @staticmethod
@@ -849,7 +849,7 @@ class TestWallpaperPackProbe(unittest.TestCase):
     """wallpapers_pack_present: video-validated pack probe (user-domain)."""
 
     def test_pack_requires_a_real_video(self):
-        from nyxuri.deploy.deploy import WALLPAPER_VIDEO_SUFFIXES, wallpapers_pack_present
+        from laxland.deploy.deploy import WALLPAPER_VIDEO_SUFFIXES, wallpapers_pack_present
         with TempEnv() as ctx:
             video_dir = ctx.home / "Pictures" / "Wallpapers" / "video"
             self.assertFalse(wallpapers_pack_present())
@@ -862,8 +862,8 @@ class TestWallpaperPackProbe(unittest.TestCase):
             self.assertTrue(wallpapers_pack_present())
 
     def test_existing_user_wallpaper_is_never_clobbered_or_tracked(self):
-        from nyxuri.state import store
-        from nyxuri.deploy import engine
+        from laxland.state import store
+        from laxland.deploy import engine
         with TempEnv() as ctx:
             wp = ctx.home / "Pictures" / "Wallpapers"
             wp.mkdir(parents=True)
@@ -871,7 +871,7 @@ class TestWallpaperPackProbe(unittest.TestCase):
             user_file.write_text("USER", encoding="utf-8")
             _quiet(engine.plugin_on, "wallpapers")
             # No tracking marker exists at all — the pack era is over.
-            self.assertFalse((wp / ".nyxuri-managed.json").exists())
+            self.assertFalse((wp / ".laxland-managed.json").exists())
             self.assertEqual(user_file.read_text(encoding="utf-8"), "USER")
             # The user's same-named file blocked the layout: not ours.
             self.assertNotIn("lawson_fuji.webp", store.get_plugin("wallpapers")["files"])
@@ -880,8 +880,8 @@ class TestDeployRobustness(unittest.TestCase):
 
     def _sandbox(self, ctx):
         ctx.env.plugins_src = Path(tempfile.mkdtemp())
-        import nyxuri.deploy.manifest as manifest
-        import nyxuri.deploy.deploy as deploy
+        import laxland.deploy.manifest as manifest
+        import laxland.deploy.deploy as deploy
         manifest._MANIFEST_CACHE = None
         deploy._CONFIG_ITEMS_CACHE = []
         return ctx.env.plugins_src
@@ -897,8 +897,8 @@ class TestDeployRobustness(unittest.TestCase):
         return root
 
     def test_unrealizable_part_variant_is_reported(self):
-        import nyxuri.deploy.deploy as deploy
-        from nyxuri.state.store import update_state
+        import laxland.deploy.deploy as deploy
+        from laxland.state.store import update_state
         with TempEnv() as ctx:
             src = self._sandbox(ctx)
             root = self._app(
@@ -916,7 +916,7 @@ class TestDeployRobustness(unittest.TestCase):
             self.assertEqual(failed, ["demo"])
 
     def test_absolute_or_empty_chmod_pattern_does_not_abort(self):
-        import nyxuri.deploy.deploy as deploy
+        import laxland.deploy.deploy as deploy
         with TempEnv() as ctx:
             src = self._sandbox(ctx)
             self._app(src, "demo", 'chmod = ["/etc/*", ""]\n', {"config.kdl": "// c\n"})
@@ -926,7 +926,7 @@ class TestDeployRobustness(unittest.TestCase):
             self.assertTrue((ctx.env.config_dir / "demo" / "config.kdl").is_file())
 
     def test_scalar_items_to_deploy_is_treated_as_one_item(self):
-        import nyxuri.deploy.deploy as deploy
+        import laxland.deploy.deploy as deploy
         with TempEnv() as ctx:
             src = self._sandbox(ctx)
             self._app(src, "demo", "", {"config.kdl": "// c\n"})
@@ -937,7 +937,7 @@ class TestDeployRobustness(unittest.TestCase):
 
     def test_deploy_selected_configs_skips_hook_only_plugin_issue_156(self):
         """Issue #156: deploy_selected_configs safely skips hook-only plugins without error."""
-        import nyxuri.deploy.deploy as deploy
+        import laxland.deploy.deploy as deploy
         with TempEnv() as ctx:
             src = self._sandbox(ctx)
             root = src / "greeter"
@@ -954,8 +954,8 @@ class TestDeployRobustness(unittest.TestCase):
 
     def test_master_component_menu_excludes_hook_only_on_update_issue_156(self):
         """Issue #156: run_master_component_menu excludes hook-only plugins when is_update=True."""
-        from nyxuri.deploy.workflows import run_master_component_menu
-        from nyxuri.system.ask import CheckboxList
+        from laxland.deploy.workflows import run_master_component_menu
+        from laxland.system.ask import CheckboxList
         with TempEnv() as ctx:
             src = self._sandbox(ctx)
             # Atomic config plugin
@@ -975,7 +975,7 @@ class TestDeployRobustness(unittest.TestCase):
                 captured_entries.extend(self_menu.entries)
                 return [e.key for e in self_menu.entries if not e.is_separator and e.checked]
 
-            from nyxuri.state.store import set_plugin
+            from laxland.state.store import set_plugin
             set_plugin("app_atomic", state="enabled")
             with patch.object(CheckboxList, "run", fake_chk_run):
                 run_master_component_menu(is_update=True)

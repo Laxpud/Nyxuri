@@ -5,8 +5,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from nyxuri.deploy import catalog, repos, sources
-from nyxuri.state import store
+from laxland.deploy import catalog, repos, sources
+from laxland.state import store
 from tests.utils import TempEnv
 
 
@@ -262,7 +262,7 @@ class TestRepoSyncAndCatalog(unittest.TestCase):
 
     def test_registry_toml_and_split_plugins_shell_layout(self):
         with TempEnv() as ctx:
-            reg_dir = ctx.home / "nyxuri-plugins-sim"
+            reg_dir = ctx.home / "laxland-plugins-sim"
             _write_plugin(reg_dir / "plugins", "nvim", extra='category = "dev"\nsupport = "community"\n')
             _write_plugin(reg_dir / "shell", "desktopwidgets", extra='support = "community"\n')
             (reg_dir / "registry.toml").write_text(
@@ -271,14 +271,14 @@ class TestRepoSyncAndCatalog(unittest.TestCase):
                 'id = "nvim"\n'
                 'label = "Neovim"\n'
                 'kinds = ["config"]\n'
-                'source = "https://github.com/ech678/nyxuri-plugins#plugins/nvim"\n'
+                'source = "https://github.com/Laxpud/laxland-plugins#plugins/nvim"\n'
                 'author = "ruijieking"\n'
                 'description = { zh = "Neovim 配置", en = "Neovim config" }\n\n'
                 '[[plugins]]\n'
                 'id = "desktopwidgets"\n'
                 'label = "Desktop Widgets"\n'
                 'kinds = ["surface:desktop"]\n'
-                'source = "https://github.com/ech678/nyxuri-plugins#shell/desktopwidgets"\n'
+                'source = "https://github.com/Laxpud/laxland-plugins#shell/desktopwidgets"\n'
                 'author = "ech678"\n\n'
                 '[[plugins]]\n'
                 'id = "orbit-translate"\n'
@@ -291,7 +291,7 @@ class TestRepoSyncAndCatalog(unittest.TestCase):
             repos.add_repo("reg", str(reg_dir))
             by_id = {e["id"]: e for e in repos.discover_repo("reg")}
             self.assertEqual(set(by_id), {"nvim", "desktopwidgets", "orbit-translate"})
-            self.assertEqual(by_id["nvim"]["url"], "https://github.com/ech678/nyxuri-plugins")
+            self.assertEqual(by_id["nvim"]["url"], "https://github.com/Laxpud/laxland-plugins")
             self.assertEqual(by_id["nvim"]["subpath"], "plugins/nvim")
             self.assertEqual(by_id["nvim"]["category"], "dev")
             self.assertEqual(by_id["nvim"]["support"], "community")

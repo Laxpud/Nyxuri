@@ -1,5 +1,5 @@
 """
-Material 3 Expressive theme support for the Nyxuri wallpaper picker.
+Material 3 Expressive theme support for the Laxland wallpaper picker.
 
 From M3 (published values, transcribed verbatim): the 10-step shape scale,
 30-style type scale, 6 elevation levels, state-layer opacities, and the
@@ -132,8 +132,8 @@ DUR_STATE_MS = 150
 DUR_FAST_SPATIAL_MS = 350
 DUR_EXIT_MS = 200
 
-PALETTE_PATH = "~/.cache/nyxuri/palette.toml"
-NYXURI_PALETTE_PATH = PALETTE_PATH  # patch seam for tests
+PALETTE_PATH = "~/.cache/laxland/palette.toml"
+LAXLAND_PALETTE_PATH = PALETTE_PATH  # patch seam for tests
 
 # Starship (Catppuccin-compatible) key candidates per M3 role, first hit wins.
 _ROLE_SOURCES = {
@@ -232,8 +232,8 @@ def _load_toml_palette(path):
 
 
 def _load_m3_palette(path=None):
-    """Load native Nyxuri M3 palette (~/.cache/nyxuri/palette.toml)."""
-    return _load_toml_palette(path or NYXURI_PALETTE_PATH)
+    """Load native Laxland M3 palette (~/.cache/laxland/palette.toml)."""
+    return _load_toml_palette(path or LAXLAND_PALETTE_PATH)
 
 
 def build_tokens(raw=None):

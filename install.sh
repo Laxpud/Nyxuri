@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 
 # ==============================================================================
-# Nyxuri — One-Time Bootstrap (KM5)
+# Laxland — One-Time Bootstrap (KM5)
 # Fetches/refreshes the repository into the local cache, verifies tree
-# completeness, then hands off to the dedicated CLI launcher (nyxuri/launcher.sh).
+# completeness, then hands off to the dedicated CLI launcher (laxland/launcher.sh).
 # This script takes no arguments and is not a general-purpose entry point:
-# after the first run, use `nyxuri <verb>` directly.
+# after the first run, use `laxland <verb>` directly.
 # ==============================================================================
 
 set -euo pipefail
 
-# --- ANSI palette (mirrors nyxuri/core.py:Colors; single source of style) ---
+# --- ANSI palette (mirrors laxland/core.py:Colors; single source of style) ---
 RED=$'\033[1;31m'; GRN=$'\033[1;32m'; YEL=$'\033[1;33m'; BLU=$'\033[1;34m'; OFF=$'\033[0m'
 
 # --- Bilingual helper: bootstrap runs before Python i18n, so sniff $LANG/$LC_ALL ---
@@ -18,8 +18,8 @@ _lang_is_zh() { local _src="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"; [[ "${_src,,}
 # say "zh text" "en text" -> prints zh when locale is Chinese, else en.
 say() { if _lang_is_zh; then printf '%s' "$1"; else printf '%s' "${2:-$1}"; fi; }
 
-CACHE_DIR="$HOME/.cache/nyxuri"
-BOOTSTRAP_URL="https://raw.githubusercontent.com/ech678/Nyxuri/main/install.sh"
+CACHE_DIR="$HOME/.cache/laxland"
+BOOTSTRAP_URL="https://raw.githubusercontent.com/Laxpud/laxland/main/install.sh"
 
 # Reject split layouts before the repository or its validator is available.
 validate_bootstrap_xdg_layout() {
@@ -40,21 +40,21 @@ for key, suffix in defaults.items():
     except (OSError, RuntimeError, ValueError):
         valid = False
     if not valid:
-        print(f"Unsupported {key}={raw!r}. Nyxuri currently requires {str(expected)!r}; "
+        print(f"Unsupported {key}={raw!r}. Laxland currently requires {str(expected)!r}; "
               f"unset {key} or set it to this default before retrying.", file=sys.stderr)
-        print(f"不支持 {key}={raw!r}。Nyxuri 当前仅支持默认路径 {str(expected)!r}；"
+        print(f"不支持 {key}={raw!r}。Laxland 当前仅支持默认路径 {str(expected)!r}；"
               f"请取消设置 {key} 或设为此默认路径后重试。", file=sys.stderr)
         sys.exit(1)
 '
 }
 
 GIT_MIRROR_REGISTRY=(
-    "Official|https://github.com/ech678/Nyxuri.git"
-    "gh-proxy.org|https://gh-proxy.org/https://github.com/ech678/Nyxuri.git"
+    "Official|https://github.com/Laxpud/laxland.git"
+    "gh-proxy.org|https://gh-proxy.org/https://github.com/Laxpud/laxland.git"
 )
 
-# NYXURI_REPO: 指定后单源直连(不回退官方),服务 fork 与内网镜像场景
-REPO_OVERRIDE="${NYXURI_REPO:-}"
+# LAXLAND_REPO: 指定后单源直连(不回退官方),服务 fork 与内网镜像场景
+REPO_OVERRIDE="${LAXLAND_REPO:-}"
 if [ -n "$REPO_OVERRIDE" ]; then
     case "$REPO_OVERRIDE" in
         https://*|git@*|ssh://*)
@@ -111,11 +111,11 @@ engine_is_complete() {
     local target_dir="$1"
     # KM5: the per-package module enumeration retired with the installer.
     # Sentinels: launcher + engine top files + one file per package + blueprint probes.
-    [ -f "$target_dir/nyxuri/launcher.sh" ] || return 1
-    [ -f "$target_dir/nyxuri/translations.toml" ] || return 1
-    [ -f "$target_dir/nyxuri/cli.py" ] || return 1
+    [ -f "$target_dir/laxland/launcher.sh" ] || return 1
+    [ -f "$target_dir/laxland/translations.toml" ] || return 1
+    [ -f "$target_dir/laxland/cli.py" ] || return 1
     for sentinel in deploy/atomic state/backup system/ask tui/app; do
-        [ -f "$target_dir/nyxuri/$sentinel.py" ] || return 1
+        [ -f "$target_dir/laxland/$sentinel.py" ] || return 1
     done
     # 蓝图探测: fish 主配置 + 壁纸 merge hook + 一个 packages-only 插件声明
     # （R0-2: catalog.toml 并轨，供给声明住 plugins/<name>/manifest.toml）
@@ -129,7 +129,7 @@ legacy_tree_detected() {
     local target_dir="$1"
     [ -f "$target_dir/lib/main.sh" ] \
         && [ -d "$target_dir/v2" ] \
-        && [ ! -d "$target_dir/nyxuri" ]
+        && [ ! -d "$target_dir/laxland" ]
 }
 
 show_legacy_migration() {
@@ -151,7 +151,7 @@ show_legacy_migration() {
 
 exec_launcher() {
     local target_dir="$1"
-    local launcher="$target_dir/nyxuri/launcher.sh"
+    local launcher="$target_dir/laxland/launcher.sh"
     chmod +x "$launcher" 2>/dev/null || true
     # Reconnect stdin to /dev/tty for piped execution (curl | bash) so the
     # interactive first-run flow can engage. The probe runs in a subshell on
@@ -173,10 +173,10 @@ main() {
     fi
 
     # 2. One-time bootstrap takes no arguments (KM5: arg passthrough retired;
-    #    sandbox verification uses `python3 -m nyxuri test`).
+    #    sandbox verification uses `python3 -m laxland test`).
     if [ "$#" -gt 0 ]; then
         printf '%s[✗] %s%s\n' "$RED" \
-            "$(say "install.sh 是一次性引导，不接收参数。请直接使用: nyxuri <动词>" "install.sh is a one-time bootstrap and takes no arguments. Use: nyxuri <verb>")" \
+            "$(say "install.sh 是一次性引导，不接收参数。请直接使用: laxland <动词>" "install.sh is a one-time bootstrap and takes no arguments. Use: laxland <verb>")" \
             "$OFF" >&2
         exit 2
     fi
@@ -218,9 +218,9 @@ main() {
 
     # 5. Local repository execution
     if [ -n "$script_dir" ] \
-        && { [ -d "$script_dir/nyxuri" ] || [ -d "$script_dir/plugins" ]; }; then
+        && { [ -d "$script_dir/laxland" ] || [ -d "$script_dir/plugins" ]; }; then
         if ! engine_is_complete "$script_dir"; then
-            printf '%s[✗] %s: %s%s\n' "$RED" "$(say "Nyxuri 源码不完整" "Nyxuri source is incomplete")" "$script_dir" "$OFF" >&2
+            printf '%s[✗] %s: %s%s\n' "$RED" "$(say "Laxland 源码不完整" "Laxland source is incomplete")" "$script_dir" "$OFF" >&2
             printf '    %s\n' "$(say "请恢复或重新克隆仓库后再运行 ./install.sh。" "Restore or clone the repository again, then rerun ./install.sh.")" >&2
             exit 1
         fi

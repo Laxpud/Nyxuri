@@ -32,7 +32,7 @@ environment {
     QT_WAYLAND_DISABLE_WINDOWDECORATION "1"
 }
 
-spawn-at-startup "~/.config/nyxuri/scripts/session-shell.sh"
+spawn-at-startup "~/.config/laxland/scripts/session-shell.sh"
 // Queue the GTK portal after session environment import, without delaying the shell.
 spawn-at-startup "systemctl" "--user" "--no-block" "start" "xdg-desktop-portal-gtk.service"
 // niri does not consume /etc/xdg/autostart entries on its own.

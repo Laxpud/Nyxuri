@@ -6,10 +6,10 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 
-from nyxuri.cli import COMMANDS
-from nyxuri.deploy.engine import audit_plugins, plugin_on
-from nyxuri.deploy.forms import collect_forms
-from nyxuri.state.store import get_plugin
+from laxland.cli import COMMANDS
+from laxland.deploy.engine import audit_plugins, plugin_on
+from laxland.deploy.forms import collect_forms
+from laxland.state.store import get_plugin
 from tests.utils import TempEnv
 
 

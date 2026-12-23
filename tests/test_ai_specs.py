@@ -156,7 +156,7 @@ class TestAISpecs(unittest.TestCase):
                 )
 
         # Stricter checks for paths retired in P4 (exempting ROADMAP.md changelog)
-        p4_banned = ("nyxuri/kernel", "nyxuri/desktop", "nyxuri/pkg", "nyxuri/installer", "nyxuri/core.py")
+        p4_banned = ("laxland/kernel", "laxland/desktop", "laxland/pkg", "laxland/installer", "laxland/core.py")
         for page in self._live_md_files():
             if page.name in ("ROADMAP.md",):
                 continue
@@ -297,7 +297,7 @@ class TestAISpecs(unittest.TestCase):
 
     def test_km5_death_row_enforced(self):
         """KM5 enforcement step: install.sh demoted to a one-time bootstrap
-        handing off to the dedicated launcher; nyxuri/migrations/ liquidated;
+        handing off to the dedicated launcher; laxland/migrations/ liquidated;
         the §7 install.sh row marked enforced. The interactive menu world was
         retained by author ruling — the cli.py death-row registration was
         withdrawn (see ROADMAP KM5)."""
@@ -315,28 +315,28 @@ class TestAISpecs(unittest.TestCase):
         )
 
         # 2. Physical absence of migrations; presence of the launcher.
-        self.assertFalse((root / "nyxuri" / "migrations").exists())
-        launcher = root / "nyxuri" / "launcher.sh"
+        self.assertFalse((root / "laxland" / "migrations").exists())
+        launcher = root / "laxland" / "launcher.sh"
         self.assertTrue(launcher.is_file())
         self.assertTrue(launcher.stat().st_mode & 0o111, "launcher must be executable")
 
         # 3. Engine holds zero references to the retired package.
-        for py in sorted((root / "nyxuri").rglob("*.py")):
+        for py in sorted((root / "laxland").rglob("*.py")):
             text = py.read_text(encoding="utf-8")
             self.assertNotIn(
-                "nyxuri.migrations", text,
-                f"{py.relative_to(root)} still references nyxuri.migrations",
+                "laxland.migrations", text,
+                f"{py.relative_to(root)} still references laxland.migrations",
             )
 
         # 4. install.sh = one-time bootstrap: hands off to the launcher with no
         # argument passthrough, and its completeness checklist no longer
         # enumerates the retired migrations package.
         install_sh = (root / "install.sh").read_text(encoding="utf-8")
-        self.assertIn("nyxuri/launcher.sh", install_sh)
+        self.assertIn("laxland/launcher.sh", install_sh)
         self.assertNotIn("migrations", install_sh)
 
     def test_km3_module_death_row_enforced(self):
-        """KM3 enforcement step: nyxuri/modules/ is physically deleted — the
+        """KM3 enforcement step: laxland/modules/ is physically deleted — the
         dedicated business modules live on as configs/<plugin>/hooks/ scripts,
         the engine holds zero references, and §7 marks the row enforced.
         """
@@ -344,19 +344,19 @@ class TestAISpecs(unittest.TestCase):
         content = (self.wiki_dir / "plugin-model.md").read_text(encoding="utf-8")
         rows = [line for line in content.splitlines() if line.startswith("|")]
         self.assertTrue(
-            any("nyxuri/modules/" in row and "KM3（已执法" in row for row in rows),
-            "death-row object 'nyxuri/modules/' must be marked KM3（已执法） in plugin-model.md §7",
+            any("/modules/" in row and "KM3（已执法" in row for row in rows),
+            "death-row object 'modules/' must be marked KM3（已执法） in plugin-model.md §7",
         )
 
         # 2. Physical absence of the package.
-        self.assertFalse((self.root_dir / "nyxuri" / "modules").exists())
+        self.assertFalse((self.root_dir / "laxland" / "modules").exists())
 
         # 3. Zero engine references to the retired package.
-        for py in (self.root_dir / "nyxuri").rglob("*.py"):
+        for py in (self.root_dir / "laxland").rglob("*.py"):
             self.assertNotIn(
-                "nyxuri.modules",
+                "laxland.modules",
                 py.read_text(encoding="utf-8"),
-                f"{py.relative_to(self.root_dir)} still references the retired nyxuri.modules package",
+                f"{py.relative_to(self.root_dir)} still references the retired laxland.modules package",
             )
 
         # 4. The retired wiki page is gone and not indexed.
@@ -398,7 +398,7 @@ class TestAISpecs(unittest.TestCase):
         self.assertTrue((configs / "starship" / "manifest.toml").is_file())
 
         # 3. Engine source holds zero references to the dead names.
-        for py in sorted((self.root_dir / "nyxuri").rglob("*.py")):
+        for py in sorted((self.root_dir / "laxland").rglob("*.py")):
             text = py.read_text(encoding="utf-8")
             for dead in (".module.toml", ".optional-apps.toml"):
                 self.assertNotIn(dead, text, f"{py.relative_to(self.root_dir)} still references {dead}")
@@ -418,7 +418,7 @@ class TestAISpecs(unittest.TestCase):
         content = (self.wiki_dir / "plugin-model.md").read_text(encoding="utf-8")
         rows = [line for line in content.splitlines() if line.startswith("|")]
         for name in ("RETIREMENTS", "template_registry", "17 个零文件假单元",
-                     "`assets/` + `nyxuri/deploy/assets.py`", "蓝图正名 `configs/` → `units/`",
+                     "deploy/assets.py", "蓝图正名 `configs/` → `units/`",
                      "根 `catalog.toml`"):
             stage = "KM3.5（已执法" if name != "根 `catalog.toml`" else "R0-2（已执法"
             self.assertTrue(
@@ -433,27 +433,27 @@ class TestAISpecs(unittest.TestCase):
         self.assertFalse((root / "assets").exists())
         self.assertTrue((plugins / "wallpapers" / "hooks" / "install-pack").is_file())
         self.assertTrue((plugins / "wallpapers" / "manifest.toml").is_file())
-        self.assertFalse((root / "nyxuri" / "template_registry.py").exists())
-        self.assertFalse((root / "nyxuri" / "deps.py").exists(), "supply must live in pkg/")
-        self.assertFalse((root / "nyxuri" / "network.py").exists())
-        self.assertFalse((root / "nyxuri" / "doctor.py").exists())
-        self.assertFalse((root / "nyxuri" / "sysdoctor.py").exists(), "moved to system/doctor.py")
-        self.assertFalse((root / "nyxuri" / "compositors.py").exists(), "moved to system/compositors.py")
-        self.assertFalse((root / "nyxuri" / "sources.py").exists(), "moved to deploy/sources.py")
-        self.assertFalse((root / "nyxuri" / "tui.py").exists(), "moved to installer/tui.py")
-        self.assertFalse((root / "nyxuri" / "kernel").exists(), "P4: kernel liquidated")
-        self.assertFalse((root / "nyxuri" / "core.py").exists(), "4-pillar: core.py liquidated")
-        self.assertFalse((root / "nyxuri" / "constants.py").exists(), "merged into core")
-        self.assertFalse((root / "nyxuri" / "i18n.py").exists(), "merged into system/i18n.py")
+        self.assertFalse((root / "laxland" / "template_registry.py").exists())
+        self.assertFalse((root / "laxland" / "deps.py").exists(), "supply must live in pkg/")
+        self.assertFalse((root / "laxland" / "network.py").exists())
+        self.assertFalse((root / "laxland" / "doctor.py").exists())
+        self.assertFalse((root / "laxland" / "sysdoctor.py").exists(), "moved to system/doctor.py")
+        self.assertFalse((root / "laxland" / "compositors.py").exists(), "moved to system/compositors.py")
+        self.assertFalse((root / "laxland" / "sources.py").exists(), "moved to deploy/sources.py")
+        self.assertFalse((root / "laxland" / "tui.py").exists(), "moved to installer/tui.py")
+        self.assertFalse((root / "laxland" / "kernel").exists(), "P4: kernel liquidated")
+        self.assertFalse((root / "laxland" / "core.py").exists(), "4-pillar: core.py liquidated")
+        self.assertFalse((root / "laxland" / "constants.py").exists(), "merged into core")
+        self.assertFalse((root / "laxland" / "i18n.py").exists(), "merged into system/i18n.py")
         for sub in ("deploy", "state", "system", "tui"):
-            self.assertTrue((root / "nyxuri" / sub).is_dir(), sub)
+            self.assertTrue((root / "laxland" / sub).is_dir(), sub)
         for dead in ("desktop", "installer", "pkg", "kernel", "core.py"):
-            self.assertFalse((root / "nyxuri" / dead).exists())
+            self.assertFalse((root / "laxland" / dead).exists())
         self.assertTrue((root / "packaging" / "gen-deps.py").is_file())
-        self.assertFalse((root / "nyxuri" / "packaging").exists())
+        self.assertFalse((root / "laxland" / "packaging").exists())
         self.assertFalse((root / "catalog.toml").exists(),
                          "R0-2 catalog 并轨：供给声明住各插件 manifest，根清单处决")
-        self.assertFalse((root / "nyxuri" / "pkg" / "catalog.py").exists())
+        self.assertFalse((root / "laxland" / "pkg" / "catalog.py").exists())
 
         # 3. The packages-only supply surface is executed: the 18 manifest-only
         # recommendation plugins are gone, no shipped manifest declares the
@@ -471,24 +471,24 @@ class TestAISpecs(unittest.TestCase):
                             f"{d.name} still declares the retired key '{dead}'",
                         )
         self.assertEqual(len(shipped), 17, "real plugins (13 baseline + umbriel + 3 laxpud)")
-        self.assertTrue((plugins / "laxpud-icons" / "index.theme").is_file())
-        self.assertTrue((plugins / "laxpud-gtk" / "gtk-4.0.css").is_file())
-        self.assertTrue((plugins / "laxpud-qt" / "kde-material-you.colors").is_file())
+        self.assertTrue((plugins / "icons" / "index.theme").is_file())
+        self.assertTrue((plugins / "gtk-theme" / "gtk-4.0.css").is_file())
+        self.assertTrue((plugins / "qt-theme" / "kde-material-you.colors").is_file())
         for gone in ("telegram", "steam", "vscode", "nautilus", "shelly", "quickshell"):
             self.assertFalse((plugins / gone).exists(), f"{gone} supply plugin must be gone")
 
         # 4. The engine holds zero references to the dead names.
-        for py in sorted((root / "nyxuri").rglob("*.py")):
+        for py in sorted((root / "laxland").rglob("*.py")):
             text = py.read_text(encoding="utf-8")
-            for dead in ("template_registry", "nyxuri.constants", "nyxuri.i18n",
-                         "nyxuri.deps", "nyxuri.network", "deploy_wallpapers",
+            for dead in ("template_registry", "laxland.constants", "laxland.i18n",
+                         "laxland.deps", "laxland.network", "deploy_wallpapers",
                          "pkg.catalog", "install_optional_apps",
                          "run_optional_apps_menu_loop", "deploy_declared",
-                         "nyxuri.kernel", "nyxuri.sysdoctor", "nyxuri.compositors",
-                         # nyxuri.tui is reborn as the T2 Textual package;
-                         # the dead single-file nyxuri/tui.py stays asserted absent above.
-                         "nyxuri.sources", "nyxuri.core",
-                         "nyxuri.desktop", "nyxuri.installer", "nyxuri.pkg"):
+                         "laxland.kernel", "laxland.sysdoctor", "laxland.compositors",
+                         # laxland.tui is reborn as the T2 Textual package;
+                         # the dead single-file laxland/tui.py stays asserted absent above.
+                         "laxland.sources", "laxland.core",
+                         "laxland.desktop", "laxland.installer", "laxland.pkg"):
                 self.assertNotIn(dead, text, f"{py.relative_to(root)} still references {dead}")
             # R0-2 步 5 追加：退役字段可能只剩「属性访问」消费者（字符串扫描
             # 抓不到）——`m.detect` 漏网曾让组件菜单在真实运行中直接崩溃。
@@ -509,7 +509,7 @@ class TestAISpecs(unittest.TestCase):
 
     def test_cli_commands_documented_in_operation_map(self):
         """Ensure all CLI commands in cli.py COMMANDS are documented in operation-map.md."""
-        from nyxuri.cli import COMMANDS
+        from laxland.cli import COMMANDS
 
         op_map = (self.wiki_dir / "operation-map.md").read_text(encoding="utf-8")
         for cmd in COMMANDS:
@@ -554,7 +554,7 @@ class TestAISpecs(unittest.TestCase):
         for readme in (self.root_dir / "README.md", self.root_dir / "README.zh-CN.md"):
             content = readme.read_text(encoding="utf-8")
             wiki_links = re.findall(
-                r"https://github\.com/[^/]+/Nyxuri/wiki/([A-Za-z0-9_-]+)(?:#([^\s\)\"]+))?",
+                r"https://github\.com/[^/]+/Laxland/wiki/([A-Za-z0-9_-]+)(?:#([^\s\)\"]+))?",
                 content,
             )
             for page_name, anchor in wiki_links:
@@ -599,14 +599,14 @@ class TestAISpecs(unittest.TestCase):
         import tomllib
 
         data = tomllib.loads(
-            (self.root_dir / "nyxuri" / "translations.toml").read_text(encoding="utf-8")
+            (self.root_dir / "laxland" / "translations.toml").read_text(encoding="utf-8")
         )
         cli_help = data.get("cli_help", {})
         retired = (
-            "nyxuri purge",
-            "nyxuri apps",
-            "nyxuri wallpapers",
-            "nyxuri report",
+            "laxland purge",
+            "laxland apps",
+            "laxland wallpapers",
+            "laxland report",
             "  purge ",
             "  apps ",
             "  wallpapers ",
@@ -624,8 +624,8 @@ class TestAISpecs(unittest.TestCase):
 
     def test_documented_forms_contract(self):
         """Whole-axis forms and slot axes must adhere to the documented contract."""
-        from nyxuri.deploy.forms import collect_forms
-        from nyxuri.deploy.forms import list_slots
+        from laxland.deploy.forms import collect_forms
+        from laxland.deploy.forms import list_slots
 
         kitty_forms = [name for name, _, _ in collect_forms("kitty")]
         self.assertIn("default", kitty_forms)

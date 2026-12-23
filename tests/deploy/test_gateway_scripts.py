@@ -24,7 +24,7 @@ class TestScriptContracts(unittest.TestCase):
         return Path(__file__).resolve().parents[2] / "plugins" / "niri" / "scripts"
 
     def _central_scripts(self):
-        return Path(__file__).resolve().parents[2] / "nyxuri" / "data" / "scripts"
+        return Path(__file__).resolve().parents[2] / "laxland" / "data" / "scripts"
 
     def test_scripts_read_the_config_root_the_deployer_writes(self):
         for name in ("niri-brightness.sh", "niri-scratch-menu.py"):
@@ -40,7 +40,7 @@ class TestScriptContracts(unittest.TestCase):
 
     def test_shell_action_restart_delegates_to_the_cli_state_machine(self):
         source = (self._central_scripts() / "shell-action.sh").read_text(encoding="utf-8")
-        self.assertIn("exec nyxuri shell restart", source)
+        self.assertIn("exec laxland shell restart", source)
         self.assertIn("restart}", source)  # usage line stays in sync
 
     def test_thumbnail_temp_file_keeps_an_image_suffix(self):

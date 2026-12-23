@@ -1,13 +1,13 @@
-// Nyxuri Custom Configuration
+// Laxland Custom Configuration
 //
 // Any modification in this file — or any file you drop next to the shipped
 // ones — is preserved across updates. Updates never overwrite your changes:
-// they are kept and reported, and `nyxuri update --force` adopts the
+// they are kept and reported, and `laxland update --force` adopts the
 // template side when you reviewed them.
 //
 // 任何在此文件中的修改——以及你放在配置目录里的任何自建文件——都会在系统
 // 更新时被安全保留。更新永不覆盖你的改动：它们会被保留并在报告中列明；
-// 确认过后可用 `nyxuri update --force` 采纳模板版。
+// 确认过后可用 `laxland update --force` 采纳模板版。
 //
 // Personal autostart / window rules / 个人自启动与窗口规则：
 //

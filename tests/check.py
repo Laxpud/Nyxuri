@@ -25,8 +25,8 @@ MAX_HOOK_CMD_TIMEOUT = 20
 _LN_SYMLINK_RE = re.compile(r"\bln\s+(?:-[a-zA-Z]*s[a-zA-Z]*\b|--symbolic\b)")
 _CONFIG_TARGET_RE = re.compile(r"(?:~|\$HOME|\$\{HOME\})/\.config(?:/|\b)")
 _SANDBOX_RE = re.compile(r"\bmktemp\b|/tmp/")
-_SUDO_NYXURI_RE = re.compile(
-    r"\bsudo\b[^\n;|&]*(?:\bpython3?\s+-m\s+nyxuri\b|(?<![/\w-])nyxuri\b|(?<![/\w-])(?:\./)?install\.sh\b)"
+_SUDO_LAXLAND_RE = re.compile(
+    r"\bsudo\b[^\n;|&]*(?:\bpython3?\s+-m\s+laxland\b|(?<![/\w-])laxland\b|(?<![/\w-])(?:\./)?install\.sh\b)"
 )
 
 
@@ -120,31 +120,31 @@ def plan_commands(paths: Iterable[str], *, fast: bool = False) -> list[list[str]
         if path.startswith(("notes/", "llms-wiki/archive/", "llms-wiki/upstream/")):
             continue
 
-        if path.startswith("nyxuri/") and path.endswith(".py"):
+        if path.startswith("laxland/") and path.endswith(".py"):
             need_compileall = True
 
-        if path.startswith("nyxuri/deploy/") or path.startswith("plugins/"):
+        if path.startswith("laxland/deploy/") or path.startswith("plugins/"):
             add_unit(
                 "tests/deploy/test_deploy.py",
                 "tests/test_plugin_model.py",
                 "tests/kernel/test_transaction.py",
             )
-            if path == "nyxuri/deploy/forms.py":
+            if path == "laxland/deploy/forms.py":
                 add_unit("tests/deploy/test_forms.py")
-            if path == "nyxuri/deploy/workflows.py":
+            if path == "laxland/deploy/workflows.py":
                 add_unit("tests/test_cli.py", "tests/test_ai_specs.py")
-        elif path.startswith("nyxuri/state/"):
+        elif path.startswith("laxland/state/"):
             add_discover("tests/state")
             add_unit("tests/kernel/test_transaction.py")
-        elif path.startswith("nyxuri/system/"):
+        elif path.startswith("laxland/system/"):
             add_discover("tests/pkg")
-            if path == "nyxuri/system/i18n.py":
+            if path == "laxland/system/i18n.py":
                 add_unit("tests/test_i18n.py")
-        elif path == "nyxuri/cli.py":
+        elif path == "laxland/cli.py":
             add_unit("tests/test_cli.py", "tests/test_ai_specs.py")
-        elif path.startswith(("nyxuri/tui/", "nyxuri/ui/")):
+        elif path.startswith(("laxland/tui/", "laxland/ui/")):
             add_discover("tests/tui")
-        elif path == "nyxuri/translations.toml":
+        elif path == "laxland/translations.toml":
             add_unit("tests/test_i18n.py")
         elif path.startswith("packaging/"):
             add_unit("tests/pkg/test_packaging.py")
@@ -157,7 +157,7 @@ def plan_commands(paths: Iterable[str], *, fast: bool = False) -> list[list[str]
 
     commands: list[list[str]] = []
     if need_compileall:
-        commands.append(["python3", "-m", "compileall", "-q", "nyxuri"])
+        commands.append(["python3", "-m", "compileall", "-q", "laxland"])
 
     # Drop individual unit files already covered by a discovered directory.
     filtered_units = [
@@ -254,7 +254,7 @@ def handle_session_start(payload: dict, repo_root: Path = REPO_ROOT) -> dict:
     status_lines = [ln for ln in status_out.splitlines() if ln.strip()]
     wip_lines = _extract_roadmap_wip(repo_root)
 
-    parts = ["[Nyxuri Harness]"]
+    parts = ["[Laxland Harness]"]
     if status_lines:
         parts.append("git status:")
         parts.extend(f"  {ln}" for ln in status_lines[:8])
@@ -289,10 +289,10 @@ def handle_pre_tool(payload: dict) -> dict:
             "reason": "违反物理隔离不变量：禁止用 ln -s 将配置软链进 ~/.config/，请走 atomic_replace_item 原子复制。",
         }
 
-    if _SUDO_NYXURI_RE.search(cmd):
+    if _SUDO_LAXLAND_RE.search(cmd):
         return {
             "decision": "deny",
-            "reason": "违反权限防御不变量：禁止以 root/sudo 直接运行 nyxuri 或 install.sh。",
+            "reason": "违反权限防御不变量：禁止以 root/sudo 直接运行 laxland 或 install.sh。",
         }
 
     return {}
@@ -373,7 +373,7 @@ def _read_stdin_json() -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Nyxuri diff-routed check & hook runner")
+    parser = argparse.ArgumentParser(description="Laxland diff-routed check & hook runner")
     parser.add_argument("--staged", action="store_true", help="Check staged files")
     parser.add_argument("--base", help="Compare against git ref (<base>...HEAD)")
     parser.add_argument("--dry-run", action="store_true", help="Print planned commands only")

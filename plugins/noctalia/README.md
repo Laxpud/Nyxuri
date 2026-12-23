@@ -1,6 +1,6 @@
 # Noctalia 主题适配 (Theme Adaptation)
 
-> 本目录是 Nyxuri 主题系统的物理归属，包含调度脚本、配置模板、
+> 本目录是 Laxland 主题系统的物理归属，包含调度脚本、配置模板、
 > hook 脚本和 GTK Material You 模板。本文档记录架构设计、遇到过的
 > 所有问题及其解决方案，供未来维护参考。
 
@@ -13,7 +13,7 @@
 | 信号路径 | 机制 | 谁在用 | 时机 |
 |---|---|---|---|
 | Portal `color-scheme` | gsettings → xdg-desktop-portal → `AdwStyleManager` | Nautilus 等 GTK4/libadwaita | 实时（portal 信号） |
-| `settings.ini` `prefer-dark-theme` | `nyxuri theme`（CLI）写入 → `GtkSettings` 读取 | Brave 等 Chromium | 启动时读一次 |
+| `settings.ini` `prefer-dark-theme` | `laxland theme`（CLI）写入 → `GtkSettings` 读取 | Brave 等 Chromium | 启动时读一次 |
 | `gtk-theme-name` 切换 | gsettings `gtk-theme` → `adw-gtk3(-dark)` | GTK3 老应用 | 启动时 + gsettings 信号 |
 
 此外还有 **gtk.css（M3 配色）**：由 Noctalia 渲染到 `~/.config/gtk-{3,4}.0/gtk.css`，
@@ -27,7 +27,7 @@ GTK3 热重载，GTK4 靠 `@media (prefers-color-scheme)` 实时切换。
 units/noctalia/
 ├── README.md              ← 本文档
 ├── noctalia-config.toml   ← hook + user template 注册（模板池输入指向
-│                             ~/.config/nyxuri/templates/，由 units/theme 部署）
+│                             ~/.config/laxland/templates/，由 units/theme 部署）
 ├── wallpaper-hook.sh      ← 壁纸切换 hook（视频缩略图）
 ├── mpvpaper-sync.sh       ← mpvpaper 视频壁纸同步
 └── tools/                 ← orbit 系列（自研工具，按决议留守）
@@ -37,16 +37,16 @@ units/noctalia/
 palette.toml / mango.conf）已迁 `units/theme/`（KM4/P5 中立化），不再随
 noctalia 单元部署。
 
-### 系统级深浅同步 — `nyxuri theme`（CLI，唯一写手）
+### 系统级深浅同步 — `laxland theme`（CLI，唯一写手）
 
 深浅切换的系统级写入（gsettings、GTK INI、Kvantum、kitty 信号、glow 布局、
-Noctalia IPC）由 `nyxuri/desktop/theme.py` 唯一承担（P4 契约）。旧的
+Noctalia IPC）由 `laxland/desktop/theme.py` 唯一承担（P4 契约）。旧的
 `theme-sync.sh` 调度脚本已清算；Shell 侧只保留内部模式、色板再生、IPC
 端点与 gsettings 只读观察回路。本节列出它的职责（对应旧脚本 step 1-9）：
 
 | 职责 | 说明 |
 |---|---|
-| 可覆盖变量 | `NYXURI_GTK_THEME_DARK` 等环境变量 |
+| 可覆盖变量 | `LAXLAND_GTK_THEME_DARK` 等环境变量 |
 | 并发锁 | `flock` 防止快速 toggle 竞争 |
 | `atomic_update_ini` | 原子写 INI，含 regex 特殊字符转义 |
 | `set_system_theme` | gsettings / dconf 双路径降级 |
@@ -60,9 +60,9 @@ Noctalia IPC）由 `nyxuri/desktop/theme.py` 唯一承担（P4 契约）。旧�
 
 - **hook 注册**：`theme_mode_changed` → `theme-sync.sh`
 - **hook 注册**：`wallpaper_changed` → `wallpaper-hook.sh`
-- **user template 注册**：`nyxuri_gtk3` / `nyxuri_gtk4` / `nyxuri_niri_glow_material_you`
-- `/home/user` 占位符由 `nyxuri.deploy` 在部署时替换为实际 `$HOME`
-- **`nyxuri_niri_glow_material_you`**：渲染到 Niri 独立的 `colors.kdl`，不会覆盖核心 `layout.kdl`。
+- **user template 注册**：`laxland_gtk3` / `laxland_gtk4` / `laxland_niri_glow_material_you`
+- `/home/user` 占位符由 `laxland.deploy` 在部署时替换为实际 `$HOME`
+- **`laxland_niri_glow_material_you`**：渲染到 Niri 独立的 `colors.kdl`，不会覆盖核心 `layout.kdl`。
 
 ### templates/gtk-3.0.css — GTK3 M3 模板
 
@@ -98,10 +98,10 @@ portal `color-scheme` 选择。
 ## 3. 信号流图 (Signal Flow)
 
 ```
-nyxuri theme toggle / dark / light
+laxland theme toggle / dark / light
         │
         ▼
-nyxuri/theme.py（CLI，唯一系统写手）
+laxland/theme.py（CLI，唯一系统写手）
         │
         ├─ gsettings color-scheme + gtk-theme  ← 立即广播
         │     │
@@ -280,7 +280,7 @@ GTK3 跳过第二行用 flat 色，GTK4 用第二行覆盖。`@define-color` 中
 
 **删除**：
 - `window.hypryou-dialog`（gtk4.scss:555-591）——HyprYou 专有弹窗 widget。
-- Budgie named colors（`budgie_tasklist_indicator_color` 等）——Nyxuri 不用 Budgie。
+- Budgie named colors（`budgie_tasklist_indicator_color` 等）——Laxland 不用 Budgie。
 
 **修正**：
 - `through` → `trough`——原 SCSS progressbar 块里是拼写错误，GTK 的槽叫 `trough`。
@@ -289,8 +289,8 @@ GTK3 跳过第二行用 flat 色，GTK4 用第二行覆盖。`@define-color` 中
 
 ```
 units/theme/gtk-3.0.css / gtk-4.0.css  (模板源，KM4/P5 中立共享池)
-  ↓ nyxuri install / on theme（merge no-clobber，随 theme 单元部署）
-~/.config/nyxuri/templates/gtk-3.0.css / gtk-4.0.css
+  ↓ laxland install / on theme（merge no-clobber，随 theme 单元部署）
+~/.config/laxland/templates/gtk-3.0.css / gtk-4.0.css
 ~/.config/noctalia/noctalia-config.toml  (/home/user → $HOME 替换)
   ↓ Noctalia 壁纸/明暗切换时自动渲染
 ~/.config/gtk-3.0/gtk.css
@@ -300,23 +300,23 @@ units/theme/gtk-3.0.css / gtk-4.0.css  (模板源，KM4/P5 中立共享池)
 `noctalia-config.toml` 注册（`/home/user` 占位符由部署引擎替换为 `$HOME`）：
 
 ```toml
-[theme.templates.user.nyxuri_gtk3]
+[theme.templates.user.laxland_gtk3]
 index = 3
-input_path = "/home/user/.config/nyxuri/templates/gtk-3.0.css"
+input_path = "/home/user/.config/laxland/templates/gtk-3.0.css"
 output_path = "/home/user/.config/gtk-3.0/gtk.css"
 
-[theme.templates.user.nyxuri_gtk4]
+[theme.templates.user.laxland_gtk4]
 index = 4
-input_path = "/home/user/.config/nyxuri/templates/gtk-4.0.css"
+input_path = "/home/user/.config/laxland/templates/gtk-4.0.css"
 output_path = "/home/user/.config/gtk-4.0/gtk.css"
 ```
 
 模板部署后由部署引擎在部署阶段触发 Noctalia IPC：
-`noctalia msg config-reload && noctalia msg templates-apply` 触发渲染；手动同步可用 `nyxuri theme sync`。
+`noctalia msg config-reload && noctalia msg templates-apply` 触发渲染；手动同步可用 `laxland theme sync`。
 
 ### 6.7 系统写手（原 theme-sync.sh）关系
 
-`theme-sync.sh` 已于 P4 清算，职责并入 `nyxuri/desktop/theme.py`（见 §2）。它与
+`theme-sync.sh` 已于 P4 清算，职责并入 `laxland/desktop/theme.py`（见 §2）。它与
 GTK 相关的两件事不变：
 
 1. **gsettings / INI**：设 `gtk-theme = adw-gtk3(-dark)` 与 `color-scheme`。
@@ -334,9 +334,9 @@ GTK 相关的两件事不变：
   失败。`window_fg_color` 必须用 `on_background` 替代（语义相同，M3 规范里
   `foreground` 就是 `onBackground` 的别名）。
 
-  **Nyxuri 现状**：共享模板池 `plugins/theme/gtk-{3,4}.0.css` 全部使用
+  **Laxland 现状**：共享模板池 `plugins/theme/gtk-{3,4}.0.css` 全部使用
   `on_background`；回归门禁 `tests/shell/test_technical_limits.py::TechnicalLimitGuards`
-  防止 `colors.foreground` 重新混入。该限制在 Noctalia 引擎侧，无法由 Nyxuri
+  防止 `colors.foreground` 重新混入。该限制在 Noctalia 引擎侧，无法由 Laxland
   侧修复；模板作者按上面的替代写法即可。
 - **`gtk-dark.css` 软链接覆盖 M3 配色**：`~/.config/gtk-{3,4}.0/gtk-dark.css` 若是
   指向 adw-gtk3 的软链接，内容是 `@import url('libadwaita.css')`，libadwaita.css
@@ -357,14 +357,14 @@ M3 配色后，Qt 应用自动跟随，不需要 Kvantum（Kvantum 仅给走 Kva
 1. diff 上游变更，判断是否需要同步。
 2. 按 §6.1 转换规则表手动转换 SCSS → CSS + Jinja2。
 3. `python3 -m unittest discover -s tests -q`。
-4. `HOME=$(mktemp -d) python3 -m nyxuri test` 确认部署正常。
+4. `HOME=$(mktemp -d) python3 -m laxland test` 确认部署正常。
 5. 实机换壁纸验证 GTK 应用跟随。
 
 ---
 
 ## 7. 问题与解决全记录 (Problem Log)
 
-### Problem 1: `nyxuri theme toggle` 不广播 gsettings
+### Problem 1: `laxland theme toggle` 不广播 gsettings
 
 - **症状**：toggle 后 Chrome/Edge/Brave/Kitty 深浅色不跟随
 - **根因**：`toggle` 分支调用 `noctalia msg theme-mode-toggle` 后直接
@@ -386,7 +386,7 @@ M3 配色后，Qt 应用自动跟随，不需要 Kvantum（Kvantum 仅给走 Kva
 
 - **症状**：`templates-apply` 不碰 gtk.css
 - **根因**：工作树的 `noctalia-config.toml` GTK 注册块 + `templates/` 目录
-  从未通过 `nyxuri install config` 部署到实机。`templates-apply` 不碰
+  从未通过 `laxland install config` 部署到实机。`templates-apply` 不碰
   gtk.css 是因为 toml 里没注册，不是缓存 bug
 - **修复**：部署 toml + 模板目录，注册后 `templates-apply` 完全正常
   （0.023s 重渲染，无占位符残留）
@@ -434,13 +434,13 @@ M3 配色后，Qt 应用自动跟随，不需要 Kvantum（Kvantum 仅给走 Kva
 
 - **症状**：模式切换后，gtk.css（M3 配色）约 6 秒后才更新
 - **根因**：Noctalia 调色板重算本身需要时间（壁纸 Material You 算法），
-  这是 Noctalia 固有速度，Nyxuri 侧无法再快
+  这是 Noctalia 固有速度，Laxland 侧无法再快
 - **状态**：可接受。深浅模式立即跟，M3 颜色 6 秒跟
 
 ### Problem 8: `gtk uninstall` 不持久
 
-- **根因**：GTK 模板注册写在源 `noctalia-config.toml`，每次 `nyxuri install`
-  会重新部署并自动重渲染。`nyxuri gtk uninstall` 从已部署的 toml 删除注册
+- **根因**：GTK 模板注册写在源 `noctalia-config.toml`，每次 `laxland install`
+  会重新部署并自动重渲染。`laxland gtk uninstall` 从已部署的 toml 删除注册
   并删 gtk.css，但下次 install 会完全恢复
 - **对比**：fcitx/greeter 在安装时动态写入 toml，卸载是持久的
 - **状态**：可接受。核心特性定位下不影响功能
@@ -468,20 +468,20 @@ M3 配色后，Qt 应用自动跟随，不需要 Kvantum（Kvantum 仅给走 Kva
 
 ### Problem 11: Brave (Chromium) toggle 时不实时变色
 
-- **症状**：`nyxuri theme toggle` 后 Nautilus 秒跟，但 Brave 不变色，需重启
+- **症状**：`laxland theme toggle` 后 Nautilus 秒跟，但 Brave 不变色，需重启
 - **调查**：
   - Chromium 114+ 官方用 XDG Desktop Portal `color-scheme` 检测暗色
     （[ArchWiki](https://wiki.archlinux.org/title/Chromium#Dark_mode) 确认），
     dissociated from GTK theme
   - `theme-sync.sh` step 6 已 `gsettings set color-scheme` → portal 广播
     `SettingChanged`，portal 值正确（`uint32 1` = dark）
-  - Nyxuri 侧信号链路正确，问题在 Brave 自身
+  - Laxland 侧信号链路正确，问题在 Brave 自身
   - `colorreload-gtk-module`（`kde-gtk-config` 包）经反编译验证只监视
     `~/.config/gtk-3.0/colors.css`，不读 `settings.ini`，对 Brave 无用，
     从未加入 config.kdl
 - **根因**：Brave 在非 GNOME 的 Wayland 复合器（如 Niri）上冷启动时，
   portal `SettingChanged` 信号订阅未正确初始化。这是 Brave/Chromium
-  自身的冷启动 bug，不是 Nyxuri 的信号链路问题。
+  自身的冷启动 bug，不是 Laxland 的信号链路问题。
   实测直接 `gsettings set org.gnome.desktop.interface color-scheme`（绕开
   theme-sync.sh）Brave 亦不变色——gsettings 值正确变化、portal 信号确实
   发出，但 Brave 不处理；偶尔跟一次是 portal 订阅 race 命中，不可靠。
@@ -492,7 +492,7 @@ M3 配色后，Qt 应用自动跟随，不需要 Kvantum（Kvantum 仅给走 Kva
   portal 订阅被激活，此后 toggle 即可实时跟随
 - **排障指引**：如果 Brave 不跟随 toggle，去 `brave://settings/appearance`
   切一次模式即可唤醒，无需重启 Brave
-- **状态**：已确认 Brave upstream bug，Nyxuri 侧无法修复。方案 A
+- **状态**：已确认 Brave upstream bug，Laxland 侧无法修复。方案 A
   （延迟广播）实机证伪；方案 B（CDP）因 `brave://` 禁 CDP 导航不可行；
   两全方案（toggle 跳过 gsettings 广播让 Noctalia hook 异步独占）实测
   gsettings 值正确变化但 Brave 仍不响应
@@ -559,7 +559,7 @@ M3 配色后，Qt 应用自动跟随，不需要 Kvantum（Kvantum 仅给走 Kva
 | `config-reload` 卡 30s 网络超时 | 实测 0.045s，无超时 |
 | `gtk-dark.css` 软链接是根因 | 无关（GTK4 下 gtk-theme-name 无效）|
 | `.rgb_csv` 渲染风险 | 实机验证成功，0 个占位符残留 |
-| `palette-export --format gtk-css` 子命令 | **不存在**（`unknown command`）。PR #20 的 GTK 方案依赖此子命令，不可行；其 GTK Material You 目标已被当前用户模板架构（nyxuri_gtk3/gtk4）取代，PR #20 已关闭 |
+| `palette-export --format gtk-css` 子命令 | **不存在**（`unknown command`）。PR #20 的 GTK 方案依赖此子命令，不可行；其 GTK Material You 目标已被当前用户模板架构（laxland_gtk3/gtk4）取代，PR #20 已关闭 |
 | `prefer-dark-theme` 是 Nautilus 不跟的根因 | 真根因是 `gtk-4.0.css` 无条件 `@define-color` 覆盖 libadwaita `@media` |
 
 ---
@@ -572,8 +572,8 @@ M3 配色后，Qt 应用自动跟随，不需要 Kvantum（Kvantum 仅给走 Kva
 | Brave 启动时不跟深浅 | `gtk-4.0/settings.ini` 是否有 `gtk-application-prefer-dark-theme`？ |
 | Brave toggle 时不实时变色 | 去 `brave://settings/appearance` 切一次模式唤醒（Brave 冷启动 bug，见 Problem 11） |
 | 重启后 Nautilus 显示 adw（非 M3） | Noctalia 是否已渲染 gtk.css？等 ~8s 或手动 toggle 一次 |
-| 所有应用都不跟 | `gsettings get org.gnome.desktop.interface color-scheme` 是否正确？`nyxuri theme dark` 是否运行成功？ |
-| gtk.css 不更新 | `noctalia-config.toml` 是否注册了 `theme.templates.user.nyxuri_gtk4`？ |
+| 所有应用都不跟 | `gsettings get org.gnome.desktop.interface color-scheme` 是否正确？`laxland theme dark` 是否运行成功？ |
+| gtk.css 不更新 | `noctalia-config.toml` 是否注册了 `theme.templates.user.laxland_gtk4`？ |
 | gtk.css 渲染错色 | Noctalia 调色板是否已更新？（等 ~6s）`noctalia msg config-reload && noctalia msg templates-apply` |
 | Brave 报 Theme parsing error | `gtk-3.0.css` 是否含 GTK4 专有属性？ |
 | M3 颜色覆盖不了 | `gtk-dark.css` 软链接是否已删？`ls -la ~/.config/gtk-4.0/gtk-dark.css` |
@@ -616,9 +616,9 @@ print('dark:', sm.get_dark())
 dconf watch /org/gnome/desktop/interface/
 
 # 手动切换
-nyxuri theme toggle
-nyxuri theme dark
-nyxuri theme light
+laxland theme toggle
+laxland theme dark
+laxland theme light
 ```
 
 ---
@@ -627,14 +627,14 @@ nyxuri theme light
 
 | 文件 / 模块 | 职责 |
 |---|---|
-| `nyxuri/desktop/theme.py` | 深浅切换系统写手（唯一） |
+| `laxland/desktop/theme.py` | 深浅切换系统写手（唯一） |
 | `units/noctalia/noctalia-config.toml` | hook + user template 注册 |
 | `units/noctalia/templates/gtk-3.0.css` | GTK3 M3 模板 |
 | `units/noctalia/templates/gtk-4.0.css` | GTK4 M3 模板（双 @media） |
 | `units/noctalia/wallpaper-hook.sh` | 壁纸切换 hook |
 | `units/noctalia/mpvpaper-sync.sh` | mpvpaper 同步 |
-| `nyxuri/cli.py` | `nyxuri theme` 子命令 |
-| `nyxuri/deploy/deploy.py` | 部署 + 模板渲染触发 |
+| `laxland/cli.py` | `laxland theme` 子命令 |
+| `laxland/deploy/deploy.py` | 部署 + 模板渲染触发 |
 
 > 历史移植/排查笔记原在 `notes/`（本地开发笔记，不入库），内容已并入本文 §6 与 §7。
 > §7 Problem Log 中的 `theme-sync.sh` 引用是 P4 清算前的历史记录，现状见 §2。

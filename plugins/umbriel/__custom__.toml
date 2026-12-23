@@ -1,8 +1,8 @@
-# User Custom Configuration (protected by Nyxuri Dunder __custom__ protocol)
+# User Custom Configuration (protected by Laxland Dunder __custom__ protocol)
 # Loaded last: add personal [input.mouse], [environment], [keybinds], or [[window_rule]] overrides below.
 #
 # [environment]
-# NYXURI_SCREENSHOT_DIR = "/home/user/Pictures/Screenshots"
+# LAXLAND_SCREENSHOT_DIR = "/home/user/Pictures/Screenshots"
 #
 # [input.mouse]
 # accel_profile = "adaptive"

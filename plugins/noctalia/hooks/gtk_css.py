@@ -9,7 +9,7 @@ from pathlib import Path
 def paths():
     config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    return {name: config / name / "gtk.css" for name in ("gtk-3.0", "gtk-4.0")}, state / "nyxuri/noctalia-gtk.owned"
+    return {name: config / name / "gtk.css" for name in ("gtk-3.0", "gtk-4.0")}, state / "laxland/noctalia-gtk.owned"
 
 
 def identity(path):
