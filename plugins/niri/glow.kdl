@@ -1,17 +1,22 @@
-// Niri Glow Part: Default (Classic Clean, No Glow Focus Ring)
+// Niri Glow Part: Default (Clean Focus Ring & Black Shadow)
 layout {
     focus-ring {
-        off
+        on
         width 0
         active-color "#b6c7e7"
-        inactive-color "#131315"
+        inactive-color "transparent"
         urgent-color "#ffb4ab"
+    }
+    border {
+        off
     }
     shadow {
         on
         softness 10
         spread 4
         offset x=0 y=0
+        draw-behind-window false
         color "#00000070"
+        inactive-color "#00000070"
     }
 }

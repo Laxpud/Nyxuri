@@ -34,6 +34,8 @@ PRESET_MAP = {
     "quit": ("退出桌面会话", "注销并退出当前 Mango 桌面环境", "🪟 窗口与系统"),
 
     # 外壳与桌面组件 (Noctalia 网关)
+    "restart": ("重启桌面外壳", "通过 Laxland 网关硬重启当前桌面外壳", "🚀 桌面与应用"),
+    "lock": ("锁定屏幕", "调用外壳锁屏界面", "🪟 窗口与系统"),
     "launcher": ("应用启动器", "呼出 Noctalia 应用程序搜索与启动菜单", "🚀 桌面与应用"),
     "session": ("电源与会话", "呼出锁屏/睡眠/重启/关机菜单", "🚀 桌面与应用"),
     "settings": ("系统设置中心", "打开 Noctalia 与桌面设置中心", "🚀 桌面与应用"),
@@ -43,6 +45,9 @@ PRESET_MAP = {
     "radial-launcher": ("环形快捷启动器", "呼出 Orbit 轮盘式快速启动器", "🚀 桌面与应用"),
     "translate": ("划词与快速翻译", "打开 Orbit 翻译工具", "🚀 桌面与应用"),
     "nightlight-toggle": ("夜间模式开关", "切换夜间防蓝光色温模式", "🚀 桌面与应用"),
+    "screenshot-region": ("区域截图", "冻结屏幕交互框选截图并标注（无 Noctalia 自动回退）", "📸 截图"),
+    "screenshot-fullscreen": ("全屏截图", "全屏截图并直接复制到剪贴板", "📸 截图"),
+    "screenshot-window": ("窗口截图", "截取当前活动窗口", "📸 截图"),
 
     # 布局与 Scroller 滚动带
     "switch_layout": ("循环切换平铺布局", "在 Scroller / Master / Grid / Dwindle 等布局间切换", "📜 布局与 Scroller"),
@@ -88,12 +93,18 @@ def parse_config(filepath):
             if not line or line.startswith("#"):
                 continue
 
-            if line.startswith("bind="):
-                parts = [p.strip() for p in line[5:].split(",", 3)]
+            if line.startswith("bind=") or line.startswith("bindl="):
+                is_locked_bind = line.startswith("bindl=")
+                payload = line[6:] if is_locked_bind else line[5:]
+                parts = [p.strip() for p in payload.split(",", 3)]
                 if len(parts) < 3:
                     continue
                 mods, key, func = parts[0], parts[1], parts[2]
                 arg = parts[3] if len(parts) > 3 else ""
+
+                # 跳过锁屏硬件多媒体键，保留带修饰键的锁屏快捷键（如 Super+L）
+                if is_locked_bind and mods.upper() == "NONE":
+                    continue
 
                 # 整理工作区 1~9 快捷键为简洁的单行显示
                 if func == "view" and key.isdigit():
@@ -115,10 +126,13 @@ def parse_config(filepath):
                         has_tag_view = True
                     continue
 
+                if func == "toggleview" and key.isdigit():
+                    continue
+
                 if func == "tag" and key.isdigit():
                     if not has_tag_move:
                         entries.append({
-                            "key": "Alt + 1 ~ 9",
+                            "key": "Super + Shift + 1 ~ 9",
                             "name": "发送窗口到工作区",
                             "desc": "将当前窗口移动至目标 Tag 1 ~ 9",
                             "category": "🏷️ 工作区 / Tags",
@@ -158,6 +172,17 @@ def parse_config(filepath):
                         "desc": "在当前布局中向指定方向平移窗口",
                         "category": "🧭 导航与移动",
                         "cmd": f"mmsg dispatch move_client,{arg}"
+                    })
+                    continue
+
+                if func == "tagmon":
+                    arrow = {"left": "← (左)", "right": "→ (右)", "up": "↑ (上)", "down": "↓ (下)"}.get(arg, arg)
+                    entries.append({
+                        "key": f"{format_modifiers(mods)} + {key}",
+                        "name": f"强制移至 {arrow} 显示器",
+                        "desc": "将当前窗口直接甩到相邻方向的显示器",
+                        "category": "🧭 导航与移动",
+                        "cmd": f"mmsg dispatch tagmon,{arg}"
                     })
                     continue
 
@@ -221,6 +246,7 @@ def main():
     categories = [
         "🪟 窗口与系统",
         "🚀 桌面与应用",
+        "📸 截图",
         "🧭 导航与移动",
         "📜 布局与 Scroller",
         "🏷️ 工作区 / Tags",

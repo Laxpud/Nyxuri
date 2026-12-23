@@ -36,20 +36,18 @@
 "Mod+Right" = "window-focus-or-output-right"
 "Mod+Down" = "window-focus-or-workspace-down"
 "Mod+Up" = "window-focus-or-workspace-up"
-"Mod+Z" = "window-focus-left"
-"Mod+C" = "window-focus-right"
 # Toggles between last two windows; use Mod+Shift+Tab for visual multi-window spread
 "Alt+Tab" = { action = "window-focus-last", repeat = false }
 
-"Mod+Ctrl+Left" = "window-move-or-output-left"
-"Mod+Ctrl+Right" = "window-move-or-output-right"
-"Mod+Ctrl+Down" = "window-move-or-workspace-down"
-"Mod+Ctrl+Up" = "window-move-or-workspace-up"
+"Mod+Shift+Left" = "window-move-or-output-left"
+"Mod+Shift+Right" = "window-move-or-output-right"
+"Mod+Shift+Down" = "window-move-or-workspace-down"
+"Mod+Shift+Up" = "window-move-or-workspace-up"
 
-"Mod+Shift+Left" = "column-move-left"
-"Mod+Shift+Right" = "column-move-right"
-"Mod+Shift+Down" = "window-move-down"
-"Mod+Shift+Up" = "window-move-up"
+"Mod+Ctrl+Left" = "column-move-left"
+"Mod+Ctrl+Right" = "column-move-right"
+"Mod+Ctrl+Down" = "window-move-down"
+"Mod+Ctrl+Up" = "window-move-up"
 
 "Mod+Shift+Ctrl+Left" = "column-move-to-output-left"
 "Mod+Shift+Ctrl+Right" = "column-move-to-output-right"
@@ -66,12 +64,13 @@
 "Mod+Shift+G" = { action = "column-toggle-tab-bar", repeat = false }
 "Mod+F" = { action = "window-toggle-maximize", repeat = false }
 "Mod+Shift+F" = { action = "window-toggle-fullscreen", repeat = false }
+"Mod+C" = { action = "column-center", repeat = false }
 "Mod+Space" = { action = "window-cycle-primary-extent", repeat = false }
 "Mod+Minus" = "window-modify-primary-extent -0.05"
 "Mod+Equal" = "window-modify-primary-extent 0.05"
 # Umbriel 1.1.0 has no auto-equal reset action; 1.0 restores a lone column to full height safely
 "Mod+Shift+Equal" = { action = "window-set-secondary-extent 1.0", repeat = false }
-# Symmetric left/right consume-or-expel (keep ergonomics over Niri's asymmetric consume/expel)
+# Symmetric left/right consume-or-expel (aligned with Niri)
 "Mod+Comma" = { action = "window-consume-or-expel-left", repeat = false }
 "Mod+Period" = { action = "window-consume-or-expel-right", repeat = false }
 
@@ -122,8 +121,9 @@
 "XF86MonBrightnessUp" = { action = "spawn ~/.config/umbriel/scripts/brightness.sh up", allow_when_locked = true }
 "XF86MonBrightnessDown" = { action = "spawn ~/.config/umbriel/scripts/brightness.sh down", allow_when_locked = true }
 
-# Screenshots
-"Mod+Shift+S" = { action = "spawn ~/.config/umbriel/scripts/screenshot.sh region", repeat = false }
-"Print" = { action = "spawn ~/.config/umbriel/scripts/screenshot.sh region", repeat = false }
-"Ctrl+Print" = { action = "spawn ~/.config/umbriel/scripts/screenshot.sh screen", repeat = false }
-"Alt+Print" = { action = "spawn ~/.config/umbriel/scripts/screenshot.sh window", repeat = false }
+# Screenshots (unified shell gateway)
+"Mod+Shift+S" = { action = "spawn ~/.config/laxland/scripts/shell-action.sh screenshot-region", repeat = false }
+"Print" = { action = "spawn ~/.config/laxland/scripts/shell-action.sh screenshot-region", repeat = false }
+"Mod+Ctrl+S" = { action = "spawn ~/.config/laxland/scripts/shell-action.sh screenshot-fullscreen", repeat = false }
+"Ctrl+Print" = { action = "spawn ~/.config/laxland/scripts/shell-action.sh screenshot-fullscreen", repeat = false }
+"Alt+Print" = { action = "spawn ~/.config/laxland/scripts/shell-action.sh screenshot-window", repeat = false }

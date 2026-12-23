@@ -82,6 +82,121 @@ find_action_tool() {
     return 1
 }
 
+noctalia_available() {
+    is_plugin_enabled "noctalia" && command -v noctalia >/dev/null 2>&1
+}
+
+detect_compositor() {
+    local desktop="${XDG_CURRENT_DESKTOP:-}"
+    desktop="${desktop,,}"
+    case ":${desktop}:" in
+        *:niri:*) printf "niri"; return 0 ;;
+        *:umbriel:*) printf "umbriel"; return 0 ;;
+        *:mango:*) printf "mango"; return 0 ;;
+    esac
+    if [ -n "${NIRI_SOCKET:-}" ]; then
+        printf "niri"
+        return 0
+    fi
+    if [ -n "${UMBRIEL_SOCKET:-}" ]; then
+        printf "umbriel"
+        return 0
+    fi
+    if command -v niri >/dev/null 2>&1 && niri msg version >/dev/null 2>&1; then
+        printf "niri"
+        return 0
+    fi
+    if command -v mmsg >/dev/null 2>&1; then
+        printf "mango"
+        return 0
+    fi
+    if [ -x "$HOME/.config/umbriel/scripts/screenshot.sh" ]; then
+        printf "umbriel"
+        return 0
+    fi
+    printf "generic"
+}
+
+run_grim_clipboard() {
+    if ! command -v grim >/dev/null 2>&1; then
+        echo "screenshot fallback: grim not found in PATH." >&2
+        exit 1
+    fi
+    if ! command -v wl-copy >/dev/null 2>&1; then
+        echo "screenshot fallback: wl-copy not found in PATH." >&2
+        exit 1
+    fi
+    grim "$@" - | wl-copy
+}
+
+screenshot_fallback() {
+    local mode="$1"
+    local wm
+    wm="$(detect_compositor)"
+
+    case "$wm" in
+        niri)
+            if command -v niri >/dev/null 2>&1; then
+                case "$mode" in
+                    region)     exec niri msg action screenshot ;;
+                    fullscreen) exec niri msg action screenshot-screen ;;
+                    window)     exec niri msg action screenshot-window ;;
+                esac
+            fi
+            ;;
+        umbriel)
+            local helper="$HOME/.config/umbriel/scripts/screenshot.sh"
+            if [ -x "$helper" ]; then
+                case "$mode" in
+                    region)     exec "$helper" region ;;
+                    fullscreen) exec "$helper" screen ;;
+                    window)     exec "$helper" window ;;
+                esac
+            fi
+            ;;
+    esac
+
+    # Mango and generic wlroots fallback (grim / slurp / mmsg / wl-copy)
+    case "$mode" in
+        region)
+            if ! command -v slurp >/dev/null 2>&1; then
+                echo "screenshot fallback: slurp not found in PATH." >&2
+                exit 1
+            fi
+            local geom
+            geom="$(slurp 2>/dev/null || true)"
+            [ -n "$geom" ] || exit 0
+            run_grim_clipboard -g "$geom"
+            ;;
+        fullscreen)
+            local mon=""
+            if command -v mmsg >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+                mon="$(mmsg get cursorpos 2>/dev/null | jq -r '.monitor // empty' 2>/dev/null || true)"
+            fi
+            if [ -n "$mon" ]; then
+                run_grim_clipboard -o "$mon"
+            else
+                run_grim_clipboard
+            fi
+            ;;
+        window)
+            local geom=""
+            if command -v mmsg >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+                geom="$(mmsg get focusing-client 2>/dev/null | jq -r 'if .x != null and .y != null and .width != null and .height != null then "\(.x),\(.y) \(.width)x\(.height)" else empty end' 2>/dev/null || true)"
+            fi
+            if [ -n "$geom" ]; then
+                run_grim_clipboard -g "$geom"
+            elif command -v slurp >/dev/null 2>&1; then
+                geom="$(slurp 2>/dev/null || true)"
+                [ -n "$geom" ] || exit 0
+                run_grim_clipboard -g "$geom"
+            else
+                run_grim_clipboard
+            fi
+            ;;
+    esac
+}
+
 case "$action" in
     launcher)
         exec noctalia msg panel-toggle launcher
@@ -131,9 +246,27 @@ case "$action" in
         fi
         exec python3 "$tool"
         ;;
+    screenshot-region)
+        if noctalia_available && noctalia msg screenshot-region --freeze-screen --annotate; then
+            exit 0
+        fi
+        screenshot_fallback region
+        ;;
+    screenshot-fullscreen)
+        if noctalia_available && noctalia msg screenshot-fullscreen --no-annotate --no-save-to-file --copy-to-clipboard --no-pipe-to-command all; then
+            exit 0
+        fi
+        screenshot_fallback fullscreen
+        ;;
+    screenshot-window)
+        if noctalia_available && noctalia msg screenshot-window; then
+            exit 0
+        fi
+        screenshot_fallback window
+        ;;
     *)
         echo "Unknown shell action: $action" >&2
-        echo "Usage: $0 {launcher|session|settings|clipboard|lock|wallpaper-random|wallpaper-picker|radial-launcher|translate|restart}" >&2
+        echo "Usage: $0 {launcher|session|settings|clipboard|lock|wallpaper-random|wallpaper-picker|radial-launcher|translate|screenshot-region|screenshot-fullscreen|screenshot-window|restart}" >&2
         exit 1
         ;;
 esac
