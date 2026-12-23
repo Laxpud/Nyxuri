@@ -22,15 +22,6 @@ STATE_FILENAME = ".check_stop_state.json"
 MAX_REASON_CHARS = 1500
 MAX_HOOK_CMD_TIMEOUT = 20
 
-_SHELL_FAST_TESTS = (
-    "tests/shell/test_shell_architecture.py",
-    "tests/shell/test_plugin_manifests.py",
-    "tests/shell/test_m3e_design_gates.py",
-    "tests/shell/test_m3e_controls.py",
-    "tests/shell/test_m3e_motion.py",
-    "tests/shell/test_type_scale.py",
-)
-
 _LN_SYMLINK_RE = re.compile(r"\bln\s+(?:-[a-zA-Z]*s[a-zA-Z]*\b|--symbolic\b)")
 _CONFIG_TARGET_RE = re.compile(r"(?:~|\$HOME|\$\{HOME\})/\.config(?:/|\b)")
 _SANDBOX_RE = re.compile(r"\bmktemp\b|/tmp/")
@@ -97,7 +88,7 @@ def collect_changed_paths(
 
 
 def _is_live_doc_or_harness(path: str) -> bool:
-    if path in ("AGENTS.md", "shell/AGENTS.md", "ROADMAP.md", "README.md", "README.zh-CN.md"):
+    if path in ("AGENTS.md", "ROADMAP.md", "README.md", "README.zh-CN.md"):
         return True
     if path.startswith(".agents/") or path.startswith("humans-wiki/"):
         return True
@@ -155,11 +146,6 @@ def plan_commands(paths: Iterable[str], *, fast: bool = False) -> list[list[str]
             add_discover("tests/tui")
         elif path == "nyxuri/translations.toml":
             add_unit("tests/test_i18n.py")
-        elif path.startswith("shell/"):
-            if fast:
-                add_unit(*_SHELL_FAST_TESTS)
-            else:
-                add_discover("tests/shell")
         elif path.startswith("packaging/"):
             add_unit("tests/pkg/test_packaging.py")
         elif _is_live_doc_or_harness(path):

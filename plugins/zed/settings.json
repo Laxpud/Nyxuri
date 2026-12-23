@@ -28,21 +28,15 @@
     "dock": "left"
   },
   "buffer_font_family": "JetBrains Mono",
-  "buffer_font_fallbacks": [
-    "LXGW WenKai Mono"
-  ],
+  "buffer_font_fallbacks": [],
   "ui_font_family": "Noto Sans",
-  "ui_font_fallbacks": [
-    "LXGW WenKai Mono"
-  ],
+  "ui_font_fallbacks": [],
   "terminal": {
     "dock": "right",
     "default_width": 480,
     "font_family": "JetBrains Mono",
-    "font_fallbacks": [
-      "LXGW WenKai Mono"
-    ],
-    "font_size": 17.0
+    "font_fallbacks": [],
+    "font_size": 16.0
   },
   "session": {
     "trust_all_worktrees": true
@@ -59,5 +53,6 @@
     "mode": "system",
     "light": "One Light",
     "dark": "VSCode Dark Modern"
-  }
+  },
+  "soft_wrap": "editor_width"
 }

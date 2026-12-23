@@ -79,22 +79,12 @@ class TestGenDeps(unittest.TestCase):
             self.assertIn(pkg, self.opt_names)
 
     def test_engine_optdepends_and_known_gap(self):
-        # quickshell is spawned by the shipped Shell tree → ENGINE_OPTDEPENDS.
-        self.assertIn("quickshell", self.opt_names)
-        self.assertEqual(
-            dict(self.optdepends)["quickshell"], "Nyxuri Shell runtime")
-        # 31 shell QML files import Qt5Compat.GraphicalEffects and quickshell
-        # does not depend on qt6-5compat — the chroot build's namcap found it.
-        self.assertIn("qt6-5compat", self.opt_names)
-        # Shell icons are Material Symbols ligatures from the system font and
-        # the theme script spawns matugen — neither is pulled by quickshell.
         labels = dict(self.optdepends)
-        self.assertEqual(
-            labels["ttf-material-symbols-variable"], "Nyxuri Shell icon font")
-        self.assertEqual(
-            labels["matugen"], "Nyxuri Shell wallpaper color extraction")
+        self.assertEqual(labels["python-textual"], "interactive TUI panel")
+        self.assertEqual(labels["matugen"], "wallpaper color extraction")
         # key-cli is external and deprecated: it must NOT appear here.
         self.assertNotIn("key-cli", self.opt_names)
+        self.assertNotIn("quickshell", self.opt_names)
 
     def test_optional_unit_packages_stay_optdepends(self):
         # Optional plugins (zed/fcitx5-rime/greeter/mango) are optdepends —
@@ -135,7 +125,7 @@ class TestGenDeps(unittest.TestCase):
         self.assertIn("depends=(", rendered)
         self.assertIn("optdepends=(", rendered)
         self.assertIn("'python'", rendered)
-        self.assertIn("'quickshell: Nyxuri Shell runtime'", rendered)
+        self.assertIn("'python-textual: interactive TUI panel'", rendered)
         # update_pkgbuild() rewrites the real PKGBUILD on disk — maintainer
         # script (gen-deps --update), not test-covered. Tests assert the
         # pure _render() output only.

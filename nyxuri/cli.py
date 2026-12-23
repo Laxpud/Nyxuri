@@ -45,7 +45,7 @@ from nyxuri.state import (
     rollback_configs,
     uninstall_nyxuri,
 )
-from nyxuri.system import ask, shell as bridge
+from nyxuri.system import ask
 from nyxuri.system.net import safe_git_checkout_ref, safe_git_pull
 from nyxuri.system.ask import prompt_confirm
 from nyxuri.system.width import pad_display
@@ -564,187 +564,33 @@ def _cmd_theme(sub_args: List[str]) -> int:
     return sync(sub)
 
 
-_SHELL_EXPERIMENTAL_NOTE = (
-    "[EXPERIMENTAL] Nyxuri Shell is under active development: expect bugs and an "
-    "unfinished look. Not recommended for daily use yet."
-)
-
-
-def _install_shell_packages(missing: List[str], *, automatic: bool) -> bool:
-    """Install nyxuri-shell packages via repo manager, with AUR fallback when available."""
-    from nyxuri.system import pkg
-
-    mgr = pkg.preferred_manager()
-    if pkg.install(missing, source="repo", manager=mgr, automatic=automatic):
-        return True
-    aur_mgr = pkg.aur_helper_usable()
-    if aur_mgr and aur_mgr != "pacman":
-        return pkg.install(missing, source="aur", manager=aur_mgr, automatic=automatic)
-    return False
-
-
-def _ensure_nyxuri_shell_deps_cli(yes: bool, *, include_optional: bool = False) -> bool:
-    """Check and interactively install missing nyxuri-shell packages in CLI mode."""
-    from nyxuri.system.shell import missing_nyxuri_shell_packages
-
-    missing = missing_nyxuri_shell_packages(include_optional=True) if include_optional else missing_nyxuri_shell_packages()
-    if not missing:
-        return True
-    line = msg("cli_plan_packages", "nyxuri-shell", ", ".join(missing))
-    print(line)
-    if not yes and not prompt_confirm("cli_confirm_install", "y", context=[line]):
-        print(msg("cli_aborted"), file=sys.stderr)
-        return False
-    if not _install_shell_packages(missing, automatic=yes):
-        print(f"[✗] {text('安装 Nyxuri Shell 依赖失败', 'Failed to install Nyxuri Shell dependencies')}: {' '.join(missing)}", file=sys.stderr)
-        return False
-    return True
-
-
-def _print_shell_status(
-    current: str,
-    cbin: str,
-    effective_bin: str,
-    running_name: str,
-    running_pid,
-    runtime,
-    tui_mode: bool,
-    read_log_tail,
-    log_path_fn,
-) -> None:
-    def _lbl(zh: str, en: str) -> str:
-        return text(zh, en) if tui_mode else en
-
-    print(f"{_lbl('当前外壳', 'Active Shell')}: {current}")
-    if tui_mode:
-        run_desc = f"PID {running_pid}" if running_pid else text("未运行", "not running")
-        print(f"{text('运行实例', 'Running Instance')}: {running_name} ({run_desc})")
-    else:
-        run_desc = f" (PID: {running_pid})" if running_pid else " (not running)"
-        print(f"Running Instance: {running_name}{run_desc}")
-
-    if current in ("nyxuri-shell", "custom") or cbin:
-        unset = _lbl("<未设置>", "<unset>")
-        print(f"{_lbl('Nyxuri Shell 程序', 'Nyxuri Shell Binary')}: {cbin or effective_bin or unset}")
-        if effective_bin and os.path.isfile(effective_bin) and os.access(effective_bin, os.X_OK):
-            status_val = _lbl("就绪", "Ready")
-        else:
-            status_val = _lbl("不可执行（将回退到 Noctalia）", "Not executable (will fallback to Noctalia)")
-        print(f"{_lbl('Nyxuri Shell 状态', 'Nyxuri Shell Status')}: {status_val}")
-
-    if runtime:
-        print(f"{_lbl('启动阶段', 'Startup Stage')}: {runtime.get('stage', 'unknown')}")
-        failure_reason = str(runtime.get("failure_reason") or "").strip()
-        if failure_reason:
-            print(f"{_lbl('启动失败原因', 'Failure Reason')}: {failure_reason}")
-        units = runtime.get("units") or {}
-        if "loaded" in units and "declared" in units:
-            print(f"{_lbl('已装载单元', 'Loaded Units')}: {units['loaded']}/{units['declared']}")
-        tripped = runtime.get("tripped_units") or []
-        if tripped:
-            summary = ", ".join(f"{u.get('unit', '?')} ({u.get('reason', '?')})" for u in tripped)
-            print(f"{_lbl('熔断单元', 'Tripped Units')}: {summary}")
-    elif current in ("nyxuri-shell", "custom") and running_name == "none":
-        tail = read_log_tail("nyxuri-shell", max_lines=3)
-        if tail:
-            print(f"{_lbl('最近会话日志', 'Last Session Log')} ({log_path_fn('nyxuri-shell')}): {tail[-1]}")
-
-
 def _cmd_shell(sub_args: List[str]) -> int:
-    yes = False
-    cleaned_args: List[str] = []
-    for arg in sub_args:
-        if arg in ("-y", "--yes"):
-            yes = True
-        else:
-            cleaned_args.append(arg)
-    sub_args = cleaned_args
     sub = sub_args[0] if sub_args else "status"
-    usage = f"{CLI_CMD} shell [get|set <noctalia|nyxuri-shell> [bin_path]|switch [<noctalia|nyxuri-shell> [bin_path]]|restart|deps|status] [-y] [EXPERIMENTAL]"
-    from nyxuri.state.store import active_shell, nyxuri_shell_bin
-    from nyxuri.system.shell import (normalize_shell_name, probe_running_shell,
-                                     probe_nyxuri_shell_runtime, read_shell_log_tail,
-                                     resolve_custom_bin, shell_log_path,
-                                     hot_switch_shell, restart_shell)
+    usage = f"{CLI_CMD} shell [status|restart]"
+    from nyxuri.system.shell import probe_running_shell, restart_shell
     tui_mode = not ask.owns_tty()
-    exp_note = text(
-        "[实验性] Nyxuri Shell 仍在积极开发中，界面与功能尚未定型，暂不建议作为主力日常使用。",
-        _SHELL_EXPERIMENTAL_NOTE,
-    ) if tui_mode else _SHELL_EXPERIMENTAL_NOTE
-    if sub == "get":
+    if sub == "status":
         if len(sub_args) > 1:
             exit_usage(usage)
-        print(active_shell())
-        return 0
-    elif sub == "status":
-        if len(sub_args) > 1:
-            exit_usage(usage)
-        current = active_shell()
-        cbin = nyxuri_shell_bin()
-        if current == "nyxuri-shell":
-            print(exp_note)
-        effective_bin = resolve_custom_bin(cbin)
         running_name, running_pid = probe_running_shell()
-        runtime = probe_nyxuri_shell_runtime(running_pid) if running_name == "nyxuri-shell" and running_pid else None
-        _print_shell_status(
-            current, cbin, effective_bin, running_name, running_pid, runtime,
-            tui_mode, read_shell_log_tail, shell_log_path,
-        )
+        if tui_mode:
+            run_desc = f"PID {running_pid}" if running_pid else text("未运行", "not running")
+            print(f"{text('当前外壳', 'Active Shell')}: noctalia")
+            print(f"{text('运行实例', 'Running Instance')}: {running_name} ({run_desc})")
+        else:
+            run_desc = f" (PID: {running_pid})" if running_pid else " (not running)"
+            print("Active Shell: noctalia")
+            print(f"Running Instance: {running_name}{run_desc}")
         return 0
-    elif sub == "deps":
-        if len(sub_args) > 1:
-            exit_usage(usage)
-        from nyxuri.system.shell import missing_nyxuri_shell_packages
-        if not missing_nyxuri_shell_packages(include_optional=True):
-            print(f"[✓] {text('Nyxuri Shell 运行依赖已全部安装', 'Nyxuri Shell runtime dependencies are already installed')}")
-            return 0
-        return 0 if _ensure_nyxuri_shell_deps_cli(yes, include_optional=True) else 1
     elif sub == "restart":
         if len(sub_args) > 1:
             exit_usage(usage)
-        running_name, _ = probe_running_shell()
-        if running_name == "nyxuri-shell":
-            print(exp_note)
-        if not tui_mode and (running_name == "nyxuri-shell" or active_shell() == "nyxuri-shell"):
-            if not _ensure_nyxuri_shell_deps_cli(yes):
-                return 1
         success, message = restart_shell()
         if success:
             print(f"[✓] {message}")
             return 0
         print(f"[✗] {message}", file=sys.stderr)
         return 1
-    elif sub in ("set", "switch"):
-        if sub == "switch" and len(sub_args) == 1:
-            current = active_shell()
-            target = "noctalia" if current in ("nyxuri-shell", "custom") else "nyxuri-shell"
-            bin_path = None
-        else:
-            if len(sub_args) < 2 or len(sub_args) > 3:
-                exit_usage(usage)
-            raw_target = sub_args[1].lower()
-            target = normalize_shell_name(raw_target)
-            if target not in ("noctalia", "nyxuri-shell"):
-                exit_usage(usage)
-            bin_path = sub_args[2] if len(sub_args) > 2 else None
-
-        if target == "nyxuri-shell":
-            print(exp_note)
-            if not tui_mode and not _ensure_nyxuri_shell_deps_cli(yes):
-                return 1
-
-        success, message = hot_switch_shell(target, bin_path)
-        if success:
-            if tui_mode:
-                print(text(f"已切换外壳到: {target}", f"Shell set to: {target}") + (f" ({bin_path})" if bin_path else ""))
-            else:
-                action_verb = "switched" if sub == "switch" else "set"
-                print(f"Shell {action_verb} to: {target}" + (f" ({bin_path})" if bin_path else ""))
-            print(f"[✓] {message}")
-            return 0
-        else:
-            print(f"[✗] {message}", file=sys.stderr)
-            return 1
     else:
         exit_usage(usage)
 
@@ -1222,7 +1068,7 @@ COMMANDS = {
     "bug":       (_cmd_bug,       f"{CLI_CMD} bug"),
     "test":      (_cmd_test,      f"{CLI_CMD} test"),
     "theme":     (_cmd_theme,     f"{CLI_CMD} theme [toggle|dark|light|sync|status]"),
-    "shell":     (_cmd_shell,     f"{CLI_CMD} shell [get|set <noctalia|nyxuri-shell> [bin_path]|switch [<noctalia|nyxuri-shell> [bin_path]]|restart|status] [EXPERIMENTAL]"),
+    "shell":     (_cmd_shell,     f"{CLI_CMD} shell [status|restart]"),
     "update":    (_cmd_update,    f"{CLI_CMD} update [<plugin> [-y] | --check [<plugin>] | --all [-y] | --deploy|--force|--no-deploy] [--local|--to <tag|commit>]"),
     "help":      (_cmd_help,      f"{CLI_CMD} help"),
 }
@@ -1272,10 +1118,6 @@ def main() -> None:
         recover_interrupted_swaps()
     except Exception:
         pass
-    # The event delivery is the outer layer's job (plugin-model.md §6): wire
-    # the Shell bridge once so every verb (CLI, TUI, installer menus) that
-    # lands a plugin update notifies the running shell over its own IPC.
-    bridge.wire()
     ensure_nyxuri_symlink()
 
     # Post-update handoff: a previous run pulled new code and re-execed into

@@ -174,31 +174,6 @@ def _preflight_selection(s: Session, *, is_update: bool, mode: str) -> Optional[
     return _confirm_preflight(s, info, is_update=is_update, mode=mode)
 
 
-def _ensure_nyxuri_shell_deps_tui(s: Session) -> bool:
-    """Check and interactively install missing nyxuri-shell runtime packages in TUI."""
-    from nyxuri import cli
-    from nyxuri.system.shell import missing_nyxuri_shell_packages
-
-    missing = s.loading(msg("tui_loading_deps"), missing_nyxuri_shell_packages)
-    if not missing:
-        return True
-    if s.confirm(
-        [msg("tui_on_packages", " ".join(missing))],
-        [msg("tui_choice_install"), msg("tui_choice_cancel")],
-    ) != 0:
-        return False
-    if s.app is not None and not s.backend.ensure_sudo():
-        return False
-    ok = _run_outcome_task(
-        s,
-        msg("tui_pkg_install_step", " ".join(missing)),
-        cli._install_shell_packages,
-        missing,
-        automatic=True,
-    )
-    return is_ok(ok)
-
-
 def _run_install_with_plan(s: Session, mode: str, plan: dict) -> bool:
     from nyxuri.deploy.workflows import install_configs_workflow
 
@@ -225,10 +200,6 @@ def _run_install_with_plan(s: Session, mode: str, plan: dict) -> bool:
 
     res = s.run_task(msg("tui_install_title"), _work, hold_on_output=True)
     s.invalidate_workshop()
-    if is_ok(res) and mode == "full" and not plan.get("skip_packages"):
-        from nyxuri.state.store import active_shell
-        if active_shell() == "nyxuri-shell":
-            _ensure_nyxuri_shell_deps_tui(s)
     return is_ok(res)
 
 

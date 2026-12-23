@@ -571,7 +571,7 @@ class TestRealRepoManifests(unittest.TestCase):
         # 执法断言（KM1：删除不寄生于新增）：退役键不得再出现在任何在库
         # manifest——供给面处决的 ``deploy``/``detect`` 与杀词并轨的
         # ``runtime``/``merge`` 一并快照。
-        roots = [self.env.plugins_src, self.env.shell_units_src]
+        roots = [self.env.plugins_src]
         shipped = [p for root in roots for p in root.glob("*/manifest.toml")]
         self.assertTrue(shipped)
         for mpath in shipped:
@@ -584,12 +584,11 @@ class TestRealRepoManifests(unittest.TestCase):
 
     def test_every_shipped_manifest_is_new_form(self):
         """旧形态一处不留：两个蓝图根的 manifest 全部 schemaVersion 1 可解析。"""
-        for root in (self.env.plugins_src, self.env.shell_units_src):
+        for root in (self.env.plugins_src,):
             for mpath in sorted(root.glob("*/manifest.toml")):
-                namespace = "" if root == self.env.plugins_src else "shell."
                 with self.subTest(manifest=str(mpath)):
-                    m = manifest.load_manifest(mpath.parent, namespace=namespace)
-                    self.assertEqual(m.id, namespace + mpath.parent.name)
+                    m = manifest.load_manifest(mpath.parent)
+                    self.assertEqual(m.id, mpath.parent.name)
 
     def test_optional_units_keep_manifest_declaration(self):
         opts = manifest.discover_optional_apps()

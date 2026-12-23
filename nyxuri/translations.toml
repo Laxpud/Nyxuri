@@ -1983,22 +1983,6 @@ en = "Desktop shell"
 zh = "查看状态"
 en = "Status"
 
-[tui_shell_noctalia]
-zh = "切到 Noctalia"
-en = "Switch to Noctalia"
-
-[tui_shell_nyxuri]
-zh = "切到 Nyxuri Shell（实验）"
-en = "Switch to Nyxuri Shell (experimental)"
-
-[tui_shell_bin]
-zh = "指定 Nyxuri Shell 程序路径…"
-en = "Use a custom Nyxuri Shell binary…"
-
-[tui_shell_bin_prompt]
-zh = "Nyxuri Shell 程序路径"
-en = "Path to the Nyxuri Shell binary"
-
 [tui_shell_restart]
 zh = "重启外壳"
 en = "Restart the shell"
@@ -2436,8 +2420,8 @@ zh = "补装 / 重部署"
 en = "Reinstall / repair"
 
 [tui_shell_body]
-zh = "Noctalia 为主力外壳；Nyxuri Shell 为实验版。"
-en = "Noctalia is default; Nyxuri Shell is experimental."
+zh = "当前使用 Noctalia 作为桌面外壳。"
+en = "Using Noctalia as the desktop shell."
 
 [tui_update_system_title]
 zh = "系统包管理更新"

@@ -11,7 +11,7 @@
 | `main` | 上游只读基线快照（不提交多发行版适配或个人文件；不再强制定期合入 `laxpud`） |
 | `laxpud` | 主开发与对外分享分支，保留 Arch + Ubuntu + Fedora 适配、多发行版引擎与含 Linux 美化的桌面插件；跟踪 `origin/laxpud` |
 | `backup/*` | 操作前恢复点（如 `backup/before-upstream-YYYYMMDD`），不继续开发、不提 PR；遗留 `codex/backup-*` 保持原样 |
-| `pr-*`（不限前缀） | 仅在偶发需要向上游回馈独立小补丁时按需使用（[prepare-pr.py](../tools/prepare-pr.py) / [PR 分支指南](pr-branches.md) 保留为低频可选工具） |
+| `pr-*`（不限前缀） | 仅在偶发需要向上游回馈独立小补丁时按需使用 |
 
 **禁止无评估对 `laxpud` 执行全库 `git merge upstream/main` 或以对齐 `main` 为由 `reset`/强覆**；吸收上游新能力统一走下方「按目录抽抄（Fork & Trim）」流程。
 
@@ -51,5 +51,5 @@
 - **钩子自治**：桌面外部产物由各插件 `hooks/` 本地自管，状态与归属标记写到 `~/.local/state/nyxuri/` 下的插件局部文件，禁止重建全局 `owned_outputs.py`。
 - **注释与文案语言**：Python 源码、脚本与钩子的注释和 docstring 用简洁英文，只写“为什么”与边界；`llms-wiki/` 与中文正式文档用自然中文并保留规范英文标识符。
 - **上游文档落位**：多发行版摘要仅写进 [README.md](../README.md) / [README.zh-CN.md](../README.zh-CN.md)「Other Distributions / 其他发行版」与 [ROADMAP.md](../ROADMAP.md) 对应编号项（`U1` / `F1`），不侵入上游安装流程；个人调查、排错与验收记录归入 [fork-notes/](../fork-notes/README.md)（`YYYY-MM-DD-topic.md`，完成后标冻结日期，不进 `llms.txt` 与上游 `archive/`）。
-- **PR 公共索引核对**：`AGENTS.md` 与 `llms-wiki/llms.txt` 随 `.pr-exclude` 排除以保留上游版本；提多发行版 PR 时须在 PR worktree 中手工补齐上游 `llms.txt` 的正式页索引并确认无指向已排除文件的断链（细则见 [PR 分支指南](pr-branches.md)）。
+- **PR 公共索引核对**：若向外部导出文档补丁，须确认索引无断链。
 - **规则维护与冲突**：本 fork 规则只维护本页，根 `AGENTS.md` 只保留一条入口链接，不向保持上游原样的 `main` 注入本页；若本页与上游规则含义冲突，指出文件路径与原句后按用户指令裁决。

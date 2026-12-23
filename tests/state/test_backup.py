@@ -289,7 +289,7 @@ class TestPluginSnapshots(unittest.TestCase):
         (newer / 'config').write_bytes(b'baseline')
         (newer / 'personal').write_bytes(b'later')
         store.set_plugin('kitty', state='disabled')
-        store.update_state(active_shell='nyxuri-shell', unrelated={'keep': True},
+        store.update_state(active_shell='noctalia', unrelated={'keep': True},
                            forms={'kitty': {'colors': 'dark', 'new': 'extra'}, 'other': {'size': 'new'}})
         store.set_source('third-party', url='second', ref='main', commit='new')
         self.assertTrue(backup.rollback_configs(str(snap)))
@@ -297,7 +297,7 @@ class TestPluginSnapshots(unittest.TestCase):
         self.assertEqual(store.get_form_slots('kitty'), {'colors': 'light'})
         self.assertEqual(store.get_form_slots('other'), {'size': 'new'})
         self.assertEqual(store.get_source('third-party')['commit'], 'new')
-        self.assertEqual(store.active_shell(), 'nyxuri-shell')
+        self.assertEqual(store.active_shell(), 'noctalia')
         self.assertEqual(store.read_state()['unrelated'], {'keep': True})
         self.assertEqual((dest / 'config').read_bytes(), b'baseline')
         self.assertEqual((dest / 'config').stat().st_mode & 0o777, 0o751)

@@ -7,7 +7,6 @@ from typing import List
 from nyxuri.system.i18n import msg
 from nyxuri.tui.app import TaskScreen
 from nyxuri.tui.flows.core import Cancelled, Session, _call_with_hold, _run_outcome_task
-from nyxuri.tui.flows.install import _ensure_nyxuri_shell_deps_tui
 from nyxuri.tui.record import is_ok
 
 
@@ -195,15 +194,9 @@ def theme(s: Session) -> None:
 
 def shell(s: Session) -> None:
     from nyxuri import cli
-    from nyxuri.state.store import active_shell
-    from nyxuri.system.i18n import text
-    from nyxuri.system.shell import probe_running_shell
 
     labels = [
         msg("tui_shell_status"),
-        msg("tui_shell_noctalia"),
-        msg("tui_shell_nyxuri"),
-        msg("tui_shell_bin"),
         msg("tui_shell_restart"),
     ]
     focus = 0
@@ -212,31 +205,8 @@ def shell(s: Session) -> None:
         if index is None:
             return
         focus = index
-        if index == 3:
-            path = s.text(msg("tui_shell_bin_prompt"), allow_empty=False)
-            if not path:
-                continue
-            args = ["set", "nyxuri-shell", path]
-        else:
-            args = [["status"], ["set", "noctalia"], ["set", "nyxuri-shell"], None, ["restart"]][index]
-        needs_nyxuri_deps = index in (2, 3) or (index == 4 and active_shell() == "nyxuri-shell")
-        if needs_nyxuri_deps and not _ensure_nyxuri_shell_deps_tui(s):
-            continue
-        task_label = labels[index]
-        if index == 2:
-            running_name, running_pid = probe_running_shell()
-            if running_name == "nyxuri-shell" and running_pid:
-                if s.confirm(
-                    [text(
-                        f"Nyxuri Shell 已在运行 (PID: {running_pid})。若桌面未显示或刚从息屏恢复，可重启刷新界面。",
-                        f"Nyxuri Shell is already running (PID: {running_pid}). Restart to refresh the UI?",
-                    )],
-                    [text("重启刷新", "Restart"), text("取消", "Cancel")],
-                ) != 0:
-                    continue
-                args = ["restart"]
-                task_label = msg("tui_shell_restart")
-        _run_outcome_task(s, task_label, cli._cmd_shell, args)
+        args = [["status"], ["restart"]][index]
+        _run_outcome_task(s, labels[index], cli._cmd_shell, args)
 
 
 def clean(s: Session) -> None:

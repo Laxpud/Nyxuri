@@ -185,25 +185,6 @@ def core_requirements(platform: str | None = None) -> PackageRequirements:
     return PackageRequirements(supported=False, reason=unsupported_platform_reason())
 
 
-def shell_runtime_requirements(platform: str | None = None) -> PackageRequirements:
-    platform = platform or current_platform()
-    symbols = ["Material Symbols Rounded", "Material Symbols Outlined"]
-    if platform == "arch":
-        return PackageRequirements(["quickshell", "qt6-5compat"])
-    if platform == "ubuntu":
-        return PackageRequirements([
-            "quickshell", "matugen", "jq", "qml6-module-qtquick-controls", "qml6-module-qtquick-effects",
-            "qml6-module-qtquick-layouts", "qml6-module-qtcore", "qml6-module-qt-labs-folderlistmodel",
-            "qml6-module-qt5compat-graphicaleffects",
-        ], manual=symbols)
-    if platform == "fedora":
-        return PackageRequirements([
-            "quickshell", "matugen", "qt6-qtdeclarative", "qt6-qt5compat", "qt6-qtimageformats",
-            "qt6-qtwayland", "jq", "fontconfig",
-        ], manual=symbols)
-    return PackageRequirements(supported=False, reason=unsupported_platform_reason())
-
-
 def manual_resource_installed(name: str) -> bool:
     if name in _FONTS:
         # fc-match silently substitutes another family when the requested font is absent.

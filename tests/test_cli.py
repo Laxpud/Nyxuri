@@ -829,19 +829,15 @@ class TestShellRestartDispatch(unittest.TestCase):
             code = _cmd_shell(list(argv))
         return code, out.getvalue(), err.getvalue()
 
-    def test_restart_reports_success_and_keeps_the_experimental_note(self):
-        with patch("nyxuri.system.shell.missing_nyxuri_shell_packages", return_value=[]), \
-             patch("nyxuri.system.shell.probe_running_shell", return_value=("nyxuri-shell", 7)), \
-             patch("nyxuri.system.shell.restart_shell",
-                   return_value=(True, "nyxuri-shell restarted (PID: 9)")):
+    def test_restart_reports_success(self):
+        with patch("nyxuri.system.shell.restart_shell",
+                   return_value=(True, "noctalia restarted (PID: 9)")):
             code, out, _err = self._run("restart")
         self.assertEqual(code, 0)
-        self.assertIn("[EXPERIMENTAL]", out)
-        self.assertIn("nyxuri-shell restarted (PID: 9)", out)
+        self.assertIn("noctalia restarted (PID: 9)", out)
 
     def test_restart_failure_returns_1_on_stderr(self):
-        with patch("nyxuri.system.shell.probe_running_shell", return_value=("noctalia", 7)), \
-             patch("nyxuri.system.shell.restart_shell",
+        with patch("nyxuri.system.shell.restart_shell",
                    return_value=(False, "screen is locked")):
             code, out, err = self._run("restart")
         self.assertEqual(code, 1)

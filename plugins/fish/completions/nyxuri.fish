@@ -27,7 +27,7 @@ complete -c nyxuri -f -n "__fish_use_subcommand" -a theme     -d "Switch theme (
 complete -c nyxuri -f -n "__fish_use_subcommand" -a bug       -d "Generate bug report"
 complete -c nyxuri -f -n "__fish_use_subcommand" -a report    -d "Alias: bug"
 complete -c nyxuri -f -n "__fish_use_subcommand" -a test      -d "Sandbox deploy test"
-complete -c nyxuri -f -n "__fish_use_subcommand" -a shell     -d "Shell backend (get|set|switch|status)"
+complete -c nyxuri -f -n "__fish_use_subcommand" -a shell     -d "Shell backend (status|restart)"
 complete -c nyxuri -f -n "__fish_use_subcommand" -a update    -d "Update repo & configs"
 complete -c nyxuri -f -n "__fish_use_subcommand" -a help      -d "Show help"
 complete -c nyxuri -f -n "__fish_use_subcommand" -a -h        -d "Alias: help"
@@ -56,8 +56,7 @@ complete -c nyxuri -f -n "__fish_seen_subcommand_from uninstall remove" -l safe 
 
 complete -c nyxuri -f -n "__fish_seen_subcommand_from deps" -a core      -d "Core dependencies menu"
 
-complete -c nyxuri -f -n "__fish_seen_subcommand_from shell" -a "get set switch status"
-complete -c nyxuri -f -n "__fish_seen_subcommand_from shell; and __fish_seen_subcommand_from set switch" -a "noctalia nyxuri-shell"
+complete -c nyxuri -f -n "__fish_seen_subcommand_from shell" -a "status restart"
 
 complete -c nyxuri -f -n "__fish_seen_subcommand_from update" -l force      -d "Update and force redeploy"
 complete -c nyxuri -f -n "__fish_seen_subcommand_from update" -l deploy     -d "Alias: force"

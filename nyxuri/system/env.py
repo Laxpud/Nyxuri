@@ -366,10 +366,6 @@ class Environment:
         self.plugins_src = self.repo_dir / CONFIG_DIR_NAME
         self.units_src = self.plugins_src
 
-        self.shell_src = self.repo_dir / "shell"
-        self.shell_units_src = self.shell_src / "plugins"
-        self.quickshell_target = self.config_dir / "quickshell" / STORAGE_NAME
-
         self.backups_dir = self.nyx_dir / "backups"
         self.forms_dir = self.nyx_dir / "forms"
         self.hooks_dir = self.nyx_dir / "hooks"
@@ -672,31 +668,6 @@ def ensure_nyxuri_symlink() -> None:
     try:
         symlink_path.symlink_to(target)
         _record_nyxuri_cli_symlink(symlink_path, env)
-    except OSError:
-        pass
-
-
-def ensure_nyxuri_shell_symlink() -> None:
-    env = get_env()
-    bin_dir = env.home / ".local" / "bin"
-    shell_link = bin_dir / "nyxuri-shell"
-
-    if env.run_mode == "system":
-        return
-
-    target = env.repo_dir / "shell" / "nyxuri-shell"
-    if not (target.is_file() and not target.is_symlink()):
-        return
-
-    try:
-        bin_dir.mkdir(parents=True, exist_ok=True)
-        if shell_link.is_symlink():
-            if shell_link.resolve(strict=False) == target.resolve(strict=False):
-                return
-            shell_link.unlink()
-        elif shell_link.exists():
-            return
-        shell_link.symlink_to(target)
     except OSError:
         pass
 

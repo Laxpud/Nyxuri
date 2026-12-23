@@ -70,7 +70,7 @@ class TestUninstallRecovery(unittest.TestCase):
         shared = self.env.nyx_dir / 'templates'
         self.plugin('theme', shared, extra='target="~/.config/nyxuri/templates"\nmorphology="merge"')
         regular = self.plugin('demo')
-        store.update_state(active_shell='nyxuri-shell', remember='global preference')
+        store.update_state(active_shell='noctalia', remember='global preference')
         store.set_source('not-enabled', url='source', ref='main', commit='revision')
         old_archive = self.env.config_dir / 'NyxNiri_archive_20250101_000000'
         old_archive.mkdir()
@@ -93,7 +93,7 @@ class TestUninstallRecovery(unittest.TestCase):
         self.assertEqual((hooks / 'custom').read_bytes(), b'user hook')
         self.assertEqual(store.get_plugin('demo')['state'], 'enabled')
         self.assertEqual(store.read_state()['remember'], 'global preference')
-        self.assertEqual(store.active_shell(), 'nyxuri-shell')
+        self.assertEqual(store.active_shell(), 'noctalia')
         self.assertEqual(store.get_source('not-enabled')['commit'], 'revision')
 
     def test_standard_preserves_hooks_and_untracked_same_name_configs(self):

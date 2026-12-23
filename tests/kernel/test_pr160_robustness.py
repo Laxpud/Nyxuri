@@ -186,17 +186,5 @@ class TestEngineDriftAndForms(unittest.TestCase):
         self.assertTrue(missing[0].detail.startswith("form-not-found:"), missing[0].detail)
 
 
-class TestShellBinResolution(unittest.TestCase):
-    """Tests for nyxuri.system.shell repo-local binary discovery."""
-
-    def test_find_default_custom_bin_resolves_repo_shell(self):
-        from nyxuri.system import shell
-
-        repo_root = Path(shell.__file__).resolve().parent.parent.parent
-        expected = repo_root / "shell" / "nyxuri-shell"
-        self.assertTrue(expected.is_file(), f"expected {expected} to exist")
-        self.assertEqual(shell.find_default_custom_bin(), str(expected))
-
-
 if __name__ == "__main__":
     unittest.main()

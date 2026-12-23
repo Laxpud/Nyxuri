@@ -32,30 +32,6 @@ class TestPlanCommands(unittest.TestCase):
         self.assertIn("tests/kernel/test_transaction.py", unit)
         self.assertIn("tests/deploy/test_forms.py", unit)
 
-    def test_shell_fast_vs_full(self):
-        fast_cmds = check.plan_commands(["shell/shell.qml"], fast=True)
-        self.assertEqual(
-            fast_cmds,
-            [
-                [
-                    "python3",
-                    "-m",
-                    "unittest",
-                    "tests/shell/test_shell_architecture.py",
-                    "tests/shell/test_plugin_manifests.py",
-                    "tests/shell/test_m3e_design_gates.py",
-                    "tests/shell/test_m3e_controls.py",
-                    "tests/shell/test_m3e_motion.py",
-                    "tests/shell/test_type_scale.py",
-                ]
-            ],
-        )
-        full_cmds = check.plan_commands(["shell/shell.qml"], fast=False)
-        self.assertEqual(
-            full_cmds,
-            [["python3", "-m", "unittest", "discover", "-s", "tests/shell", "-q"]],
-        )
-
     def test_live_docs_agents_and_packaging(self):
         cmds = check.plan_commands(
             [".agents/hooks.json", "llms-wiki/overview.md", "packaging/PKGBUILD"]

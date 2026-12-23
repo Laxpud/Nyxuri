@@ -207,15 +207,6 @@ def _uninstall_nyxuri(mode: str = "") -> bool:
         legacy_bin = env.home / ".local/bin" / "nyxniri"
         if legacy_bin.is_symlink() and (is_nyxuri_cli_symlink(legacy_bin)):
             legacy_bin.unlink(missing_ok=True)
-        shell_bin = env.home / ".local/bin" / "nyxuri-shell"
-        if shell_bin.is_symlink():
-            try:
-                resolved = str(shell_bin.resolve(strict=False))
-            except (OSError, ValueError):
-                resolved = ""
-            if resolved.endswith("/shell/nyxuri-shell") or resolved.endswith("/shell/bin/nyxuri-shell"):
-                shell_bin.unlink(missing_ok=True)
-                print(msg("uninstall_removed", str(shell_bin)))
 
     # Hooks have finished reading their state; all protected copies survive.
     if "state" in selected:

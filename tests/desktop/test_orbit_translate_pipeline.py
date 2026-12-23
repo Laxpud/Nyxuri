@@ -162,15 +162,6 @@ class TestOrbitTranslatePipeline(unittest.TestCase):
             self.assertEqual(res_toggle_off.returncode, 1)
             self.assertIn("Translate tool not found or disabled", res_toggle_off.stderr)
 
-            # nyxuri-shell --action translate should also refuse to dispatch
-            shell_bin = Path(__file__).resolve().parents[2] / "shell" / "nyxuri-shell"
-            res_shell_off = subprocess.run(
-                ["bash", str(shell_bin), "--action", "translate"],
-                capture_output=True, text=True, env=env_vars,
-            )
-            self.assertEqual(res_shell_off.returncode, 1)
-            self.assertIn("Translate tool not found or disabled", res_shell_off.stderr)
-
             # 8. Remove plugin cleanly
             rm_res = sources.remove("orbit-translate")
             self.assertFalse(rm_res["off_failed"])

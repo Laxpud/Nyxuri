@@ -36,11 +36,10 @@ class TestAISpecs(unittest.TestCase):
         files = [
             self.root_dir / "AGENTS.md",
             self.root_dir / "ROADMAP.md",
-            self.root_dir / "shell" / "AGENTS.md",
         ]
         for page in self.wiki_dir.rglob("*.md"):
             rel = page.relative_to(self.wiki_dir).as_posix()
-            if rel.startswith(("upstream/", "archive/")):
+            if rel.startswith(("upstream/", "archive/", "shell/")):
                 continue
             files.append(page)
         return files
@@ -66,8 +65,8 @@ class TestAISpecs(unittest.TestCase):
         self.assertIn("必读 Wiki 契约", content)
 
     def test_agents_md_links_resolve(self):
-        """Every relative link in both AGENTS.md files must resolve."""
-        for agents in (self.agents_md, self.root_dir / "shell" / "AGENTS.md"):
+        """Every relative link in AGENTS.md must resolve."""
+        for agents in (self.agents_md,):
             for link in self._relative_links(agents.read_text(encoding="utf-8")):
                 target = (agents.parent / link).resolve()
                 self.assertTrue(target.exists(), f"Broken link in {agents.name}: {link} -> {target}")
@@ -234,14 +233,6 @@ class TestAISpecs(unittest.TestCase):
             "- [ ]" in accept_text or "暂无" in accept_text,
             "ROADMAP ## 待验收 must list '- [ ]' checks or an explicit empty placeholder",
         )
-
-    def test_shell_agents_md_compact(self):
-        """shell/AGENTS.md must stay under 150 lines and link runtime-contracts.md."""
-        shell_agents = self.root_dir / "shell" / "AGENTS.md"
-        content = shell_agents.read_text(encoding="utf-8")
-        lines = content.strip().splitlines()
-        self.assertLess(len(lines), 150, f"shell/AGENTS.md should stay < 150 lines, got {len(lines)}")
-        self.assertIn("runtime-contracts.md", content)
 
     def test_known_issues_no_fixed_bloat(self):
         """llms-wiki/shell/known-issues.md must archive fixed items promptly ([x] <= 10)."""
@@ -513,7 +504,7 @@ class TestAISpecs(unittest.TestCase):
         # 6. Test tree mirrors the source tree.
         tests = root / "tests"
         for sub in ("kernel", "deploy", "pkg", "state", "desktop", "installer",
-                    "shell", "tools"):
+                    "tools"):
             self.assertTrue((tests / sub).is_dir(), f"tests/{sub}")
 
     def test_cli_commands_documented_in_operation_map(self):

@@ -10,3 +10,4 @@
 - [管理生命周期修复与 Ubuntu 流程验收](2026-10-27-lifecycle-acceptance.md)：本轮实现、分批提交、验证证据与完整交互变化清单（已完成、冻结）。
 - [本机 Greeter 与 SDDM 恢复](2026-10-28-local-greeter.md)：本机安装与切换状态，以及普通恢复和文本控制台应急恢复方法。
 - [多平台环境与桌面仓库重构需求](2026-12-22-env-architecture-requirements.md)：跨平台 `chezmoi` 个人仓与 Nyxuri 桌面仓双仓边界、Rime 词库同步、tar/AppImage 治理与个人脚本收口需求（2026-12-22 已定稿）。
+- [Laxland 桌面仓独立改造方案（Phase 3）](2026-12-23-laxland-phase3-plan.md)：全栈改名 `laxland`、模块裁留、三 WM 键位对齐、`nautilus`/`mpv` 新插件、`fish`/`kitty` 升级与 Fedora 第三方源交互预检落地方案（2026-12-23 对齐）。

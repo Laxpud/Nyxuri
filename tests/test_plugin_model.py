@@ -67,12 +67,6 @@ class TestPluginModelContract(unittest.TestCase):
         # KM4 enforcement rows on the death list.
         self.assertIn("StateProjection", content)
         self.assertIn("plugins/theme/", content)
-        # The migrated microkernel taxonomy now lives on the shell side.
-        shell_agents = (self.plugin_model_md.parent.parent / "shell" / "AGENTS.md").read_text(
-            encoding="utf-8")
-        for term in ("微内核宿主", "五大几何插槽", "SlotHost", "Loader", "ActionGateway"):
-            self.assertIn(term, shell_agents,
-                          f"slot taxonomy must live in shell/AGENTS.md: {term}")
 
 
 class TestKernelResolver(unittest.TestCase):
@@ -258,13 +252,6 @@ class TestThirdPartyRoot(unittest.TestCase):
             self._stage_third_party(ctx, {"shell.evil": None, "nyxuri.evil": None})
             self.assertNotIn("shell.evil", catalog.plugin_ids())
             self.assertNotIn("nyxuri.evil", catalog.plugin_ids())
-
-    def test_shell_namespace_still_decisive(self):
-        """Regression: longest-prefix rule survives the third root."""
-        with TempEnv() as ctx:
-            self._stage_third_party(ctx, {"shell.fake": None})
-            self.assertEqual(catalog.load_plugin("shell.bar").id, "shell.bar")
-            self.assertNotIn("shell.fake", catalog.plugin_ids())
 
     def test_manifest_cache_invalidation(self):
         """invalidate_manifest_cache() makes the next discovery see new truth."""

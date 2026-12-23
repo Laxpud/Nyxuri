@@ -71,7 +71,7 @@ class TestPlatform(unittest.TestCase):
         self.assertEqual(platform.resolve_requirements(m, "fedora").description(), ["manual: fish"])
         self.assertEqual(platform.resolve_requirements(m, "arch").description(), ["arch-name", "aur-name", "org.Example"])
 
-    def test_core_and_optional_shell_runtime_stay_distinct(self):
+    def test_core_requirements_per_platform(self):
         arch = platform.core_requirements("arch")
         self.assertEqual(arch.packages_repo, [name for name in CORE_DEPS if name not in AUR_DEPS])
         self.assertEqual(arch.packages_aur, AUR_DEPS)
@@ -80,13 +80,9 @@ class TestPlatform(unittest.TestCase):
             self.assertNotIn("mpvpaper", core.description())
             self.assertNotIn("matugen", core.packages_repo)
             self.assertIn("JetBrainsMono Nerd Font", core.manual)
-            self.assertIn("Material Symbols Outlined", platform.shell_runtime_requirements(distro).manual)
         core = platform.core_requirements("fedora")
         self.assertTrue({"cliphist", "ffmpeg-free"}.issubset(core.packages_repo))
         self.assertEqual(core.manual, ["starship", "JetBrainsMono Nerd Font"])
-        shell = platform.shell_runtime_requirements("fedora")
-        self.assertTrue({"quickshell", "matugen"}.issubset(shell.packages_repo))
-        self.assertEqual(shell.manual, ["Material Symbols Rounded", "Material Symbols Outlined"])
 
     def test_fonts_require_exact_installed_family(self):
         families = "Some Font,Material Symbols Outlined\nJetBrainsMono Nerd Font Mono\nMaterial Symbols Rounded Extra\n"
@@ -125,7 +121,6 @@ class TestPlatform(unittest.TestCase):
                         self.assertIn(reason, requirements.reason)
                         self.assertIn("Fedora 44+", requirements.reason)
                         self.assertFalse(platform.core_requirements().supported)
-                        self.assertFalse(platform.shell_runtime_requirements().supported)
 
     def test_niri_uses_installed_validator_and_version(self):
         path = self.ctx.home / "config.kdl"

@@ -13,49 +13,15 @@ state_file="$state_root/nyxuri/state.json"
 if [ ! -r "$state_file" ] && [ -r "$state_root/NyxNiri/state.json" ]; then
     state_file="$state_root/NyxNiri/state.json"
 fi
-active_shell="noctalia"
-if [ -r "$state_file" ]; then
-    if grep -Eq '"active_shell"[[:space:]]*:[[:space:]]*"(nyxuri-shell|custom)"' "$state_file" 2>/dev/null; then
-        active_shell="nyxuri-shell"
-    fi
-fi
 
-# A hard restart is shell-agnostic: the CLI probes what is running, stops it
-# and spawns a fresh instance. Handle it before per-shell dispatch so a broken
-# custom shell binary cannot block its own recovery path.
+# A hard restart delegates to the CLI so it stops any running shell cleanly
+# and spawns a fresh instance.
 if [ "$action" = "restart" ]; then
     if command -v nyxuri >/dev/null 2>&1; then
         exec nyxuri shell restart
     fi
     echo "nyxuri CLI not found in PATH; cannot restart the shell." >&2
     exit 1
-fi
-
-if [ "$active_shell" = "nyxuri-shell" ] || [ "$active_shell" = "custom" ]; then
-    custom_shell_bin="${NYXURI_CUSTOM_SHELL_BIN:-}"
-    if [ -z "$custom_shell_bin" ] && [ -r "$state_file" ]; then
-        custom_bin_json=$(grep -o '"custom_shell_bin"[[:space:]]*:[[:space:]]*"[^"]*"' "$state_file" 2>/dev/null | head -n 1 | sed 's/.*"[[:space:]]*:[[:space:]]*"//;s/"//' || true)
-        if [ -n "$custom_bin_json" ]; then
-            custom_shell_bin="$custom_bin_json"
-        fi
-    fi
-
-    if [ -z "$custom_shell_bin" ] && command -v nyxuri-shell >/dev/null 2>&1; then
-        custom_shell_bin=$(command -v nyxuri-shell)
-    fi
-
-    if [ -n "$custom_shell_bin" ] && [ ! -x "$custom_shell_bin" ]; then
-        healed="${custom_shell_bin%/bin/nyxuri-shell}/nyxuri-shell"
-        if [ -x "$healed" ]; then
-            custom_shell_bin="$healed"
-        fi
-    fi
-
-    if [ -n "$custom_shell_bin" ] && [ -x "$custom_shell_bin" ]; then
-        exec "$custom_shell_bin" --action "$action"
-    else
-        echo "Warning: Nyxuri shell binary is missing or not executable (${custom_shell_bin:-none}), falling back to Noctalia." >&2
-    fi
 fi
 
 is_plugin_enabled() {

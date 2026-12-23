@@ -57,58 +57,12 @@ def _check_wayland_session(env) -> None:
         print(msg("doctor_warn", text(f"会话: 缺少 {sess_file}", f"Session: {sess_file} is missing")))
 
 def _check_shell_provider(env) -> None:
-    from nyxuri.state.store import active_shell, nyxuri_shell_bin
-    current = active_shell()
-    if current == "noctalia":
-        if shutil.which(THEME_ENGINE):
-            print(msg("doctor_ok", text("桌面外壳: 当前选用 Noctalia", "Desktop Shell: Noctalia active")))
-        else:
-            print(msg("doctor_warn", text("桌面外壳: 当前选用 Noctalia 但未在 PATH 中找到", "Desktop Shell: Noctalia selected but missing from PATH")))
+    if shutil.which(THEME_ENGINE):
+        print(msg("doctor_ok", text("桌面外壳: 当前选用 Noctalia", "Desktop Shell: Noctalia active")))
     else:
-        custom_bin = nyxuri_shell_bin() or get_env_var("CUSTOM_SHELL_BIN", "")
-        if custom_bin and os.path.isfile(custom_bin) and os.access(custom_bin, os.X_OK):
-            print(msg("doctor_ok", text(f"桌面外壳: Nyxuri Shell ({custom_bin}) 可用", f"Desktop Shell: Nyxuri Shell ({custom_bin}) available")))
-        else:
-            print(msg("doctor_warn", text(
-                f"桌面外壳: Nyxuri Shell ({custom_bin or '未配置'}) 不可执行，将回退 Noctalia",
-                f"Desktop Shell: Nyxuri Shell ({custom_bin or 'not configured'}) not executable; will fallback to Noctalia",
-            )))
-    if os.environ.get("WAYLAND_DISPLAY"):
-        from nyxuri.system.shell import probe_nyxuri_shell_runtime, probe_running_shell
-        running_name, running_pid = probe_running_shell()
-        if running_name == "nyxuri-shell" and running_pid:
-            runtime = probe_nyxuri_shell_runtime(running_pid)
-            if runtime is None:
-                print(msg("doctor_warn", text(
-                    "桌面外壳: Nyxuri Shell 进程在运行但 IPC 状态未响应",
-                    "Desktop Shell: Nyxuri Shell process is running but IPC status did not respond",
-                )))
-                return
-            stage = str(runtime.get("stage") or "unknown")
-            failure_reason = str(runtime.get("failure_reason") or "").strip()
-            tripped = runtime.get("tripped_units") or []
-            units = runtime.get("units") or {}
-            if stage == "FAILED" or failure_reason:
-                print(msg("doctor_err", text(
-                    f"桌面外壳: Nyxuri Shell 启动失败 ({failure_reason or stage})",
-                    f"Desktop Shell: Nyxuri Shell startup failed ({failure_reason or stage})",
-                )))
-            elif "loaded" in units and "declared" in units:
-                print(msg("doctor_ok", text(
-                    f"桌面外壳运行态: {stage} · 已装载单元 {units['loaded']}/{units['declared']}",
-                    f"Desktop Shell runtime: {stage} · {units['loaded']}/{units['declared']} units loaded",
-                )))
-            if tripped:
-                summary = ", ".join(f"{u.get('unit', '?')} ({u.get('reason', '?')})" for u in tripped)
-                print(msg("doctor_warn", text(
-                    f"桌面外壳熔断单元: {summary}",
-                    f"Desktop Shell tripped units: {summary}",
-                )))
+        print(msg("doctor_warn", text("桌面外壳: 当前选用 Noctalia 但未在 PATH 中找到", "Desktop Shell: Noctalia selected but missing from PATH")))
 
 def _check_noctalia(env) -> None:
-    from nyxuri.state.store import active_shell
-    if active_shell() != "noctalia":
-        return
     if not shutil.which(THEME_ENGINE):
         print(msg("doctor_err", text(f"{THEME_ENGINE}: 未在 PATH 中找到", f"{THEME_ENGINE}: not found in PATH")))
     else:
@@ -133,13 +87,10 @@ def _check_core_deps(env) -> None:
     if platform in ("ubuntu", "fedora"):
         from nyxuri.deploy import catalog
         from nyxuri.system.pkg import DependencyProbe
-        from nyxuri.state.store import active_shell
 
         probe = DependencyProbe(platform)
         requirements = hosts.core_requirements(platform)
         missing_supply = probe.missing(requirements)
-        if active_shell() != "noctalia":
-            missing_supply.extend(probe.missing(hosts.shell_runtime_requirements(platform)))
         if "xdg-desktop-portal" in catalog.plugin_ids():
             portals = hosts.resolve_requirements(catalog.load_plugin("xdg-desktop-portal"), platform)
             missing_supply.extend(probe.missing(portals))
@@ -188,33 +139,6 @@ def _check_matugen(env) -> None:
     print(msg("doctor_warn", text(
         "取色引擎: 缺少 matugen — Shell 使用内置回退色，壁纸取色不可用（可选依赖）",
         "Color engine: matugen is missing — the shell falls back to builtin colors; wallpaper extraction is unavailable (optional dependency)")))
-
-
-def _check_nyxuri_shell_deps(env) -> None:
-    """Check core runtime packages required when nyxuri-shell is the active shell."""
-    from nyxuri.state.store import active_shell
-    from nyxuri.system.shell import NYXURI_SHELL_REQUIRED_PACKAGES, missing_nyxuri_shell_packages
-
-    if active_shell() != "nyxuri-shell":
-        return
-    missing = missing_nyxuri_shell_packages()
-    if missing:
-        joined = " ".join(missing)
-        if hosts.current_platform() == "arch":
-            print(msg("doctor_err", text(
-                f"Nyxuri Shell 缺少运行依赖: {joined}（请运行 sudo pacman -S {joined}）",
-                f"Nyxuri Shell missing runtime dependencies: {joined} (run: sudo pacman -S {joined})",
-            )))
-        else:
-            print(msg("doctor_err", text(
-                f"Nyxuri Shell 缺少运行依赖: {joined}",
-                f"Nyxuri Shell missing runtime dependencies: {joined}",
-            )))
-        return
-    print(msg("doctor_ok", text(
-        f"Nyxuri Shell 核心运行依赖已就绪: {', '.join(NYXURI_SHELL_REQUIRED_PACKAGES)}",
-        f"Nyxuri Shell core runtime dependencies installed: {', '.join(NYXURI_SHELL_REQUIRED_PACKAGES)}",
-    )))
 
 
 def _check_scripts(env) -> None:
@@ -546,7 +470,6 @@ DOCTOR_SECTIONS = [
         _check_compositor,
         _check_wayland_session,
         _check_shell_provider,
-        _check_nyxuri_shell_deps,
         _check_noctalia,
         _check_wallpapers,
     ]),

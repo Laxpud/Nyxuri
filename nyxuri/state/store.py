@@ -192,37 +192,16 @@ def mark_onboarded() -> None:
 
 def active_shell(default: str = "noctalia") -> str:
     value = read_state().get("active_shell", default)
-    if not isinstance(value, str):
-        return default
-    if value in {"nyxuri-shell", "nyxuri", "custom"}:
-        return "nyxuri-shell"
     if value == "noctalia":
         return "noctalia"
     return default
 
 
-def custom_shell_bin() -> str:
-    state = read_state()
-    val = state.get("custom_shell_bin") or state.get("nyxuri_shell_bin", "")
-    return str(val) if isinstance(val, str) else ""
-
-
-def nyxuri_shell_bin() -> str:
-    return custom_shell_bin()
-
-
 def set_shell(shell_name: str, bin_path: str | None = None) -> dict[str, Any]:
     s = str(shell_name).strip().lower()
-    if s in {"nyxuri-shell", "nyxuri", "custom"}:
-        canonical = "nyxuri-shell"
-    elif s == "noctalia":
-        canonical = "noctalia"
-    else:
-        raise ValueError(f"Invalid shell: {shell_name} (must be 'noctalia' or 'nyxuri-shell')")
-    changes: dict[str, Any] = {"active_shell": canonical}
-    if bin_path is not None:
-        changes["custom_shell_bin"] = bin_path
-    return update_state(**changes)
+    if s != "noctalia":
+        raise ValueError(f"Invalid shell: {shell_name} (must be 'noctalia')")
+    return update_state(active_shell="noctalia")
 
 
 # --- Plugin Records ---

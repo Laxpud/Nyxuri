@@ -20,9 +20,8 @@
 - [config-boundary](config-boundary.md): 全局配置边界宪章——四级优先级、Umbriel 原生覆盖协议、解析回写禁令与 Niri/Umbriel 长期定位
 - [state-ops](state-ops.md): 快照生命周期（30 个滚动 prune）与勾选式卸载、执行时序铁律
 
-## Nyxuri Shell
+## Nyxuri Shell (Archived / Removed)
 
-- [shell-rules](../shell/AGENTS.md): 开发契约、五层架构红线与 Shell 按需路由
 - [shell-runtime-contracts](shell/runtime-contracts.md): 微内核宿主、五大几何插槽、槽仲裁、单一开关真相与 Quickshell 0.3.2 平台约束
 - [shell-performance-plan](shell/performance-plan.md): Nyxuri Shell 性能、资源治理与容器验收清单
 - [shell-performance-audit-2026-12-07](shell/performance-audit-2026-12-07.md): 静态性能盘点、热点与 qs-rs 评估（不含运行时验收）
@@ -50,7 +49,6 @@
 - [tui-design-system](tui-design-system.md): TUI 视觉契约——记录 + 活动区 inline 形态、Omarchy 式居中栏、跟随终端 16 色、符号、空间与线框
 - [testing](testing.md): 测试策略与形状、TempEnv 隔离、mock 层级、测试镜像树
 - [fork-rules](fork-rules.md): `Laxpud/Nyxuri` 独立桌面仓规则——双仓边界、只读 upstream 抽抄（Fork & Trim）、分支职责、自治边界与多发行版适配红线
-- [pr-branches](pr-branches.md): `tools/prepare-pr.py` 与 `.pr-exclude` 过滤流程，面向从个人分支导出干净 PR
 
 ## Reference
 

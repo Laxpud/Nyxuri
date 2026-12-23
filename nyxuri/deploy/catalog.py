@@ -15,7 +15,6 @@ def _namespace_roots() -> List[Tuple[Path, str]]:
     env = get_env()
     return [
         (env.plugins_src, ""),
-        (env.shell_units_src, SHELL_NAMESPACE),
         (env.data_dir / "plugins", ""),
     ]
 
@@ -62,8 +61,6 @@ def plugin_origin(plugin_id: str) -> str:
     env = get_env()
     if src.is_relative_to(env.data_dir / "plugins"):
         return "third-party"
-    if src.is_relative_to(env.shell_units_src):
-        return "shell"
     return "official"
 
 
