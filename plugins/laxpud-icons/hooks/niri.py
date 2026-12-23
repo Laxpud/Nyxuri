@@ -19,6 +19,8 @@ X_SERVICE = SYSTEMD / 'nyxuri-laxpud-icons-xsettings.service'
 DROP_IN = SYSTEMD / 'niri.service.d/60-nyxuri-laxpud-icons.conf'
 KDL = CONFIG / 'niri/icons.kdl'
 HELPER = ROOT / 'session-env.py'
+CURSOR_THEME = 'breeze_cursors'
+CURSOR_SIZE = 24
 # Use the blueprint for recovery: never execute a potentially edited state copy ourselves.
 SESSION = runpy.run_path(str(HOOKS / 'session-env.py'))
 
@@ -50,8 +52,17 @@ def install(state):
         work = Path(temporary)
         keys = work / 'keyfiles'
         (keys / 'locks').mkdir(parents=True)
-        (keys / '00-icons').write_text("[org/gnome/desktop/interface]\nicon-theme='Laxpud-Icons'\n")
-        (keys / 'locks/00-icons').write_text('/org/gnome/desktop/interface/icon-theme\n')
+        (keys / '00-icons').write_text(
+            f"[org/gnome/desktop/interface]\n"
+            f"icon-theme='Laxpud-Icons'\n"
+            f"cursor-theme='{CURSOR_THEME}'\n"
+            f"cursor-size={CURSOR_SIZE}\n"
+        )
+        (keys / 'locks/00-icons').write_text(
+            '/org/gnome/desktop/interface/icon-theme\n'
+            '/org/gnome/desktop/interface/cursor-theme\n'
+            '/org/gnome/desktop/interface/cursor-size\n'
+        )
         subprocess.run(['dconf', 'compile', str(work / 'settings'), str(keys)], check=True, timeout=10)
         settings = (work / 'settings').read_bytes()
 
@@ -78,7 +89,12 @@ def install(state):
                    'PartOf=niri.service graphical-session.target\nStartLimitIntervalSec=30\nStartLimitBurst=5\n'
                    f'\n[Service]\nExecStart={executable(xsettingsd)} -c {executable(conf)}\n'
                    'Restart=on-failure\nRestartSec=2\n')
-        if state.put(conf, b'Net/IconThemeName "Laxpud-Icons"\n', 0o600) and state.put(X_SERVICE, service.encode()):
+        xsettings_conf = (
+            f'Net/IconThemeName "Laxpud-Icons"\n'
+            f'Gtk/CursorThemeName "{CURSOR_THEME}"\n'
+            f'Gtk/CursorThemeSize {CURSOR_SIZE}\n'
+        )
+        if state.put(conf, xsettings_conf.encode(), 0o600) and state.put(X_SERVICE, service.encode()):
             wants.append(X_SERVICE.name)
     else:
         print('[i] xsettingsd not installed; skipped XWayland icon synchronization')
@@ -87,10 +103,20 @@ def install(state):
             state.withdraw(X_SERVICE)
             state.withdraw(conf)
     drop = (f'[Unit]\nWants={" ".join(wants)}\nAfter={ENV_SERVICE.name}\n\n[Service]\n'
-            f'Environment={quoted("DCONF_PROFILE=" + str(profile))}\n')
+            f'Environment={quoted("DCONF_PROFILE=" + str(profile))}\n'
+            f'Environment={quoted("XCURSOR_THEME=" + CURSOR_THEME)}\n'
+            f'Environment={quoted("XCURSOR_SIZE=" + str(CURSOR_SIZE))}\n')
     state.put(DROP_IN, drop.encode())
     if KDL.parent.is_dir() and KDL.parent.resolve() == KDL.parent:
-        kdl = f'environment {{\n    DCONF_PROFILE {json.dumps(str(profile), ensure_ascii=False)}\n}}\n'
+        kdl = (f'environment {{\n'
+               f'    DCONF_PROFILE {json.dumps(str(profile), ensure_ascii=False)}\n'
+               f'    XCURSOR_THEME {json.dumps(CURSOR_THEME, ensure_ascii=False)}\n'
+               f'    XCURSOR_SIZE "{CURSOR_SIZE}"\n'
+               f'}}\n\n'
+               f'cursor {{\n'
+               f'    xcursor-theme {json.dumps(CURSOR_THEME, ensure_ascii=False)}\n'
+               f'    xcursor-size {CURSOR_SIZE}\n'
+               f'}}\n')
         state.put(KDL, kdl.encode(), niri_slot=True)
     systemctl('daemon-reload')
 

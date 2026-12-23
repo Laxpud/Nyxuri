@@ -104,3 +104,16 @@ class TestNoctaliaForm(unittest.TestCase):
                     edited = edited.replace('builtin_ids = ["kitty", "qt"]', 'builtin_ids = ["qt"]')
                     config.write_text(edited)
                     before = unchanged_files()
+
+    def test_mpv_theme_dropin_renders_home_placeholder(self):
+        with TempEnv() as ctx, redirect_stdout(StringIO()):
+            self.assertTrue(all(step.ok for step in plugin_on("noctalia", config_only=True)))
+            dest = ctx.env.config_dir / "noctalia"
+            dropin = dest / "zz-laxpud-mpv.toml"
+            tmpl = dest / "templates" / "mpv-uosc-theme.conf"
+            self.assertTrue(tmpl.is_file())
+            rendered = dropin.read_text(encoding="utf-8")
+            self.assertNotIn("/home/user", rendered)
+            parsed = tomllib.loads(rendered)["theme"]["templates"]["user"]["laxpud_mpv_uosc"]
+            self.assertEqual(parsed["input_path"], str(tmpl))
+            self.assertEqual(parsed["output_path"], str(ctx.home / ".config/mpv/noctalia-theme.conf"))

@@ -24,13 +24,21 @@ def _phase_render_templates(only_app: Optional[str] = None, *, exclude: Collecti
                 and path.is_file())
 
     if only_app in (None, THEME_ENGINE):
-        path = env.config_dir / THEME_ENGINE / f"{THEME_ENGINE}-config.toml"
+        theme_dir = env.config_dir / THEME_ENGINE
+        path = theme_dir / f"{THEME_ENGINE}-config.toml"
         if writable(THEME_ENGINE, path):
             text = path.read_text(encoding="utf-8")
             wallpapers = pictures / "Wallpapers"
             text = re.sub(r'^directory = ".*"', lambda _: f'directory = "{wallpapers}"', text, flags=re.M)
             text = re.sub(r'^video_directory = ".*"', lambda _: f'video_directory = "{wallpapers / "video"}"', text, flags=re.M)
             path.write_text(text.replace("/home/user", str(env.home)), encoding="utf-8")
+        if theme_dir.is_dir() and not theme_dir.is_symlink() and not has_link_parent(theme_dir):
+            for dropin in sorted(theme_dir.glob("*.toml")):
+                if dropin == path or not writable(THEME_ENGINE, dropin):
+                    continue
+                text = dropin.read_text(encoding="utf-8")
+                if "/home/user" in text:
+                    dropin.write_text(text.replace("/home/user", str(env.home)), encoding="utf-8")
 
     for comp in COMPOSITORS.values():
         if not comp.config_relpath or only_app not in (None, comp.id):

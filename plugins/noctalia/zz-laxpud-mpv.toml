@@ -1,0 +1,4 @@
+# mpv (uosc) 动态 Material You 配色模板：切换壁纸或主题时自动渲染到 ~/.config/mpv/noctalia-theme.conf
+[theme.templates.user.laxpud_mpv_uosc]
+input_path = "/home/user/.config/noctalia/templates/mpv-uosc-theme.conf"
+output_path = "/home/user/.config/mpv/noctalia-theme.conf"

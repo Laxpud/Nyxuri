@@ -44,8 +44,8 @@ class TestLaxpudIcons(unittest.TestCase):
                   "(Path(args[2]) / 'icon-theme.cache').write_bytes(b'generated cache')")
         self.stub('dconf', "assert len(args) == 3 and args[0] == 'compile'\n"
                   "keys = Path(args[2]); assert sorted(str(p.relative_to(keys)) for p in keys.rglob('*') if p.is_file()) == ['00-icons', 'locks/00-icons']\n"
-                  "assert (keys / '00-icons').read_text() == \"[org/gnome/desktop/interface]\\nicon-theme='Laxpud-Icons'\\n\"\n"
-                  "assert (keys / 'locks/00-icons').read_text() == '/org/gnome/desktop/interface/icon-theme\\n'\n"
+                  "assert (keys / '00-icons').read_text() == \"[org/gnome/desktop/interface]\\nicon-theme='Laxpud-Icons'\\ncursor-theme='breeze_cursors'\\ncursor-size=24\\n\"\n"
+                  "assert (keys / 'locks/00-icons').read_text() == '/org/gnome/desktop/interface/icon-theme\\n/org/gnome/desktop/interface/cursor-theme\\n/org/gnome/desktop/interface/cursor-size\\n'\n"
                   "Path(args[1]).write_bytes(b'compiled settings')")
 
     def stub(self, name, body):
@@ -90,13 +90,24 @@ class TestLaxpudIcons(unittest.TestCase):
         self.assertEqual([os.readlink(p) for p in aliases], [self.svg.name] * 3)
         self.assertEqual((self.root / 'profile').read_text(), f'user-db:user\nfile-db:{self.root / "settings"}\n')
         self.assertEqual((self.root / 'default-profile').read_text(), 'user-db:user\n')
-        self.assertIn(str(self.root / 'profile'), kdl.read_text())
+        kdl_text = kdl.read_text()
+        self.assertIn(str(self.root / 'profile'), kdl_text)
+        self.assertIn('XCURSOR_THEME "breeze_cursors"', kdl_text)
+        self.assertIn('XCURSOR_SIZE "24"', kdl_text)
+        self.assertIn('xcursor-theme "breeze_cursors"', kdl_text)
+        self.assertIn('xcursor-size 24', kdl_text)
+        xsettings_text = (self.root / 'xsettingsd.conf').read_text()
+        self.assertIn('Gtk/CursorThemeName "breeze_cursors"', xsettings_text)
+        self.assertIn('Gtk/CursorThemeSize 24', xsettings_text)
         env_service = self.services / 'nyxuri-laxpud-icons-env.service'
         x_service = self.services / 'nyxuri-laxpud-icons-xsettings.service'
         self.assertIn(f'"{self.root / "session-env.py"}" deactivate', env_service.read_text())
         self.assertIn(f'"{self.bin / "xsettingsd"}" -c', x_service.read_text())
         drop = self.services / 'niri.service.d/60-nyxuri-laxpud-icons.conf'
-        self.assertIn(f'Wants={env_service.name} {x_service.name}', drop.read_text())
+        drop_text = drop.read_text()
+        self.assertIn(f'Wants={env_service.name} {x_service.name}', drop_text)
+        self.assertIn('Environment="XCURSOR_THEME=breeze_cursors"', drop_text)
+        self.assertIn('Environment="XCURSOR_SIZE=24"', drop_text)
         registration = self.registration()
         rendered = Path(registration['input_path']).read_text().replace('{{ colors.on_surface.default.hex }}', '#112233')
         staged = Path(registration['output_path'])
