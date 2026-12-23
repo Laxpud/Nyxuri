@@ -25,9 +25,17 @@ from laxland.deploy.deploy import (
     sync_gateway_scripts as _sync_gateway_scripts,
     wallpapers_pack_present,
 )
-from laxland.system.platform import current_platform, resolve_requirements, unsupported_platform_reason
+from laxland.system.platform import (
+    PackageRequirements,
+    core_requirements,
+    current_platform,
+    missing_fedora_repos,
+    resolve_requirements,
+    unsupported_platform_reason,
+)
 from laxland.system.pkg import (
     DependencyProbe,
+    ensure_fedora_repos,
     is_dep_installed,
     get_missing_deps,
     install_selected_deps,
@@ -428,6 +436,39 @@ def _enable_plugin_with_reporter(
     return steps_res
 
 
+def _collect_fedora_missing_repos(
+    missing_core: List[str],
+    chosen_configs: List[str],
+    do_wallpapers: bool,
+) -> tuple[List[str], Dict[str, PackageRequirements], tuple[str, ...]]:
+    """Collect Fedora core/plugin package requirements that may need third-party repos."""
+    core_reqs = core_requirements("fedora")
+    core_repo_missing = [p for p in missing_core if p in core_reqs.packages_repo]
+
+    known = set(catalog.plugin_ids())
+    check_uids = [u for u in chosen_configs if u in known]
+    if do_wallpapers and "wallpapers" in known and "wallpapers" not in check_uids:
+        check_uids.append("wallpapers")
+    if "theme" in known and "theme" not in check_uids:
+        check_uids.append("theme")
+
+    plugin_reqs: Dict[str, PackageRequirements] = {}
+    for uid in check_uids:
+        try:
+            m = catalog.load_plugin(uid)
+            reqs = resolve_requirements(m, "fedora")
+            if not reqs.supported:
+                continue
+            miss = engine.missing_packages(m)
+            miss_repo = [p for p in miss if p in reqs.packages_repo]
+            if miss_repo:
+                plugin_reqs[uid] = PackageRequirements(packages_repo=miss_repo, repos=reqs.repos)
+        except Exception:
+            continue
+
+    return core_repo_missing, plugin_reqs, (core_reqs.repos if core_repo_missing else ())
+
+
 def install_configs_workflow(
     mode: str = "full",
     *,
@@ -435,6 +476,7 @@ def install_configs_workflow(
     reporter=None,
     skip_packages: bool = False,
     auto_aur: Optional[bool] = None,
+    auto_fedora_repos: Optional[bool] = None,
     upgrade_mpvpaper: Optional[bool] = None,
 ) -> bool:
     """Full execution pipeline for dotfiles, dependencies, wallpapers, and hooks."""
@@ -491,18 +533,58 @@ def install_configs_workflow(
     steps += 1  # component deployment
     cur_step = 0
 
-    # 1. Deps
+    # 1. Deps (and upfront Fedora third-party repo authorization)
+    fedora_repo_consent = auto_fedora_repos
+    fedora_enabled_repos: frozenset[str] = frozenset()
     if mode == "full" and not skip_packages:
         cur_step += 1
+        missing = get_missing_deps()
+        if current_platform() == "fedora":
+            core_repo_missing, plugin_reqs, declared_core_repos = _collect_fedora_missing_repos(
+                missing, chosen_configs, do_wallpapers
+            )
+            pending_repos = missing_fedora_repos(
+                core_repo_missing,
+                plugins=plugin_reqs,
+                declared_repos=declared_core_repos,
+            )
+            if pending_repos:
+                if reporter is not None:
+                    reporter.phase(msg("tui_phase_deps"))
+                    reporter.step_start("fedora-repos", msg("tui_step_fedora_repos"))
+                ok_repos = ensure_fedora_repos(
+                    core_repo_missing,
+                    plugins=plugin_reqs,
+                    declared_repos=declared_core_repos,
+                    auto_confirm=auto_fedora_repos,
+                )
+                if ok_repos:
+                    fedora_enabled_repos = frozenset(r.id for r in pending_repos)
+                    if reporter is not None:
+                        reporter.step_finish("fedora-repos", "ok", msg("tui_step_fedora_repos_ok"))
+                else:
+                    # Do not re-prompt per plugin; affected plugins will fail visibly.
+                    fedora_repo_consent = False
+                    if reporter is not None:
+                        fail_label = (
+                            msg("tui_step_fedora_repos_declined")
+                            if auto_fedora_repos is False
+                            else msg("tui_step_fedora_repos_failed")
+                        )
+                        reporter.step_finish("fedora-repos", "fail", fail_label)
+
         if reporter is not None:
             reporter.phase(msg("tui_phase_deps"))
             reporter.step_start("deps", msg("tui_step_checking_deps"))
-            missing = get_missing_deps()
             if not missing:
                 reporter.step_finish("deps", "ok", msg("tui_step_deps_ready"))
             else:
                 ok_deps = install_selected_deps(
-                    missing, auto_aur=auto_aur, upgrade_mpvpaper=upgrade_mpvpaper
+                    missing,
+                    auto_aur=auto_aur,
+                    auto_fedora_repos=fedora_repo_consent,
+                    already_enabled_repos=fedora_enabled_repos,
+                    upgrade_mpvpaper=upgrade_mpvpaper,
                 )
                 reporter.step_finish(
                     "deps",
@@ -513,8 +595,11 @@ def install_configs_workflow(
                     return False
         else:
             print(msg("install_step_deps", f"{cur_step}/{steps}"))
-            missing = get_missing_deps()
-            if missing and not install_selected_deps(missing):
+            if missing and not install_selected_deps(
+                missing,
+                auto_fedora_repos=fedora_repo_consent,
+                already_enabled_repos=fedora_enabled_repos,
+            ):
                 return False
 
     # 2. Deploy plugins (single activation pipeline)
@@ -558,8 +643,14 @@ def install_configs_workflow(
     config_only = mode == "config" or skip_packages
     if config_only:
         pkg_installer = None
-    elif auto_aur is not None:
-        pkg_installer = lambda uid_arg, miss: plugin_package_installer(uid_arg, miss, auto_aur=auto_aur)
+    elif auto_aur is not None or fedora_repo_consent is not None or fedora_enabled_repos:
+        pkg_installer = lambda uid_arg, miss: plugin_package_installer(
+            uid_arg,
+            miss,
+            auto_aur=auto_aur,
+            auto_fedora_repos=fedora_repo_consent,
+            already_enabled_repos=fedora_enabled_repos,
+        )
     else:
         pkg_installer = plugin_package_installer
 

@@ -82,6 +82,69 @@ def _check_wallpapers(env) -> None:
     else:
         print(msg("doctor_err", text(f"壁纸目录不存在: {wp_dir}", f"Wallpapers directory is missing: {wp_dir}")))
 
+def _check_fedora_repos(env, probe) -> None:
+    """Read-only check for Fedora third-party repos (RPM Fusion / Terra)."""
+    from laxland.deploy import catalog
+    from laxland.state.store import all_plugins
+
+    core_reqs = hosts.core_requirements("fedora")
+    missing_core = [p for p in core_reqs.packages_repo if not probe.installed(p)]
+
+    known = set(catalog.plugin_ids())
+    plugins_state = all_plugins()
+    active_uids = [
+        uid for uid, rec in plugins_state.items()
+        if rec.get("state") in ("enabled", "deployed") and uid in known
+    ]
+    inspect_uids = active_uids if active_uids else sorted(known)
+
+    plugin_reqs: dict[str, hosts.PackageRequirements] = {}
+    for uid in inspect_uids:
+        try:
+            m = catalog.load_plugin(uid)
+            reqs = hosts.resolve_requirements(m, "fedora")
+        except Exception:
+            continue
+        if not reqs.supported:
+            continue
+        miss_repo = [p for p in reqs.packages_repo if not probe.installed(p)]
+        if miss_repo:
+            plugin_reqs[uid] = hosts.PackageRequirements(packages_repo=miss_repo, repos=reqs.repos)
+
+    required = hosts.required_fedora_repos(
+        missing_core,
+        plugins=plugin_reqs,
+        declared_repos=core_reqs.repos if missing_core else (),
+    )
+    if not required:
+        return
+
+    missing_repos = hosts.missing_fedora_repos(
+        missing_core,
+        plugins=plugin_reqs,
+        declared_repos=core_reqs.repos if missing_core else (),
+    )
+    if not missing_repos:
+        names = ", ".join(hosts.FEDORA_REPOS[rid].name for rid in required)
+        print(msg("doctor_ok", text(
+            f"Fedora 第三方源: 所需源已启用 ({names})",
+            f"Fedora third-party repos: required repos enabled ({names})",
+        )))
+        return
+
+    for repo in missing_repos:
+        details = []
+        if repo.plugins:
+            details.append(text(f"插件: {', '.join(repo.plugins)}", f"plugins: {', '.join(repo.plugins)}"))
+        if repo.packages:
+            details.append(text(f"软件包: {', '.join(repo.packages)}", f"packages: {', '.join(repo.packages)}"))
+        detail_str = f" ({'; '.join(details)})" if details else ""
+        print(msg("doctor_warn", text(
+            f"Fedora 第三方源缺失: {repo.name} ({repo.id}){detail_str} — 启用命令: {repo.enable_command}",
+            f"Missing Fedora third-party repo: {repo.name} ({repo.id}){detail_str} — enable: {repo.enable_command}",
+        )))
+
+
 def _check_core_deps(env) -> None:
     platform = hosts.current_platform()
     if platform in ("ubuntu", "fedora"):
@@ -96,6 +159,8 @@ def _check_core_deps(env) -> None:
             missing_supply.extend(probe.missing(portals))
         for name in dict.fromkeys(missing_supply):
             print(msg("doctor_warn", text(f"缺少依赖: {name}", f"Missing requirement: {name}")))
+        if platform == "fedora":
+            _check_fedora_repos(env, probe)
         if platform == "fedora" and (config := env.config_dir / "niri/config.kdl").is_file():
             problem = hosts.check_niri_config_compat(config)
             if problem:

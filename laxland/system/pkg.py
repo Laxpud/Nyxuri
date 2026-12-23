@@ -485,11 +485,94 @@ def check_mpvpaper_leak(*, upgrade_choice: Optional[bool] = None, auto_aur: Opti
             print(msg("mpvpaper_upgrade_skip"))
 
 
+def format_missing_fedora_repos(missing_repos: List[hosts.MissingFedoraRepo]) -> List[str]:
+    """Render concise lines listing each missing Fedora repo, affected items, and exact command."""
+    lines: List[str] = []
+    for repo in missing_repos:
+        parts: List[str] = []
+        if repo.plugins:
+            parts.append(msg("fedora_repo_affected_plugins", ", ".join(repo.plugins)))
+        if repo.packages:
+            parts.append(msg("fedora_repo_affected_packages", ", ".join(repo.packages)))
+        affected = " · ".join(parts) if parts else repo.id
+        lines.append(msg("fedora_repo_summary_item", repo.name, repo.id, affected))
+        lines.append(msg("fedora_repo_summary_cmd", repo.enable_command))
+    return lines
+
+
+def ensure_fedora_repos(
+    packages=(),
+    *,
+    plugins=None,
+    declared_repos=(),
+    auto_confirm: Optional[bool] = None,
+    already_enabled=(),
+    manager: str | None = None,
+) -> bool:
+    """Prompt before enabling missing Fedora third-party repos (RPM Fusion / Terra).
+
+    Never mutates system repositories silently: ``auto_confirm=True`` is only
+    for an explicit prior consent (e.g. TUI preflight), ``auto_confirm=False``
+    declines immediately, and interactive CLI prompts default to ``No`` with
+    ``destructive=True`` so non-interactive/auto-yes runs never enable repos
+    without explicit confirmation.
+    """
+    if hosts.current_platform() != "fedora":
+        return True
+
+    missing_repos = hosts.missing_fedora_repos(
+        packages,
+        plugins=plugins,
+        declared_repos=declared_repos,
+        manager=manager,
+    )
+    if already_enabled:
+        skip_ids = {r.strip().lower() for r in already_enabled}
+        missing_repos = [r for r in missing_repos if r.id not in skip_ids]
+    if not missing_repos:
+        return True
+
+    summary_lines = [msg("fedora_repo_missing_header"), *format_missing_fedora_repos(missing_repos)]
+    for line in summary_lines:
+        print(line)
+
+    if auto_confirm is True:
+        confirmed = True
+    elif auto_confirm is False:
+        confirmed = False
+    else:
+        confirmed = prompt_confirm(
+            "fedora_repo_enable_prompt",
+            "n",
+            destructive=True,
+            context=summary_lines,
+        )
+
+    if not confirmed:
+        affected = list(dict.fromkeys(
+            [*(p for r in missing_repos for p in r.packages), *(u for r in missing_repos for u in r.plugins)]
+        )) or [r.id for r in missing_repos]
+        print(msg("fedora_repo_enable_declined", ", ".join(affected)), file=sys.stderr)
+        return False
+
+    for repo in missing_repos:
+        print(msg("fedora_repo_enabling", repo.name, repo.enable_command))
+        res = run(list(repo.enable_argv))
+        if res.returncode != 0:
+            print(msg("fedora_repo_enable_failed", repo.name, repo.enable_command), file=sys.stderr)
+            return False
+        print(msg("fedora_repo_enabled", repo.name))
+
+    return True
+
+
 def plugin_package_installer(
     plugin_id: str,
     missing: List[str],
     *,
     auto_aur: Optional[bool] = None,
+    auto_fedora_repos: Optional[bool] = None,
+    already_enabled_repos=(),
 ) -> bool:
     """Installer injected into the engine by every surface (CLI/TUI)."""
     from laxland.deploy.catalog import load_plugin
@@ -507,6 +590,14 @@ def plugin_package_installer(
         return False
     if flat:
         repo = repo + ["flatpak"]
+    if repo and hosts.current_platform() == "fedora":
+        plugin_reqs = hosts.PackageRequirements(packages_repo=repo, repos=requirements.repos)
+        if not ensure_fedora_repos(
+            plugins={plugin_id: plugin_reqs},
+            auto_confirm=auto_fedora_repos,
+            already_enabled=already_enabled_repos,
+        ):
+            return False
     ok = install(repo) if repo else True
     if aur:
         helper = ensure_aur_helper(auto_confirm=auto_aur)
@@ -523,6 +614,8 @@ def install_selected_deps(
     selected_deps: List[str],
     *,
     auto_aur: Optional[bool] = None,
+    auto_fedora_repos: Optional[bool] = None,
+    already_enabled_repos=(),
     upgrade_mpvpaper: Optional[bool] = None,
 ) -> bool:
     requirements = hosts.core_requirements()
@@ -533,6 +626,14 @@ def install_selected_deps(
         return False
     repo_pkgs = [name for name in selected_deps if name in requirements.packages_repo]
     aur_pkgs = [name for name in selected_deps if name in requirements.packages_aur]
+    if repo_pkgs and hosts.current_platform() == "fedora":
+        if not ensure_fedora_repos(
+            repo_pkgs,
+            declared_repos=requirements.repos,
+            auto_confirm=auto_fedora_repos,
+            already_enabled=already_enabled_repos,
+        ):
+            return False
     ok = install(repo_pkgs)
     if aur_pkgs:
         helper = ensure_aur_helper(auto_confirm=auto_aur)

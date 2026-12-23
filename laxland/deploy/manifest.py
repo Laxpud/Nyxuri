@@ -262,6 +262,8 @@ def _as_str_list(value) -> List[str]:
 
 
 def _validate_platforms(raw) -> dict[str, dict]:
+    from laxland.system.platform import FEDORA_REPO_IDS
+
     if not isinstance(raw, dict):
         raise ValueError("platforms must be a table")
     for distro, mapping in raw.items():
@@ -270,6 +272,10 @@ def _validate_platforms(raw) -> dict[str, dict]:
         for key, value in mapping.items():
             if key in ("packages", "packages_flatpak", "manual"):
                 valid = isinstance(value, list) and all(isinstance(name, str) and name.strip() for name in value)
+            elif key == "repos" and distro == "fedora":
+                valid = isinstance(value, list) and all(
+                    isinstance(name, str) and name in FEDORA_REPO_IDS for name in value
+                )
             elif key == "supported":
                 valid = isinstance(value, bool)
             elif key == "reason":

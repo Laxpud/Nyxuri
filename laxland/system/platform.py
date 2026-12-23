@@ -3,8 +3,10 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -104,6 +106,152 @@ def dnf_command() -> str:
     return "dnf5" if not shutil.which("dnf") and shutil.which("dnf5") else "dnf"
 
 
+@dataclass(frozen=True)
+class FedoraRepoSpec:
+    id: str
+    name: str
+    summary_zh: str
+    summary_en: str
+
+
+@dataclass(frozen=True)
+class MissingFedoraRepo:
+    spec: FedoraRepoSpec
+    packages: tuple[str, ...]
+    plugins: tuple[str, ...]
+    enable_argv: tuple[str, ...]
+    enable_command: str
+
+    @property
+    def id(self) -> str:
+        return self.spec.id
+
+    @property
+    def name(self) -> str:
+        return self.spec.name
+
+
+FEDORA_REPOS: dict[str, FedoraRepoSpec] = {
+    "rpmfusion-free": FedoraRepoSpec(
+        id="rpmfusion-free",
+        name="RPM Fusion Free",
+        summary_zh="多媒体编解码、mpv 与视频缩略图组件",
+        summary_en="multimedia codecs, mpv, and video thumbnailers",
+    ),
+    "rpmfusion-nonfree": FedoraRepoSpec(
+        id="rpmfusion-nonfree",
+        name="RPM Fusion Nonfree",
+        summary_zh="受限多媒体与非自由硬件组件",
+        summary_en="nonfree multimedia and hardware packages",
+    ),
+    "terra": FedoraRepoSpec(
+        id="terra",
+        name="Terra (Fyra Labs)",
+        summary_zh="Fedora 官方源与 RPM Fusion 未收录的桌面组件",
+        summary_en="desktop packages missing from Fedora official repos and RPM Fusion",
+    ),
+}
+FEDORA_REPO_IDS: tuple[str, ...] = tuple(FEDORA_REPOS)
+
+# Layered Fedora package -> third-party repo mapping:
+# Fedora official repos come first; multimedia/codecs/thumbnailers use RPM Fusion;
+# remaining desktop packages absent from Fedora official & RPM Fusion use Terra.
+FEDORA_PACKAGE_REPOS: dict[str, str] = {
+    "ffmpeg": "rpmfusion-free",
+    "ffmpeg-libs": "rpmfusion-free",
+    "ffmpegthumbnailer": "rpmfusion-free",
+    "libavcodec-freeworld": "rpmfusion-free",
+    "mpv": "rpmfusion-free",
+    "mpv-mpris": "rpmfusion-free",
+    "vlc": "rpmfusion-free",
+    "mangowm": "terra",
+    "matugen": "terra",
+    "noctalia": "terra",
+    "noctalia-greeter": "terra",
+    "noctalia-shell": "terra",
+    "quickshell": "terra",
+    "starship": "terra",
+}
+
+_DNF_REPOLIST_SKIP_PREFIXES = (
+    "updating",
+    "repositories loaded",
+    "last metadata",
+    "warning:",
+    "error:",
+    "failed",
+    "loaded plugins:",
+)
+
+
+def fedora_release_version() -> str:
+    """Return numeric Fedora VERSION_ID (e.g. '44') from /etc/os-release, or ''."""
+    release = _os_release()
+    if release.get("ID") != "fedora":
+        return ""
+    version = release.get("VERSION_ID", "")
+    return version if version.isdigit() else ""
+
+
+def fedora_repo_enable_argv(
+    repo_id: str,
+    *,
+    release_version: str | None = None,
+    manager: str | None = None,
+) -> list[str]:
+    """Build exact, shell-free argv to enable a supported Fedora third-party repo."""
+    if repo_id not in FEDORA_REPOS:
+        raise ValueError(f"Unknown Fedora repository: {repo_id}")
+    version = fedora_release_version() if release_version is None else str(release_version).strip()
+    if not version.isdigit():
+        raise ValueError("Fedora VERSION_ID is missing or not a numeric release version.")
+    dnf = manager or dnf_command()
+    if repo_id == "rpmfusion-free":
+        return [
+            "sudo", dnf, "install", "-y",
+            f"https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-{version}.noarch.rpm",
+        ]
+    if repo_id == "rpmfusion-nonfree":
+        return [
+            "sudo", dnf, "install", "-y",
+            f"https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-{version}.noarch.rpm",
+        ]
+    if repo_id == "terra":
+        return [
+            "sudo", dnf, "install", "-y", "--nogpgcheck", "--repofrompath",
+            f"terra,https://repos.fyralabs.com/terra{version}", "terra-release",
+        ]
+    raise ValueError(f"Unknown Fedora repository: {repo_id}")
+
+
+def parse_dnf_repolist(output: str) -> set[str]:
+    """Parse enabled repo IDs from ``dnf repolist --enabled`` stdout."""
+    lines = output.splitlines()
+    start = 0
+    for idx, line in enumerate(lines):
+        if line.strip().lower().startswith("repo id"):
+            start = idx + 1
+            break
+    repos: set[str] = set()
+    for line in lines[start:]:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        lower = stripped.lower()
+        if any(lower.startswith(prefix) for prefix in _DNF_REPOLIST_SKIP_PREFIXES):
+            continue
+        repo_id = stripped.split()[0].lower()
+        if re.fullmatch(r"[a-z0-9][a-z0-9._+-]*", repo_id):
+            repos.add(repo_id)
+    return repos
+
+
+def enabled_fedora_repos(*, manager: str | None = None) -> set[str]:
+    """Read-only probe of enabled DNF repositories."""
+    dnf = manager or dnf_command()
+    return parse_dnf_repolist(_output([dnf, "repolist", "--enabled"], 15))
+
+
 def installed_package_names(platform: str | None = None) -> set[str]:
     platform = platform or current_platform()
     if platform == "arch":
@@ -135,6 +283,7 @@ class PackageRequirements:
     manual: list[str] = field(default_factory=list)
     supported: bool = True
     reason: str = ""
+    repos: tuple[str, ...] = ()
 
     def description(self) -> list[str]:
         if not self.supported:
@@ -159,9 +308,113 @@ def resolve_requirements(item, platform: str | None = None) -> PackageRequiremen
         return PackageRequirements(supported=False, reason=f"{name}: no {platform} package mapping declared")
     if not override.get("supported", True):
         return PackageRequirements(supported=False, reason=override.get("reason") or f"{name} is not supported on {platform}")
+    repos = tuple(dict.fromkeys(override.get("repos", ()))) if platform == "fedora" else ()
     return PackageRequirements(list(override.get("packages", [])), [],
                                list(override.get("packages_flatpak", item.packages_flatpak)),
-                               list(override.get("manual", [])), reason=override.get("reason", ""))
+                               list(override.get("manual", [])), reason=override.get("reason", ""),
+                               repos=repos)
+
+
+def required_fedora_repos(
+    packages: Iterable[str] = (),
+    *,
+    plugins: Mapping[str, PackageRequirements | Iterable[str]] | None = None,
+    declared_repos: Iterable[str] = (),
+) -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
+    """Map required Fedora third-party repo IDs to ``(packages, plugins)``."""
+    repo_pkgs: dict[str, list[str]] = {}
+    repo_plugins: dict[str, list[str]] = {}
+
+    def _record(repo_id: str, pkg: str | None = None, plugin_id: str | None = None) -> None:
+        if repo_id not in FEDORA_REPOS:
+            return
+        pkgs_list = repo_pkgs.setdefault(repo_id, [])
+        plugs_list = repo_plugins.setdefault(repo_id, [])
+        if pkg and pkg not in pkgs_list:
+            pkgs_list.append(pkg)
+        if plugin_id and plugin_id not in plugs_list:
+            plugs_list.append(plugin_id)
+
+    standalone = list(dict.fromkeys(packages))
+    for pkg in standalone:
+        mapped = FEDORA_PACKAGE_REPOS.get(pkg)
+        if mapped:
+            _record(mapped, pkg=pkg)
+
+    for repo_id in declared_repos:
+        if repo_id not in FEDORA_REPOS:
+            continue
+        _record(repo_id)
+        matched_any = any(FEDORA_PACKAGE_REPOS.get(p) == repo_id for p in standalone)
+        if not matched_any:
+            for pkg in standalone:
+                if pkg not in FEDORA_PACKAGE_REPOS:
+                    _record(repo_id, pkg=pkg)
+
+    for plugin_id, entry in (plugins or {}).items():
+        if isinstance(entry, PackageRequirements):
+            if not entry.supported:
+                continue
+            plugin_pkgs = list(dict.fromkeys(entry.packages_repo))
+            plugin_declared = tuple(r for r in entry.repos if r in FEDORA_REPOS)
+        else:
+            plugin_pkgs = list(dict.fromkeys(entry))
+            plugin_declared = ()
+        if not plugin_pkgs and not plugin_declared:
+            continue
+
+        matched_repos: set[str] = set()
+        for pkg in plugin_pkgs:
+            mapped = FEDORA_PACKAGE_REPOS.get(pkg)
+            if mapped:
+                matched_repos.add(mapped)
+                _record(mapped, pkg=pkg, plugin_id=plugin_id)
+
+        for repo_id in plugin_declared:
+            _record(repo_id, plugin_id=plugin_id)
+            if repo_id not in matched_repos:
+                for pkg in plugin_pkgs:
+                    if pkg not in FEDORA_PACKAGE_REPOS:
+                        _record(repo_id, pkg=pkg, plugin_id=plugin_id)
+
+    return {
+        repo_id: (tuple(repo_pkgs.get(repo_id, ())), tuple(repo_plugins.get(repo_id, ())))
+        for repo_id in FEDORA_REPO_IDS
+        if repo_id in repo_pkgs or repo_id in repo_plugins
+    }
+
+
+def missing_fedora_repos(
+    packages: Iterable[str] = (),
+    *,
+    plugins: Mapping[str, PackageRequirements | Iterable[str]] | None = None,
+    declared_repos: Iterable[str] = (),
+    enabled: Iterable[str] | None = None,
+    release_version: str | None = None,
+    manager: str | None = None,
+) -> list[MissingFedoraRepo]:
+    """Return missing Fedora third-party repos needed for the given packages/plugins."""
+    required = required_fedora_repos(packages, plugins=plugins, declared_repos=declared_repos)
+    if not required:
+        return []
+    enabled_set = (
+        {r.strip().lower() for r in enabled}
+        if enabled is not None
+        else enabled_fedora_repos(manager=manager)
+    )
+    missing: list[MissingFedoraRepo] = []
+    for repo_id, (pkgs, plugs) in required.items():
+        if repo_id in enabled_set:
+            continue
+        argv = tuple(fedora_repo_enable_argv(repo_id, release_version=release_version, manager=manager))
+        missing.append(MissingFedoraRepo(
+            spec=FEDORA_REPOS[repo_id],
+            packages=pkgs,
+            plugins=plugs,
+            enable_argv=argv,
+            enable_command=shlex.join(argv),
+        ))
+    return missing
 
 
 def supply_blocked(missing: list[str]) -> bool:

@@ -3142,3 +3142,75 @@ en = "Restore official preset"
 [tui_repo_submenu_manage]
 zh = "管理现有仓库"
 en = "Manage existing repositories"
+
+[fedora_repo_missing_header]
+zh = """\n{Colors.BOLD_YELLOW}[!] 以下软件包需要尚未启用的 Fedora 第三方源：{Colors.RESET}"""
+en = """\n{Colors.BOLD_YELLOW}[!] Some packages require Fedora third-party repos that are not enabled:{Colors.RESET}"""
+
+[fedora_repo_affected_plugins]
+zh = "插件: {0}"
+en = "plugins: {0}"
+
+[fedora_repo_affected_packages]
+zh = "软件包: {0}"
+en = "packages: {0}"
+
+[fedora_repo_summary_item]
+zh = "  - {Colors.BOLD}{0}{Colors.RESET} ({1}) — {2}"
+en = "  - {Colors.BOLD}{0}{Colors.RESET} ({1}) — {2}"
+
+[fedora_repo_summary_cmd]
+zh = "    启用命令: {Colors.CYAN}{0}{Colors.RESET}"
+en = "    Enable cmd: {Colors.CYAN}{0}{Colors.RESET}"
+
+[fedora_repo_enable_prompt]
+zh = "▸ 现在启用以上第三方源并继续？[y/N]: "
+en = "▸ Enable these third-party repos now and continue? [y/N]: "
+
+[fedora_repo_enabling]
+zh = "{Colors.BOLD_BLUE}:: 正在启用 {0}: {1}{Colors.RESET}"
+en = "{Colors.BOLD_BLUE}:: Enabling {0}: {1}{Colors.RESET}"
+
+[fedora_repo_enabled]
+zh = "{Colors.BOLD_GREEN}[✓] 已启用 {0}{Colors.RESET}"
+en = "{Colors.BOLD_GREEN}[✓] Enabled {0}{Colors.RESET}"
+
+[fedora_repo_enable_failed]
+zh = "{Colors.BOLD_RED}[✗] 启用 {0} 失败。可稍后手动执行: {1}{Colors.RESET}"
+en = "{Colors.BOLD_RED}[✗] Failed to enable {0}. Run manually later: {1}{Colors.RESET}"
+
+[fedora_repo_enable_declined]
+zh = "{Colors.BOLD_YELLOW}[!] 未启用所需 Fedora 第三方源（系统源未改动），受影响项无法安装: {0}{Colors.RESET}"
+en = "{Colors.BOLD_YELLOW}[!] Required Fedora third-party repos were not enabled (system repos untouched); affected items cannot be installed: {0}{Colors.RESET}"
+
+[tui_preflight_fedora_repos]
+zh = "Fedora 第三方源：需确认开启 {0}"
+en = "Fedora repos: confirm enabling {0}"
+
+[tui_preflight_fedora_repos_body]
+zh = "以上缺失软件依赖尚未启用的 Fedora 第三方源。是否现在执行上方命令开启？"
+en = "Some selected packages need Fedora third-party repos that are not enabled. Run the commands above now?"
+
+[tui_preflight_fedora_repos_yes]
+zh = "开启以上第三方源并继续"
+en = "Enable repos above and continue"
+
+[tui_preflight_fedora_repos_no]
+zh = "不开启（保持系统源不变）"
+en = "Do not enable (leave system repos untouched)"
+
+[tui_step_fedora_repos]
+zh = "启用 Fedora 第三方源"
+en = "Enable Fedora third-party repos"
+
+[tui_step_fedora_repos_ok]
+zh = "所需第三方源已启用"
+en = "Required repos enabled"
+
+[tui_step_fedora_repos_declined]
+zh = "未启用（受影响插件将失败）"
+en = "Not enabled (affected plugins will fail)"
+
+[tui_step_fedora_repos_failed]
+zh = "第三方源启用失败"
+en = "Failed to enable third-party repos"

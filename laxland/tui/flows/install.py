@@ -5,7 +5,7 @@ import io
 from typing import List, Optional
 
 from laxland.system.i18n import msg
-from laxland.tui.app import TaskScreen
+from laxland.tui.app import TaskScreen, plain
 from laxland.tui.flows.core import (
     Cancelled,
     Session,
@@ -48,9 +48,16 @@ def _build_preflight_context(
     needs_aur = False
     mpv_leak_ver: Optional[str] = None
 
-    from laxland.system.platform import current_platform, resolve_requirements
+    from laxland.system.platform import (
+        PackageRequirements,
+        core_requirements,
+        current_platform,
+        missing_fedora_repos,
+        resolve_requirements,
+    )
 
     platform = current_platform()
+    fedora_plugin_reqs: dict[str, PackageRequirements] = {}
     if not skip_packages:
         if mode == "full" and not is_update:
             missing_core = get_missing_deps()
@@ -73,12 +80,37 @@ def _build_preflight_context(
                     reqs = resolve_requirements(m, platform)
                     if platform == "arch" and any(p in reqs.packages_aur for p in miss):
                         needs_aur = True
+                    elif platform == "fedora":
+                        miss_repo = [p for p in miss if p in reqs.packages_repo]
+                        if miss_repo:
+                            fedora_plugin_reqs[uid] = PackageRequirements(
+                                packages_repo=miss_repo, repos=reqs.repos
+                            )
             except Exception:
                 continue
 
+    fedora_missing_repos = []
+    if platform == "fedora" and not skip_packages:
+        core_reqs = core_requirements("fedora")
+        missing_core_repo = [p for p in missing_core if p in core_reqs.packages_repo]
+        fedora_missing_repos = missing_fedora_repos(
+            missing_core_repo,
+            plugins=fedora_plugin_reqs,
+            declared_repos=core_reqs.repos if missing_core_repo else (),
+        )
+
     need_aur_bootstrap = bool(platform == "arch" and needs_aur and not aur_helper_usable())
     needs_sudo = (
-        (not skip_packages and (bool(missing_core) or bool(plugin_missing) or need_aur_bootstrap or mode == "full" and not is_update))
+        (
+            not skip_packages
+            and (
+                bool(missing_core)
+                or bool(plugin_missing)
+                or need_aur_bootstrap
+                or bool(fedora_missing_repos)
+                or (mode == "full" and not is_update)
+            )
+        )
         or _configs_need_root(chosen_configs)
     )
     return {
@@ -87,16 +119,20 @@ def _build_preflight_context(
         "missing_core": missing_core,
         "plugin_missing": list(dict.fromkeys(plugin_missing)),
         "need_aur_bootstrap": need_aur_bootstrap,
+        "fedora_missing_repos": fedora_missing_repos,
         "mpv_leak_ver": mpv_leak_ver,
         "needs_sudo": needs_sudo,
     }
 
 
 def _confirm_preflight(s: Session, info: dict, *, is_update: bool, mode: str) -> Optional[dict]:
+    from laxland.system.pkg import format_missing_fedora_repos
+
     selection = info["selection"]
     chosen_configs = selection["configs"]
     do_wallpapers = selection["wallpapers"]
     preview = ", ".join(chosen_configs[:4]) + ("…" if len(chosen_configs) > 4 else "")
+    fedora_repos = info.get("fedora_missing_repos") or []
 
     ctx = [msg("tui_preflight_title")]
     if chosen_configs:
@@ -112,6 +148,8 @@ def _confirm_preflight(s: Session, info: dict, *, is_update: bool, mode: str) ->
         ctx.append(msg("tui_on_packages", pkgs_preview))
     if info["need_aur_bootstrap"]:
         ctx.append(msg("tui_preflight_aur"))
+    if fedora_repos:
+        ctx.append(msg("tui_preflight_fedora_repos", ", ".join(r.name for r in fedora_repos)))
     if selection["backup"]:
         ctx.append(msg("tui_preflight_backup"))
     if info["needs_sudo"]:
@@ -124,6 +162,19 @@ def _confirm_preflight(s: Session, info: dict, *, is_update: bool, mode: str) ->
         context=ctx,
     ) != 0:
         return None
+
+    auto_fedora_repos: Optional[bool] = None
+    if fedora_repos:
+        repo_ctx = [plain(line).strip() for line in format_missing_fedora_repos(fedora_repos) if line.strip()]
+        choice = s.confirm(
+            [msg("tui_preflight_fedora_repos_body")],
+            [msg("tui_preflight_fedora_repos_yes"), msg("tui_preflight_fedora_repos_no")],
+            default=1,
+            context=repo_ctx,
+        )
+        if choice is None:
+            return None
+        auto_fedora_repos = choice == 0
 
     upgrade_mpvpaper = False
     if info["mpv_leak_ver"]:
@@ -143,6 +194,7 @@ def _confirm_preflight(s: Session, info: dict, *, is_update: bool, mode: str) ->
         "selection": selection,
         "skip_packages": info["skip_packages"],
         "auto_aur": True if info["need_aur_bootstrap"] else None,
+        "auto_fedora_repos": auto_fedora_repos,
         "upgrade_mpvpaper": upgrade_mpvpaper,
     }
 
@@ -186,6 +238,8 @@ def _run_install_with_plan(s: Session, mode: str, plan: dict) -> bool:
             kwargs["skip_packages"] = True
         if plan.get("auto_aur") is not None:
             kwargs["auto_aur"] = plan["auto_aur"]
+        if plan.get("auto_fedora_repos") is not None:
+            kwargs["auto_fedora_repos"] = plan["auto_fedora_repos"]
         if plan.get("upgrade_mpvpaper"):
             kwargs["upgrade_mpvpaper"] = True
         ok = s._run_in_task(
