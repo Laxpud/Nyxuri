@@ -352,8 +352,25 @@ def run_user_hooks() -> List[str]:
     return diagnostics
 
 
+PROXY_SCRIPTS = ("proxy-env.bash", "proxy-status.bash")
+
+
+def sync_proxy_scripts() -> None:
+    """Deploy cross-shell proxy scripts into ~/.config/laxland/scripts/ atomically."""
+    from laxland.system.shell import _atomic_sync_script
+
+    env = get_env()
+    data_scripts_dir = Path(__file__).resolve().parent.parent / "data" / "scripts"
+    if not data_scripts_dir.is_dir() and hasattr(env, "repo_dir"):
+        data_scripts_dir = env.repo_dir / "laxland" / "data" / "scripts"
+
+    dest_dir = env.config_dir / "laxland" / "scripts"
+    for script_name in PROXY_SCRIPTS:
+        _atomic_sync_script(data_scripts_dir / script_name, dest_dir / script_name)
+
+
 def sync_gateway_scripts() -> None:
-    """Deploy the engine-owned gateway scripts (session-shell / shell-action).
+    """Deploy the engine-owned gateway scripts (session-shell / shell-action / proxy).
 
     No plugin payload carries them, so no ``plugin_on`` transaction does
     either: every deploy path has to call this itself. Never blocks a deploy.
@@ -363,6 +380,10 @@ def sync_gateway_scripts() -> None:
         ensure_compositor_gateway_scripts()
     except Exception as e:
         log_msg("WARN", f"Gateway scripts sync failed during deploy: {e}")
+    try:
+        sync_proxy_scripts()
+    except Exception as e:
+        log_msg("WARN", f"Proxy scripts sync failed during deploy: {e}")
 
 
 def _phase_post_install_services() -> None:

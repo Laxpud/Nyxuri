@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Generate ~/.config/kitty/font.conf from local font availability (Maple Mono NF CN -> JetBrains Mono)."""
+import hashlib
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from font_files import (
+    atomic_write_text,
+    digest,
+    is_safe_regular_target,
+    kitty_paths,
+    read_receipt,
+    save_receipt,
+)
+from laxland.system.kitty_font import (
+    FONT_CONFIG_FILENAME,
+    format_fallback_tip,
+    probe_kitty_font,
+    render_font_conf,
+)
+
+
+def main() -> int:
+    dest, _vault, marker = kitty_paths()
+    try:
+        if not is_safe_regular_target(dest, FONT_CONFIG_FILENAME):
+            print(f"[!] Refusing unsafe Kitty font target: {dest / FONT_CONFIG_FILENAME}", file=sys.stderr)
+            return 1
+        dest.mkdir(parents=True, exist_ok=True)
+        target = dest / FONT_CONFIG_FILENAME
+        owned = read_receipt(marker)
+        probe = probe_kitty_font(which=shutil.which, run=subprocess.run)
+        content = render_font_conf(probe)
+        rendered_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+        if target.exists():
+            if not target.is_file():
+                print(f"[!] Refusing non-regular Kitty font target: {target}", file=sys.stderr)
+                return 1
+            current_hash = digest(target)
+            expected_hash = owned.get(FONT_CONFIG_FILENAME)
+            if current_hash != expected_hash and current_hash != rendered_hash:
+                print(f"[i] Keeping user-modified {target}")
+                return 0
+
+        atomic_write_text(target, content)
+        owned[FONT_CONFIG_FILENAME] = rendered_hash
+        save_receipt(marker, owned)
+
+        tip = format_fallback_tip(probe)
+        if tip:
+            print(tip)
+    except (OSError, ValueError) as exc:
+        print(f"[!] Kitty font fallback setup failed: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

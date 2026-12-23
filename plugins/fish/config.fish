@@ -2,83 +2,118 @@ if test -f /usr/share/cachyos-fish-config/cachyos-config.fish
     source /usr/share/cachyos-fish-config/cachyos-config.fish
 end
 
-# 代理配置 (Proxy Configuration) — 修改此处以适配你的代理端口
-set -g PROXY_ADDR "127.0.0.1:7890"
+# Idempotently prepend ~/.local/bin without mutating universal fish_user_paths.
+fish_add_path --path --prepend "$HOME/.local/bin"
 
-# 开启代理 (支持自定义端口或地址，如: proxy_on 10808 或 proxy_on 192.168.1.5:7890)
-function proxy_on
-    set -l addr "$PROXY_ADDR"
+# ==============================================================================
+# Proxy Toolchain (delegates to ~/.config/laxland/scripts/proxy-*.bash)
+# ==============================================================================
+function proxy --description 'Manage proxy settings and check connectivity'
+    set -l action status
     if test (count $argv) -gt 0
-        if string match -r '^\d+$' -- $argv[1]
-            set addr "127.0.0.1:$argv[1]"
-        else
-            set addr "$argv[1]"
-        end
+        set action "$argv[1]"
+        set -e argv[1]
     end
-
-    set -gx http_proxy "http://$addr"
-    set -gx https_proxy "http://$addr"
-    set -gx all_proxy "socks5://$addr"
-    set -gx HTTP_PROXY "http://$addr"
-    set -gx HTTPS_PROXY "http://$addr"
-    set -gx ALL_PROXY "socks5://$addr"
-    echo "[+] 终端代理已开启 (Proxy: $addr)"
+    set -l script_dir "$HOME/.config/laxland/scripts"
+    switch "$action"
+        case on
+            set -l script "$script_dir/proxy-env.bash"
+            if not test -f "$script"
+                printf 'Missing proxy helper script: %s\n' "$script" >&2
+                return 1
+            end
+            set -l args $argv
+            if test (count $args) -eq 0; and set -q PROXY_ADDR; and test -n "$PROXY_ADDR"
+                set args "$PROXY_ADDR"
+            end
+            set -l entries (command bash "$script" $args)
+            set -l result $status
+            if test $result -ne 0
+                return $result
+            end
+            for entry in $entries
+                set -l pair (string split --max 1 '=' -- "$entry")
+                set -gx "$pair[1]" "$pair[2]"
+            end
+            printf 'Proxy enabled: %s\n' "$http_proxy"
+        case off
+            if test (count $argv) -ne 0
+                printf 'Usage: proxy off\n' >&2
+                return 2
+            end
+            # Clear proxy endpoints only; keep bypass rules and shadow universal values locally.
+            for name in http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+                set --erase --global "$name"
+                if set --query --universal "$name"
+                    set -gx "$name" ''
+                end
+            end
+            printf 'Proxy disabled. Bypass rules preserved.\n'
+        case status
+            set -l script "$script_dir/proxy-status.bash"
+            if not test -f "$script"
+                printf 'Missing proxy helper script: %s\n' "$script" >&2
+                return 1
+            end
+            command bash "$script" $argv
+        case '*'
+            printf 'Usage: proxy {on|off|status} [options]\n' >&2
+            return 2
+    end
 end
 
-# 关闭代理
-function proxy_off
-    set -e http_proxy
-    set -e https_proxy
-    set -e all_proxy
-    set -e HTTP_PROXY
-    set -e HTTPS_PROXY
-    set -e ALL_PROXY
-    echo "[-] 终端代理已关闭"
+function proxy_on --description 'Alias for proxy on'
+    proxy on $argv
 end
 
-# 查看代理状态
-function proxy_status
-    echo "--- 代理环境变量 (Proxy Env) ---"
-    for var in http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
-        if set -q $var
-            echo "$var: "$$var
-        else
-            echo "$var: [未设置]"
-        end
-    end
+function proxy_off --description 'Alias for proxy off'
+    proxy off $argv
+end
 
-    echo ""
-    echo "--- 连通性测试 (Connectivity) ---"
-    echo -n "测试 Google.com... "
-    set -l start (date +%s%3N)
-    set -l code (curl -I -s --connect-timeout 3 -o /dev/null -w "%{http_code}" https://www.google.com 2>/dev/null)
-    set -l end (date +%s%3N)
-    if test "$code" = "200" -o "$code" = "301" -o "$code" = "302"
-        set -l duration (math $end - $start)
-        echo "成功 (HTTP $code, $duration ms)"
+function proxy_status --description 'Alias for proxy status'
+    proxy status $argv
+end
+
+complete -c proxy -f -n '__fish_use_subcommand' -a 'on off status'
+complete -c proxy -f -n '__fish_seen_subcommand_from status' -l no-check -d 'Show variables without network checks'
+complete -c proxy -f -n '__fish_seen_subcommand_from status' -l ip -d 'Also query the public IP'
+
+# ==============================================================================
+# Generic Shell UX Helpers
+# ==============================================================================
+function y --description 'Open Yazi and follow its final directory'
+    if not command -q yazi
+        printf 'yazi is not installed.\n' >&2
+        return 127
+    end
+    set -l tmp (command mktemp -t yazi-cwd.XXXXXX)
+    or return
+    command yazi $argv --cwd-file="$tmp"
+    set -l result $status
+    set -l cwd
+    read --null -l cwd < "$tmp"
+    command rm -f -- "$tmp"
+    if test $result -eq 0; and test -n "$cwd"; and test "$cwd" != "$PWD"; and test -d "$cwd"
+        builtin cd -- "$cwd"
+        or return
+    end
+    return $result
+end
+
+function ll --wraps ls --description 'List all entries with details'
+    ls -alF $argv
+end
+
+function la --wraps ls --description 'List entries including hidden files'
+    ls -A $argv
+end
+
+function l --wraps ls --description 'List entries in columns'
+    if command -q eza
+        ls -GF $argv
     else
-        echo "失败"
+        ls -CF $argv
     end
-
-    echo -n "测试 GitHub.com... "
-    set -l gh_start (date +%s%3N)
-    set -l gh_code (curl -I -s --connect-timeout 3 -o /dev/null -w "%{http_code}" https://github.com 2>/dev/null)
-    set -l gh_end (date +%s%3N)
-    if test "$gh_code" = "200" -o "$gh_code" = "301" -o "$gh_code" = "302"
-        set -l gh_duration (math $gh_end - $gh_start)
-        echo "成功 (HTTP $gh_code, $gh_duration ms)"
-    else
-        echo "失败"
-    end
-
-    echo ""
-    echo "--- IP 地理位置 (IP Location) ---"
-    curl -s --connect-timeout 3 -m 3 cip.cc 2>/dev/null | head -n 3
-end
-
-function ask_agy
-    proxy_on
-    agy $argv
 end
 
 # ==============================================================================
@@ -107,7 +142,9 @@ function laxhelp --description "Laxland Cheatsheet速查手册"
             set_color -o yellow; echo -n "    laxland update           "; set_color green; echo "-> 更新源码并选择是否部署配置"; set_color normal
             set_color -o yellow; echo -n "    laxland doctor           "; set_color green; echo "-> 插件状态校验与系统体检"; set_color normal
             set_color -o yellow; echo -n "    laxland list [插件]      "; set_color green; echo "-> 查看所有插件及其开关状态"; set_color normal
-            set_color -o yellow; echo -n "    laxland deps apps        "; set_color green; echo "-> 常用软件菜单：Brave、Steam、微信、QQ 等"; set_color normal
+            set_color -o yellow; echo -n "    laxland on / off <插件>  "; set_color green; echo "-> 启用或禁用指定插件（支持 Vault 无损撤回）"; set_color normal
+            set_color -o yellow; echo -n "    laxland use <插件> <形态> "; set_color green; echo "-> 切换插件形态（如 kitty transparent）"; set_color normal
+            set_color -o yellow; echo -n "    laxland deps core        "; set_color green; echo "-> 检查与安装核心依赖"; set_color normal
             set_color -o yellow; echo -n "    laxland snapshot [备注]  "; set_color green; echo "-> 创建配置快照"; set_color normal
             set_color -o yellow; echo -n "    laxland snapshot list    "; set_color green; echo "-> 查看所有历史配置快照"; set_color normal
             set_color -o yellow; echo -n "    laxland snapshot delete  "; set_color green; echo "-> 选择并删除一个或多个快照"; set_color normal
@@ -116,44 +153,56 @@ function laxhelp --description "Laxland Cheatsheet速查手册"
             return
         case proxy
             set_color -o magenta; echo "  网络代理控制"; set_color normal
-            set_color -o yellow; echo -n "    proxy_on [端口/地址]     "; set_color green; echo "-> 开启代理 (默认 127.0.0.1:7890，Starship 实时显示)"; set_color normal
-            set_color -o yellow; echo -n "    proxy_off                "; set_color green; echo "-> 关闭代理 (清除环境变量与 Prompt 标识)"; set_color normal
-            set_color -o yellow; echo -n "    proxy_status             "; set_color green; echo "-> 检查代理连通性、延迟与公网 IP"; set_color normal
+            set_color -o yellow; echo -n "    proxy on [端口|host:port] "; set_color green; echo "-> 开启代理 (默认 127.0.0.1:7890，Starship 实时显示)"; set_color normal
+            set_color -o yellow; echo -n "    proxy off                 "; set_color green; echo "-> 关闭代理 (清除代理变量，保留绕过名单)"; set_color normal
+            set_color -o yellow; echo -n "    proxy status [--no-check] "; set_color green; echo "-> 检查代理环境与连通性 (--ip 同时查询公网 IP)"; set_color normal
+            set_color -o yellow; echo -n "    proxy_on / _off / _status "; set_color green; echo "-> 兼容别名，直接转发到 proxy 子命令"; set_color normal
             return
         case pkg
             set_color -o magenta; echo "  包管理与清理"; set_color normal
-            set_color -o yellow; echo -n "    up / update              "; set_color green; echo "-> 运行 paru/yay/shelly 一键全量更新"; set_color normal
+            set_color -o yellow; echo -n "    up / update              "; set_color green; echo "-> 运行系统与软件包一键全量更新"; set_color normal
             set_color -o yellow; echo -n "    in [包名]                "; set_color green; echo "-> 安装软件包 (无参时自动开启 se 模糊搜索)"; set_color normal
             set_color -o yellow; echo -n "    se [关键字]              "; set_color green; echo "-> 模糊搜索软件包 (支持 aur/pac 前缀) 并 fzf 交互安装"; set_color normal
             set_color -o yellow; echo -n "    un [关键字]              "; set_color green; echo "-> 模糊搜索已安装包并 fzf 交互卸载"; set_color normal
             set_color -o yellow; echo -n "    clean [-n]               "; set_color green; echo "-> 扫描并清理缓存与日志，-n 只预览"; set_color normal
             return
         case keys bind keybindings
-            set_color -o magenta; echo "  Niri 桌面核心快捷键"; set_color normal
+            set_color -o magenta; echo "  桌面核心快捷键 (Niri / Umbriel / Mango 统一)"; set_color normal
             set_color -o blue; echo -n "    Mod + Return             "; set_color green; echo "-> 启动 Kitty 终端"; set_color normal
             set_color -o blue; echo -n "    Mod + R / Mod + E        "; set_color green; echo "-> 启动 Noctalia Launcher / Nautilus"; set_color normal
-            set_color -o blue; echo -n "    Mod + Q / Mod+Shift+Q    "; set_color green; echo "-> 关闭当前窗口 / 退出桌面会话"; set_color normal
+            set_color -o blue; echo -n "    Mod + Q / Mod+Shift+Q    "; set_color green; echo "-> 关闭当前窗口 (防连杀) / 退出桌面会话"; set_color normal
+            set_color -o blue; echo -n "    Mod + 方向               "; set_color green; echo "-> 切换焦点 (Niri/Umbriel 智能跨屏跨区)"; set_color normal
+            set_color -o blue; echo -n "    Mod + Shift + 方向       "; set_color green; echo "-> 携带当前窗口移动 (智能跨屏/跨区)"; set_color normal
+            set_color -o blue; echo -n "    Mod + Ctrl + 方向        "; set_color green; echo "-> 屏内精准微调/交换 (绝不跨屏)"; set_color normal
+            set_color -o blue; echo -n "    Mod + Shift+Ctrl + 方向  "; set_color green; echo "-> 强制甩到相邻显示器"; set_color normal
+            set_color -o blue; echo -n "    Mod + C                  "; set_color green; echo "-> 居中当前窗口 / 列"; set_color normal
+            set_color -o blue; echo -n "    Mod + 1..9 / Shift+1..9  "; set_color green; echo "-> 切换工作区 / 携带窗口到工作区"; set_color normal
             set_color -o blue; echo -n "    Mod + Tab                "; set_color green; echo "-> 切换工作区概览 (Overview)"; set_color normal
             set_color -o blue; echo -n "    Mod + Space              "; set_color green; echo "-> 切换预设列宽比例"; set_color normal
             set_color -o blue; echo -n "    Mod + T / Shift+T        "; set_color green; echo "-> 切换浮动平铺 / 浮动层焦点穿透"; set_color normal
-            set_color -o blue; echo -n "    Mod + G                  "; set_color green; echo "-> 切换标签页列模式 (Tabbed Group)"; set_color normal
-            set_color -o blue; echo -n "    Mod + F / Shift+F        "; set_color green; echo "-> 最大化列宽 / 全屏窗口"; set_color normal
+            set_color -o blue; echo -n "    Mod + G / Mod + , .      "; set_color green; echo "-> 标签页列模式 / 合并或拆出窗口到左/右列"; set_color normal
+            set_color -o blue; echo -n "    Mod + F / Shift+F        "; set_color green; echo "-> 最大化窗口 / 全屏窗口"; set_color normal
             set_color -o blue; echo -n "    Mod + W / Ctrl+W         "; set_color green; echo "-> 壁纸选择器 (静态+动态) / 随机换壁纸"; set_color normal
             set_color -o blue; echo -n "    Mod + N                  "; set_color green; echo "-> 切换护眼暖色温模式"; set_color normal
             set_color -o blue; echo -n "    Mod + ~                  "; set_color green; echo "-> 切换 Kitty Scratchpad 浮动终端"; set_color normal
             set_color -o blue; echo -n "    Mod + A / Mod + 鼠标前侧键 "; set_color green; echo "-> 呼出 Orbit 矢量星环启动器"; set_color normal
             set_color -o blue; echo -n "    Alt + E                  "; set_color green; echo "-> 划词翻译 (在指针下方弹出译文浮窗)"; set_color normal
             set_color -o blue; echo -n "    Mod + L                  "; set_color green; echo "-> 锁定屏幕 (Noctalia Lock)"; set_color normal
-            set_color -o blue; echo -n "    Mod + Shift + S / Print  "; set_color green; echo "-> 交互式区域截图"; set_color normal
-            set_color -o blue; echo -n "    Mod + Shift + R          "; set_color green; echo "-> 重载 Niri 桌面配置"; set_color normal
-            set_color -o blue; echo -n "    Mod + Slash (/)          "; set_color green; echo "-> 显示 Niri 原生按键覆盖层"; set_color normal
+            set_color -o blue; echo -n "    Mod + Shift + S / Print  "; set_color green; echo "-> 区域截图 (冻结框选标注)"; set_color normal
+            set_color -o blue; echo -n "    Mod + Ctrl + S / Ctrl+Print "; set_color green; echo "-> 全屏截图并直接复制剪贴板"; set_color normal
+            set_color -o blue; echo -n "    Alt + Print              "; set_color green; echo "-> 当前窗口截图"; set_color normal
+            set_color -o blue; echo -n "    Mod + Esc                "; set_color green; echo "-> 切换快捷键抑制状态"; set_color normal
+            set_color -o blue; echo -n "    Mod + Shift + R          "; set_color green; echo "-> 重载桌面配置"; set_color normal
+            set_color -o blue; echo -n "    Mod + Slash (/)          "; set_color green; echo "-> 显示原生按键覆盖层"; set_color normal
             return
         case shell
-            set_color -o magenta; echo "  终端补全与 fzf"; set_color normal
+            set_color -o magenta; echo "  终端补全、文件导航与 fzf"; set_color normal
             set_color -o blue; echo -n "    Tab                      "; set_color green; echo "-> 采纳补全 / 触发列表补全"; set_color normal
             set_color -o blue; echo -n "    Ctrl + R                 "; set_color green; echo "-> fzf 模糊搜索历史命令"; set_color normal
-            set_color -o blue; echo -n "    Ctrl + Alt + F           "; set_color green; echo "-> fzf 模糊查找文件"; set_color normal
+            set_color -o blue; echo -n "    Ctrl + Alt + F           "; set_color green; echo "-> fzf 模糊查找文件 (自动适配 bat/batcat/cat)"; set_color normal
             set_color -o blue; echo -n "    Ctrl + Alt + L / S       "; set_color green; echo "-> fzf 浏览 Git Log / Status"; set_color normal
+            set_color -o blue; echo -n "    ll / la / l              "; set_color green; echo "-> 目录列表简写 (自动兼容 eza 与 ls)"; set_color normal
+            set_color -o blue; echo -n "    y                        "; set_color green; echo "-> 启动 Yazi 并在退出时跟随目标目录"; set_color normal
             return
     end
 
@@ -171,8 +220,8 @@ function laxhelp --description "Laxland Cheatsheet速查手册"
         set -l choices \
             "1. cli    Laxland CLI & 配置快照" \
             "2. proxy  网络代理控制 (Proxy)" \
-            "3. pkg    包管理与缓存清理 (Shelly)" \
-            "4. keys   Niri 桌面核心快捷键" \
+            "3. pkg    包管理与缓存清理" \
+            "4. keys   桌面核心快捷键" \
             "5. shell  终端自动补全与 fzf 导航" \
             "6. all    显示全量手册 (Full Cheatsheet)"
 
@@ -194,6 +243,17 @@ end
 if status is-interactive
     # No greeting
     set fish_greeting
+
+    # Cross-distro fzf.fish file preview fallback (preserve any user-set command).
+    if not set -q fzf_preview_file_cmd
+        if command -q bat
+            set -g fzf_preview_file_cmd bat --style=numbers --color=always
+        else if command -q batcat
+            set -g fzf_preview_file_cmd batcat --style=numbers --color=always
+        else
+            set -g fzf_preview_file_cmd cat -n
+        end
+    end
 
     # Tab 智能自动补全：优先采纳灰色历史建议，无建议时触发 Tab 列表补全
     # 注：必须用 commandline --showing-suggestion 判断，不能用 -f accept-autosuggestion
@@ -225,7 +285,7 @@ if status is-interactive
     alias celar "printf '\033[2J\033[3J\033[1;1H'"
     alias claer "printf '\033[2J\033[3J\033[1;1H'"
 
-    function up --description "一键系统与软件包更新 (Arch / CachyOS)"
+    function up --description "一键系统与软件包更新"
         laxland pkg upgrade $argv
     end
     alias update='up'
@@ -301,7 +361,7 @@ if status is-interactive
             laxland pkg remove $pkgs
         end
     end
-    
+
     if command -v eza &>/dev/null
         if test "$TERM" != "linux"
             alias ls 'eza --icons=auto'

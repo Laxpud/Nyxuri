@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Remove unchanged Kitty font.conf produced by font-fallback and clear its receipt."""
+import sys
+from contextlib import suppress
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from font_files import (
+    digest,
+    is_safe_regular_target,
+    kitty_paths,
+    read_receipt,
+    save_receipt,
+)
+from laxland.system.kitty_font import FONT_CONFIG_FILENAME
+
+
+def main() -> int:
+    dest, vault, marker = kitty_paths()
+    try:
+        owned = read_receipt(marker)
+        expected = owned.get(FONT_CONFIG_FILENAME)
+        if expected:
+            for directory, prune_empty in ((dest, True), (vault, False)):
+                if not directory.is_dir() or not is_safe_regular_target(directory, FONT_CONFIG_FILENAME):
+                    continue
+                target = directory / FONT_CONFIG_FILENAME
+                if target.is_file() and digest(target) == expected:
+                    target.unlink()
+                    if prune_empty:
+                        with suppress(OSError):
+                            directory.rmdir()
+        save_receipt(marker, {})
+    except (OSError, ValueError) as exc:
+        print(f"[!] Kitty font fallback cleanup failed: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

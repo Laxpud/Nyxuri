@@ -190,7 +190,8 @@ class TestDesktopBlueprints(unittest.TestCase):
                              {"enable_ddcutil", "builtin_ids"})
             for form in ("kitty.conf", "__forms__/transparent/kitty.conf"):
                 kitty = (PLUGINS / "kitty" / form).read_text()
-                self.assertNotIn("mouse_map ctrl+scroll", kitty)
+                self.assertIn("mouse_map ctrl+scroll_up change_font_size all +1.0", kitty)
+                self.assertIn("mouse_map ctrl+scroll_down change_font_size all -1.0", kitty)
                 for key in ("equal", "minus", "0"):
                     self.assertIn(f"map ctrl+{key} change_font_size", kitty)
             niri = (PLUGINS / "niri/config.kdl").read_text()

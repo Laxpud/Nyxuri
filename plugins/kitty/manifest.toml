@@ -3,7 +3,9 @@ schemaVersion = 1
 id = "kitty"
 kinds = ["config"]
 description = { zh = "Kitty 终端配置（支持透明度等多种形态切换）", en = "Kitty terminal config with switchable transparency forms" }
-preserve = ["current-theme.conf", "themes/noctalia.conf", "themes/laxland.conf"]
+post_install = "font-fallback"
+post_remove = "remove-font-fallback"
+preserve = ["current-theme.conf", "themes/noctalia.conf", "themes/laxland.conf", "font.conf"]
 
 [forms]
 reload = ["pkill", "-SIGUSR1", "-x", "kitty"]
