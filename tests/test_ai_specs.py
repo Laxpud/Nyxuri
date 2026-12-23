@@ -628,25 +628,27 @@ class TestAISpecs(unittest.TestCase):
         """Whole-axis forms and slot axes must adhere to the documented contract."""
         from laxland.deploy.forms import collect_forms
         from laxland.deploy.forms import list_slots
+        from tests.utils import TempEnv
 
-        kitty_forms = [name for name, _, _ in collect_forms("kitty")]
-        self.assertIn("default", kitty_forms)
-        self.assertIn("transparent", kitty_forms)
+        with TempEnv():
+            kitty_forms = [name for name, _, _ in collect_forms("kitty")]
+            self.assertIn("default", kitty_forms)
+            self.assertIn("transparent", kitty_forms)
 
-        niri_forms = [name for name, _, _ in collect_forms("niri")]
-        self.assertEqual(niri_forms, ["default"])
+            niri_forms = [name for name, _, _ in collect_forms("niri")]
+            self.assertEqual(niri_forms, ["default"])
 
-        slots = list_slots("niri")
-        self.assertIn("glow", slots)
-        self.assertIn("effects", slots)
-        self.assertEqual(
-            set(slots["glow"]["variants"]),
-            {"default", "glow", "glow-material-you"},
-        )
-        self.assertEqual(
-            set(slots["effects"]["variants"]),
-            {"default", "xray-blur"},
-        )
+            slots = list_slots("niri")
+            self.assertIn("glow", slots)
+            self.assertIn("effects", slots)
+            self.assertEqual(
+                set(slots["glow"]["variants"]),
+                {"default", "glow", "glow-material-you"},
+            )
+            self.assertEqual(
+                set(slots["effects"]["variants"]),
+                {"default", "xray-blur"},
+            )
 
 
 if __name__ == "__main__":

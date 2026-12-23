@@ -87,16 +87,20 @@ class TestGenDeps(unittest.TestCase):
         self.assertNotIn("quickshell", self.opt_names)
 
     def test_optional_unit_packages_stay_optdepends(self):
-        # Optional plugins (zed/fcitx5-rime/greeter/mango) are optdepends —
+        # Optional plugins (zed/fcitx5-rime/greeter/mango/nautilus/mpv) are optdepends —
         # nothing they declare may re-enter hard depends.
-        for pkg in ("zed", "rime-ice-git", "greetd", "noctalia-greeter", "mangowm"):
+        for pkg in ("zed", "rime-ice-git", "greetd", "noctalia-greeter", "mangowm",
+                    "nautilus", "python-nautilus", "ffmpegthumbnailer", "mpv", "mpv-mpris"):
             self.assertNotIn(pkg, self.depends)
             self.assertIn(pkg, self.opt_names)
+        labels = dict(self.optdepends)
+        self.assertEqual(labels["nautilus"], "Nautilus")
+        self.assertEqual(labels["mpv"], "mpv")
 
     def test_catalog_shortcut_apps_stay_out_of_pkgbuild(self):
         # catalog.toml is the `deps apps` menu — recommended install
         # shortcuts are not package dependencies and must never leak.
-        for shortcut in ("nautilus", "mission-center", "kdenlive",
+        for shortcut in ("mission-center", "kdenlive",
                          "libreoffice-fresh", "lutris", "motrix", "obs-studio",
                          "protonplus", "steam", "telegram-desktop",
                          "visual-studio-code-bin", "brave-origin-bin",

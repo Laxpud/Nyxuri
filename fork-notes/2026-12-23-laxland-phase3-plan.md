@@ -149,22 +149,22 @@
 ## 5. 分阶段执行路线
 
 ### Step 1：分支起手与减法瘦身（串行，在 `dev` 上）
-- [ ] 从当前 `laxpud` 切出新分支 `dev`。
-- [ ] 删除 `shell/`、`tools/prepare-pr.py`、`.pr-exclude`；保留并精简 `plugins/zed/settings.json`（移除 `LXGW WenKai Mono`，设置 `terminal.font_size: 16.0` 与 `soft_wrap: "editor_width"`）。
-- [ ] 清理引用已删模块的测试与入口，确认当前定向单测全绿。
+- [x] 从当前 `laxpud` 切出新分支 `dev`。
+- [x] 删除 `shell/`、`tools/prepare-pr.py`、`.pr-exclude`；保留并精简 `plugins/zed/settings.json`（移除 `LXGW WenKai Mono`，设置 `terminal.font_size: 16.0` 与 `soft_wrap: "editor_width"`）。
+- [x] 清理引用已删模块的测试与入口，确认当前定向单测全绿。
 
 ### Step 2：全栈改名 `laxland` 与中性插件名（串行）
-- [ ] 完成 `nyxuri` → `laxland` 全栈改名（源码包、CLI、`install.sh`、`packaging/`、插件脚本与模板、路径常量、单测与测试夹具）。
-- [ ] 重命名插件：`laxpud-gtk` → `gtk-theme`、`laxpud-qt` → `qt-theme`、`laxpud-icons` → `icons`。
-- [ ] 运行全量单测 + `HOME=$(mktemp -d)` 沙箱部署，锁定零断链的 `laxland` 干净基线。
+- [x] 完成 `nyxuri` → `laxland` 全栈改名（源码包、CLI、`install.sh`、`packaging/`、插件脚本与模板、路径常量、单测与测试夹具）。
+- [x] 重命名插件：`laxpud-gtk` → `gtk-theme`、`laxpud-qt` → `qt-theme`、`laxpud-icons` → `icons`。
+- [x] 运行全量单测 + `HOME=$(mktemp -d)` 沙箱部署，锁定零断链的 `laxland` 干净基线。
 
 ### Step 3：四大功能块并行改造（适合 `/swarm` 4 Worker + 1 Verifier）
 基线稳定后按互不撞文件边界拆成 4 条并行线：
-- [ ] **Track A（三 WM 键位与规则）**：统一 `niri` / `umbriel` / `mango` 键位矩阵、截图网关 `shell-action.sh`、Niri 升格与 Mango Nautilus 浮动规则。
-- [ ] **Track B（`nautilus` & `mpv` 新插件）**：拆分并实现 `plugins/nautilus/`（含右键打开终端 Python 扩展与目录 MIME）与 `plugins/mpv/`（配置模板、`__custom__`、视频 MIME 与 Noctalia 配色对接）。
-- [ ] **Track C（`fish` & `kitty` 升级）**：Fish 收编 `proxy` 工具链与通用函数/补全并清理 `ask_agy`/`laxhelp`；Kitty 升格 `Ctrl+滚轮` 与 `Maple Mono NF CN` 探测回退 `JetBrains Mono` 机制。
-- [ ] **Track D（Fedora RPM Fusion + Terra 交互预检）**：实现预检探测、清晰提示与用户授权门禁，补齐 `tests/pkg/` 单测覆盖。
-- [ ] **Verifier 交叉验收**：逐线核对 diff、契约不变量（零软链、`__custom__` 保留、`/home/user` 占位符、参数形状断言）并跑全量单测 + 沙箱 `on/off` 撤回测试。
+- [x] **Track A（三 WM 键位与规则）**：统一 `niri` / `umbriel` / `mango` 键位矩阵、截图网关 `shell-action.sh`、Niri 升格与 Mango Nautilus 浮动规则。
+- [x] **Track B（`nautilus` & `mpv` 新插件）**：拆分并实现 `plugins/nautilus/`（含右键打开终端 Python 扩展与目录 MIME）与 `plugins/mpv/`（配置模板、`__custom__`、视频 MIME 与 Noctalia 配色对接）。
+- [x] **Track C（`fish` & `kitty` 升级）**：Fish 收编 `proxy` 工具链与通用函数/补全并清理 `ask_agy`/`laxhelp`；Kitty 升格 `Ctrl+滚轮` 与 `Maple Mono NF CN` 探测回退 `JetBrains Mono` 机制。
+- [x] **Track D（Fedora RPM Fusion + Terra 交互预检）**：实现预检探测、清晰提示与用户授权门禁，补齐 `tests/pkg/` 单测覆盖。
+- [x] **Verifier 交叉验收**：逐线核对 diff、契约不变量（零软链、`__custom__` 保留、`/home/user` 占位符、参数形状断言）并跑全量单测 + 沙箱 `on/off` 撤回测试。
 
 ### Step 4：本机联调与 `Laxpud/dotfiles` 同步收口
 - [ ] 本机 Ubuntu 切换并验证 `laxland` 部署与 `laxland doctor` 全绿。

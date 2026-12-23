@@ -330,6 +330,29 @@ def _check_fisher(env) -> None:
     else:
         print(msg("doctor_warn", text("Fisher: 缺少 ~/.config/fish/fish_plugins", "Fisher: ~/.config/fish/fish_plugins is missing")))
 
+
+def _check_kitty_font(env) -> None:
+    """Read-only check for Kitty's preferred font family and fallback status."""
+    if _plugin_state("kitty") != "enabled":
+        return
+    from laxland.system import kitty_font
+
+    probe = kitty_font.probe_kitty_font()
+    if probe.preferred_installed:
+        print(msg("doctor_ok", text(
+            f"Kitty 字体: {probe.preferred} 已安装",
+            f"Kitty font: {probe.preferred} is installed",
+        )))
+        return
+
+    reason = f" ({probe.error})" if probe.error else ""
+    print(msg("doctor_warn", text(
+        f"Kitty 字体: 缺少 {probe.preferred}{reason}，回退至 {probe.fallback}"
+        f"（安装 {probe.preferred} 后运行 {_enable_hint('kitty')} 自动切换）",
+        f"Kitty font: {probe.preferred} is missing{reason}; falling back to {probe.fallback}"
+        f" (install {probe.preferred} and re-run {_enable_hint('kitty')} to switch automatically)",
+    )))
+
 def _check_audio(env) -> None:
     if shutil.which("wpctl"):
         print(msg("doctor_ok", text("音频控制: wpctl (WirePlumber) 可用", "Audio Control: wpctl (WirePlumber) is available")))
@@ -560,6 +583,7 @@ DOCTOR_SECTIONS = [
     ]),
     ("doctor_sec_extensions", [
         _check_fisher,
+        _check_kitty_font,
         _check_fcitx_skin,
         _check_gtk_theme,
         _check_greeter,

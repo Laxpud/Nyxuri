@@ -100,7 +100,14 @@ class TempEnv:
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = val
-        # Reset cached Environment so subsequent code uses real HOME
+        # Reset cached Environment and module caches so subsequent tests never
+        # see synthetic temp-dir state or deleted temp paths.
         core._ENV = None
+        core._PICS_DIR_CACHE = None
+        core._XDG_DIR_CACHE.clear()
+        import laxland.deploy.deploy as _deploy_core
+        import laxland.deploy.manifest as _deploy_manifest
+        _deploy_core._CONFIG_ITEMS_CACHE = []
+        _deploy_manifest._MANIFEST_CACHE = None
         self._tmp.cleanup()
         return False

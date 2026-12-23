@@ -494,6 +494,24 @@ class TestFedoraDoctorAndPreflight(unittest.TestCase):
         ])
         pkg_install.assert_called_once_with(["mpv"])
 
+    def test_shipped_nautilus_and_mpv_manifests_map_to_rpmfusion_free(self):
+        from laxland.deploy import catalog
+
+        nautilus_reqs = platform.resolve_requirements(catalog.load_plugin("nautilus"), "fedora")
+        mpv_reqs = platform.resolve_requirements(catalog.load_plugin("mpv"), "fedora")
+        self.assertTrue(nautilus_reqs.supported)
+        self.assertTrue(mpv_reqs.supported)
+
+        missing = platform.missing_fedora_repos(
+            plugins={"nautilus": nautilus_reqs, "mpv": mpv_reqs},
+            enabled={"fedora", "updates"},
+            release_version="44",
+            manager="dnf",
+        )
+        self.assertEqual([r.id for r in missing], ["rpmfusion-free"])
+        self.assertEqual(set(missing[0].plugins), {"nautilus", "mpv"})
+        self.assertEqual(set(missing[0].packages), {"ffmpegthumbnailer", "mpv", "mpv-mpris"})
+
 
 if __name__ == "__main__":
     unittest.main()
