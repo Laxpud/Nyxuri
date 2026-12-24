@@ -45,7 +45,7 @@ update 报告逐插件提示 `nyxuri on <plugin>` 收编。
 `preserve_custom=False` 是回滚的精确恢复模式，不继承当前配置的自定义内容。
 
 Dunder 的新定位（#139 之后）：**只有模板 include 链按名引用的槽位才需要它**
-（如 `input__custom__.kdl` 被 `config.kdl` 引用）。用户**自放的文件不再需要任何后缀**——
+（如 `__custom__.kdl` 被 `config.kdl` 引用）。用户**自放的文件不再需要任何后缀**——
 状态基线自动认领为未登记内容。保留与加载解耦不变：引擎只管"保留"，应用各自"加载"
 （多文件模块化在主自定义文件里再 `include` 即可）。
 

@@ -242,8 +242,83 @@ class TestNautilusOpenTerminalExtension(unittest.TestCase):
             self.assertFalse(self.mod.launch_terminal(str(Path(tmpdir) / "nope"), popen=fake_popen))
 
     def test_menu_label_and_file_info_resolution(self):
-        self.assertEqual(self.mod.menu_label({"LANG": "zh_CN.UTF-8"})[0], "在终端中打开")
-        self.assertEqual(self.mod.menu_label({"LANG": "en_US.UTF-8"})[0], "Open in Terminal")
+        kitty_which = lambda cmd: "/usr/bin/kitty" if cmd == "kitty" else None
+        ghostty_which = lambda cmd: "/usr/bin/ghostty" if cmd == "ghostty" else None
+        xdg_which = lambda cmd: "/usr/bin/xdg-terminal-exec" if cmd == "xdg-terminal-exec" else None
+        none_which = lambda _cmd: None
+        multi_which = lambda cmd: {
+            "alacritty": "/usr/bin/alacritty",
+            "wezterm": "/usr/bin/wezterm",
+            "foot": "/usr/bin/foot",
+            "konsole": "/usr/bin/konsole",
+            "gnome-terminal": "/usr/bin/gnome-terminal",
+            "my-custom_term": "/usr/local/bin/my-custom_term",
+            "kitty": "/usr/bin/kitty",
+        }.get(cmd)
+
+        # Default kitty resolution (zh & en)
+        self.assertEqual(
+            self.mod.menu_label({"LANG": "zh_CN.UTF-8"}, which=kitty_which),
+            ("在 Kitty 中打开", "在此目录中打开 Kitty"),
+        )
+        self.assertEqual(
+            self.mod.menu_label({"LANG": "en_US.UTF-8"}, which=kitty_which),
+            ("Open in Kitty", "Open Kitty in this directory"),
+        )
+
+        # Fallback ghostty resolution (zh & en)
+        self.assertEqual(
+            self.mod.menu_label({"LANG": "zh_CN.UTF-8"}, which=ghostty_which),
+            ("在 Ghostty 中打开", "在此目录中打开 Ghostty"),
+        )
+        self.assertEqual(
+            self.mod.menu_label({"LANG": "en_US.UTF-8"}, which=ghostty_which),
+            ("Open in Ghostty", "Open Ghostty in this directory"),
+        )
+
+        # Explicit $TERMINAL known mappings & custom title-cased binary
+        self.assertEqual(
+            self.mod.menu_label({"LANG": "zh_CN.UTF-8", "TERMINAL": "alacritty"}, which=multi_which)[0],
+            "在 Alacritty 中打开",
+        )
+        self.assertEqual(
+            self.mod.menu_label({"LANG": "en_US.UTF-8", "TERMINAL": "wezterm"}, which=multi_which)[0],
+            "Open in WezTerm",
+        )
+        self.assertEqual(
+            self.mod.menu_label({"LANG": "zh_CN.UTF-8", "TERMINAL": "gnome-terminal"}, which=multi_which)[0],
+            "在 GNOME Terminal 中打开",
+        )
+        self.assertEqual(
+            self.mod.menu_label({"LANG": "en_US.UTF-8", "TERMINAL": "foot"}, which=multi_which)[0],
+            "Open in Foot",
+        )
+        self.assertEqual(
+            self.mod.menu_label({"LANG": "en_US.UTF-8", "TERMINAL": "konsole"}, which=multi_which)[0],
+            "Open in Konsole",
+        )
+        self.assertEqual(
+            self.mod.menu_label({"LANG": "en_US.UTF-8", "TERMINAL": "my-custom_term --flag"}, which=multi_which)[0],
+            "Open in My Custom Term",
+        )
+
+        # Generic fallback only for xdg-terminal-exec or when no terminal is found
+        self.assertEqual(
+            self.mod.menu_label({"LANG": "zh_CN.UTF-8"}, which=xdg_which),
+            ("在终端中打开", "在此目录中打开终端"),
+        )
+        self.assertEqual(
+            self.mod.menu_label({"LANG": "en_US.UTF-8"}, which=xdg_which),
+            ("Open in Terminal", "Open a terminal in this directory"),
+        )
+        self.assertEqual(
+            self.mod.menu_label({"LANG": "zh_CN.UTF-8"}, which=none_which)[0],
+            "在终端中打开",
+        )
+        self.assertEqual(
+            self.mod.menu_label({"LANG": "en_US.UTF-8"}, which=none_which)[0],
+            "Open in Terminal",
+        )
 
         class _Loc:
             def __init__(self, path):

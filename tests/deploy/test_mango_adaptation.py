@@ -29,10 +29,25 @@ class TestMangoAdaptation(unittest.TestCase):
         """Validate config.conf syntax with mango -p if mango binary is available."""
         if not shutil.which("mango"):
             self.skipTest("mango binary not installed")
-        conf_path = self.mango_src / "config.conf"
+        dest = get_env().config_dir / "mango"
+        shutil.copytree(self.mango_src, dest)
+        conf_path = dest / "config.conf"
         self.assertTrue(conf_path.is_file())
         res = subprocess.run(["mango", "-c", str(conf_path), "-p"], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, f"mango -p failed: {res.stderr}")
+
+    def test_mango_deploys_input_conf_without_symlinks(self):
+        """Deploying mango copies input.conf cleanly as a regular file."""
+        from laxland.deploy.engine import plugin_on
+
+        steps = plugin_on("mango", config_only=True)
+        self.assertTrue(steps and all(s.ok for s in steps), steps)
+        deployed_input = get_env().config_dir / "mango" / "input.conf"
+        deployed_cfg = get_env().config_dir / "mango" / "config.conf"
+        self.assertTrue(deployed_input.is_file())
+        self.assertFalse(deployed_input.is_symlink())
+        self.assertNotIn("-0.72", deployed_input.read_text(encoding="utf-8"))
+        self.assertIn("source=~/.config/mango/input.conf", deployed_cfg.read_text(encoding="utf-8"))
     def test_mango_manifest_contract(self):
         """Verify manifest.toml parameters for mango."""
         m = load_manifest(self.mango_src)

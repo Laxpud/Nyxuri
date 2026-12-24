@@ -167,8 +167,8 @@
 - [x] **Verifier 交叉验收**：逐线核对 diff、契约不变量（零软链、`__custom__` 保留、`/home/user` 占位符、参数形状断言）并跑全量单测 + 沙箱 `on/off` 撤回测试。
 
 ### Step 4：本机联调与 `Laxpud/dotfiles` 同步收口
-- [ ] 本机 Ubuntu 切换并验证 `laxland` 部署与 `laxland doctor` 全绿。
-- [ ] 按第 4 节清单同步清理 `Laxpud/dotfiles` 重复配置，确认 `chezmoi diff` 与 `laxland doctor` 双端零冲突。
+- [x] 本机 Ubuntu 切换并验证 `laxland` 部署与 `laxland doctor` 全绿。
+- [x] 按第 4 节清单同步清理 `Laxpud/dotfiles` 重复配置，确认 `chezmoi diff` 与 `laxland doctor` 双端零冲突。
 
 ### Step 5：文档重写、分支切正与 Fedora 实机验收（改造稳定后）
 - [ ] 重写独立对外分享 `README.md` / `README.zh-CN.md`（Arch/Ubuntu/Fedora 矩阵、第三方源说明、快速试装与 Vault 撤回、致谢上游 `ech678/Nyxuri`）与 `AGENTS.md`（对齐 `main`/`dev` 规则），精简重组文档目录。

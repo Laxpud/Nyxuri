@@ -2,8 +2,8 @@
 include "monitor.kdl"
 // 动态引入视觉特效样式 (普通模式 vs 护眼模式)
 include "effects.kdl"
-// 引入输入设备与手势配置 (受 Dunder Protocol 保护，更新自动保留)
-include optional=true "input__custom__.kdl"
+// 引入硬件中立的输入设备与手势配置 (个人鼠标灵敏度请写在 __custom__.kdl)
+include "input.kdl"
 // 引入布局设置
 include "layout.kdl"
 // 引入焦点环与阴影光晕零件 (default / glow / glow-material-you)

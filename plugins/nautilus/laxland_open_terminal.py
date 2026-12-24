@@ -13,7 +13,50 @@ import subprocess
 from urllib.parse import unquote, urlparse
 
 
-def menu_label(env: dict[str, str] | None = None) -> tuple[str, str]:
+TERMINAL_DISPLAY_NAMES: dict[str, str] = {
+    "kitty": "Kitty",
+    "ghostty": "Ghostty",
+    "alacritty": "Alacritty",
+    "wezterm": "WezTerm",
+    "wezterm-gui": "WezTerm",
+    "foot": "Foot",
+    "footclient": "Foot",
+    "konsole": "Konsole",
+    "gnome-terminal": "GNOME Terminal",
+    "xfce4-terminal": "XFCE Terminal",
+    "tilix": "Tilix",
+    "terminator": "Terminator",
+    "rio": "Rio",
+    "warp-terminal": "Warp",
+    "ptyxis": "Ptyxis",
+    "kgx": "Console",
+}
+
+
+def resolve_terminal_name(
+    *,
+    env: dict[str, str] | None = None,
+    which=shutil.which,
+) -> str | None:
+    """Return a human-friendly terminal display name, or None for generic fallback."""
+    argv = resolve_terminal_command(".", env=env, which=which)
+    if not argv:
+        return None
+    base = os.path.basename(argv[0])
+    key = base.lower()
+    if key == "xdg-terminal-exec":
+        return None
+    if key in TERMINAL_DISPLAY_NAMES:
+        return TERMINAL_DISPLAY_NAMES[key]
+    cleaned = " ".join(part.capitalize() for part in base.replace("_", "-").split("-") if part)
+    return cleaned or None
+
+
+def menu_label(
+    env: dict[str, str] | None = None,
+    *,
+    which=shutil.which,
+) -> tuple[str, str]:
     """Return localized (label, tooltip) for the menu item."""
     source = os.environ if env is None else env
     lang = (
@@ -22,8 +65,13 @@ def menu_label(env: dict[str, str] | None = None) -> tuple[str, str]:
         or source.get("LANG")
         or ""
     ).lower()
+    terminal_name = resolve_terminal_name(env=source, which=which)
     if lang.startswith("zh"):
+        if terminal_name:
+            return (f"在 {terminal_name} 中打开", f"在此目录中打开 {terminal_name}")
         return ("在终端中打开", "在此目录中打开终端")
+    if terminal_name:
+        return (f"Open in {terminal_name}", f"Open {terminal_name} in this directory")
     return ("Open in Terminal", "Open a terminal in this directory")
 
 

@@ -19,6 +19,14 @@
 //     open-floating true
 // }
 //
+// Personal mouse sensitivity / 个人鼠标灵敏度：
+//
+// input {
+//     mouse {
+//         accel-speed 0.0   // range: -1.0 .. 1.0
+//     }
+// }
+//
 // Custom key bindings / 自定义快捷键：
 //
 // This file loads AFTER binds.kdl, so binds here OVERRIDE template binds

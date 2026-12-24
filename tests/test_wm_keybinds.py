@@ -444,6 +444,112 @@ class TestNiriUpgrades(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 0, f"niri validate failed:\n{res.stderr}\n{res.stdout}")
 
+    def test_niri_validate_accepts_custom_mouse_accel_override(self):
+        if not shutil.which("niri"):
+            self.skipTest("niri binary not installed")
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td) / "niri"
+            shutil.copytree(_NIRI_DIR, dest)
+            shutil.copyfile(dest / "effects_normal.kdl", dest / "effects.kdl")
+            (dest / "__custom__.kdl").write_text(
+                "input {\n    mouse {\n        accel-speed -0.72\n    }\n}\n",
+                encoding="utf-8",
+            )
+            res = subprocess.run(
+                ["niri", "validate", "-c", str(dest / "config.kdl")],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, f"niri validate with __custom__ override failed:\n{res.stderr}\n{res.stdout}")
+
+
+class TestThreeWmInputParity(unittest.TestCase):
+    """Contract tests for Plan A: hardware-neutral input.* + personal sensitivity in __custom__.*."""
+
+    def test_all_three_wms_ship_hardware_neutral_input_files(self):
+        self.assertFalse((_NIRI_DIR / "input__custom__.kdl").exists())
+        for path in (
+            _NIRI_DIR / "input.kdl",
+            _UMBRIEL_DIR / "input.toml",
+            _MANGO_DIR / "input.conf",
+        ):
+            self.assertTrue(path.is_file(), f"Missing hardware-neutral input template: {path}")
+            content = path.read_text(encoding="utf-8")
+            self.assertNotIn("-0.72", content, f"{path.name} must not hardcode personal sensitivity")
+
+        # Neither main config nor __custom__ templates should hardcode -0.72
+        for path in (
+            _NIRI_DIR / "config.kdl",
+            _NIRI_DIR / "__custom__.kdl",
+            _UMBRIEL_DIR / "config.toml",
+            _UMBRIEL_DIR / "__custom__.toml",
+            _MANGO_DIR / "config.conf",
+            _MANGO_DIR / "__custom__.conf",
+        ):
+            self.assertNotIn("-0.72", path.read_text(encoding="utf-8"), f"{path} must not hardcode -0.72")
+
+    def test_input_loaded_before_custom_on_all_three_wms(self):
+        # Niri
+        niri_cfg = (_NIRI_DIR / "config.kdl").read_text(encoding="utf-8")
+        self.assertNotIn("input__custom__.kdl", niri_cfg)
+        niri_in = niri_cfg.index('include "input.kdl"')
+        niri_custom = niri_cfg.index('include "__custom__.kdl"')
+        self.assertLess(niri_in, niri_custom)
+
+        # Umbriel
+        umb_cfg = tomllib.loads((_UMBRIEL_DIR / "config.toml").read_text(encoding="utf-8"))
+        self.assertIn("input.toml", umb_cfg["include"]["files"])
+        self.assertIn("__custom__.toml", umb_cfg["include"]["optional"]["files"])
+
+        # Mango
+        mango_cfg = (_MANGO_DIR / "config.conf").read_text(encoding="utf-8")
+        mango_in = mango_cfg.index("source=~/.config/mango/input.conf")
+        mango_custom = mango_cfg.index("source_optional=~/.config/mango/__custom__.conf")
+        self.assertLess(mango_in, mango_custom)
+
+    def test_hardware_neutral_defaults_parity(self):
+        # Niri
+        niri_in = (_NIRI_DIR / "input.kdl").read_text(encoding="utf-8")
+        niri_active = [
+            line.split("//", 1)[0].strip()
+            for line in niri_in.splitlines()
+            if line.split("//", 1)[0].strip()
+        ]
+        for token in ("hot-corners {", "off", "numlock", "tap", "natural-scroll", "dwt", "dwtp", "trackpoint"):
+            self.assertIn(token, niri_active)
+        self.assertFalse(any("accel-speed" in line for line in niri_active))
+
+        # Umbriel
+        umb_in = tomllib.loads((_UMBRIEL_DIR / "input.toml").read_text(encoding="utf-8"))
+        self.assertIs(umb_in["hot_corners"]["top_left"]["enabled"], False)
+        self.assertIs(umb_in["input"]["keyboard"]["numlock_toggle"], True)
+        self.assertIs(umb_in["input"]["touchpad"]["tap"], True)
+        self.assertIs(umb_in["input"]["touchpad"]["natural_scroll"], True)
+        self.assertIs(umb_in["input"]["touchpad"]["disable_while_typing"], True)
+        self.assertNotIn("sensitivity", umb_in["input"]["mouse"])
+
+        # Mango
+        mango_in_lines = [
+            line.strip()
+            for line in (_MANGO_DIR / "input.conf").read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        mango_cfg_lines = [
+            line.strip()
+            for line in (_MANGO_DIR / "config.conf").read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        self.assertIn("enable_hotarea=0", mango_cfg_lines)
+        for kv in (
+            "numlock_on=1",
+            "tap_to_click=1",
+            "trackpad_natural_scrolling=1",
+            "trackpad_disable_while_typing=1",
+        ):
+            self.assertIn(kv, mango_in_lines)
+        self.assertFalse(any(line.startswith("mouse_accel_speed=") for line in mango_in_lines))
+        self.assertFalse(any(line.startswith("mouse_accel_speed=") for line in mango_cfg_lines))
+
 
 class TestMangoUpgrades(unittest.TestCase):
     """Contract tests for Mango Nautilus rule and hotkey-helper parsing."""

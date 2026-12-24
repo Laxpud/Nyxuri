@@ -1,3 +1,6 @@
+// Hardware-neutral input & gestures configuration
+// Personal mouse sensitivity (e.g. accel-speed) belongs in __custom__.kdl.
+
 gestures {
     hot-corners {
         off
@@ -17,7 +20,7 @@ input {
         dwtp // 打字时也禁用触摸板指针移动
     }
     mouse {
-        accel-speed -0.72
+        // Personal accel-speed belongs in __custom__.kdl
     }
     trackpoint
 }
